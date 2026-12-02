@@ -31,17 +31,29 @@ Agreed 2026-12-01 (grilling session).
 6. History: calendar heatmap + expandable recent sessions (with Replay)
 - Out of scope for now: RPE trends, bodyweight, cardio.
 
+## Hero figure (background "animatronic" human)
+- **Real-time 3D** (three.js / WebGL), flat-shaded **faceted low-poly mannequin**: faceless, pale tones, muscular, dynamic — style reference: user's inspiration images (faceted mannequin, rim light, floating gym props). Colours still follow the dashboard scheme (near-black + lime).
+- Source: **CC0, rigged** human base model, split into muscle regions. Fallback if none suitable: hand-drawn 2D low-poly SVG figure (front/back).
+- Idle: breathing, weight shifts, slow turn between front and back.
+- **Muscle glow (lime):** brightness = recency × volume, fading over **72 h**.
+  - Credit per set: primary muscle 1.0, each secondary 0.5 (Hevy's `primary_muscle_group` / `secondary_muscle_groups`).
+  - Regions follow Hevy's muscle list, except **shoulders split into front / side / rear delts** via a manual mapping of the user's exercises.
+- Tap a muscle (hero state only) → sets this week, last trained, top lifts/PBs for it.
+- **Layout:** first screen = full-height figure with the 2×2 headline numbers over its lower edge. On scroll the figure stays fixed, fades to ~30% and blurs; cards slide over on dark translucent panels.
+- Pause rendering when off-screen / tab hidden; static figure under `prefers-reduced-motion`.
+
 ## New-workout overlay
 - Full-screen; header "PULL A · Tue 1 Dec · 45 min".
-- One exercise at a time: looping figure, name, sets, PB badge if any.
+- **Performed by the same 3D figure** (it steps forward from the backdrop), with low-poly faceted equipment props; animations keyframed on the rig (2–3 key poses per exercise, eased). Replaces the 2D silhouettes.
+- One exercise at a time: animated figure, name, sets, PB badge if any.
 - Auto-advance ~4 s; tap/swipe to advance; Skip closes.
 - Ends on summary card: total volume, new PBs, goal progress → fades into dashboard.
 - Multiple unseen workouts: play **only the latest**; summary notes "+N more sessions since you last checked".
 - Marked seen on finish or skip. Replay available from history.
 
-## Figures
-- Own-drawn **solid side-view silhouette** + outlined equipment (bench, barbell, dumbbells, cable stack, pull-up bar, dip bars, pec deck).
-- Working muscles glow in accent during the rep; ~2 s rep cycle, eased (slow eccentric, faster concentric).
+## Exercise animations
+- Equipment props: bench, barbell, dumbbells, cable stack, pull-up bar, dip bars, pec deck.
+- Working muscles glow lime during the rep; ~2 s rep cycle, eased (slow eccentric, faster concentric).
 - ~10 base movement patterns with equipment variants: flat/incline press, overhead press, fly, pushdown/extension, lateral raise, dip, row, pulldown/pull-up, curl, shrug (+ reverse fly, push-up).
 - Unmatched exercises fall back to closest pattern; user can override mapping on the page.
 
