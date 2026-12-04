@@ -391,14 +391,17 @@ LD.hero.perform(spec | null) -> Promise<void>
   front = figure yaw 0, side = 90° (viewer sees the figure's left), three_quarter = 35°, back = 180°.
 - During a rep: drive the action with `mixer.setTime(LD.anim.rep(clock).actionTime)` (no `update`).
   Each region in `regions` glows at `weight × (0.35 + 0.65 × pulse)`; other regions 0.
-- Reduced motion: no rep loop; hold the `t=0` pose; glow steady at `0.8 × weight`; swaps are instant.
+- Reduced motion: `stage(on)` is instant both ways (no move toward the camera, no fade or blur transition;
+  backdrop dims at once); no rep loop; hold the `t=0` pose; glow steady at `0.8 × weight`; swaps are instant.
 - Same pause rules as Phase 2 (off-screen, `document.hidden`).
 
 ## Overlay (owner: overlay) — `src/overlay/overlay.js` + `overlay.css`, `LD.overlay`
 
 ```js
 LD.overlay.mount(el)
-LD.overlay.update(model, { seen: string[] | null, overrides }, ctx)   // every data change, idempotent
+LD.overlay.update(model, { seen: string[] | null, overrides, templates }, ctx)   // every data change, idempotent
+  // templates: the same map LD.data hands to onWorkouts ({ [templateId]: { title, primary, secondary, equipment } });
+  // the overlay looks up templates[exercise.templateId] for LD.anim.match and LD.glow.regionsFor (missing -> null)
 LD.overlay.play(workoutId, { replay: boolean })                     // replay: from History, ignores seen
 ```
 
