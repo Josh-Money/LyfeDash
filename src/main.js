@@ -92,7 +92,18 @@
     lastSig = sig;
     lastModel = model;
     for (const name of CARDS) drawCard(name, model, ctx);
+    updateHero(model, ctx);
     renderStatus();
+  }
+
+  // The figure is optional: no LD.glow / LD.hero (or a failure inside them) never touches the cards.
+  function updateHero(model, ctx) {
+    if (!LD.hero || !LD.hero.update || !LD.glow || !LD.glow.compute) return;
+    try {
+      LD.hero.update(LD.glow.compute(state.workouts, state.templates, new Date()), model, ctx);
+    } catch (e) {
+      console.error('hero', e);
+    }
   }
   function schedule() {
     if (!queued) { queued = true; requestAnimationFrame(render); }
@@ -115,6 +126,9 @@
   }
 
   function boot() {
+    if (LD.hero && LD.hero.mount) {
+      try { LD.hero.mount(document.getElementById('hero-stage')); } catch (e) { console.info('LyfeDash hero: not mounted', e); }
+    }
     render();
     if (!LD.data || !LD.data.start) return;
     LD.data.start({

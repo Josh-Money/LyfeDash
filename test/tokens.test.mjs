@@ -2,13 +2,14 @@
 // and no stylesheet drops text below the 13px meta floor.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 const src = fileURLToPath(new URL('../src/', import.meta.url));
 const tokens = readFileSync(join(src, 'tokens.css'), 'utf8');
-const css = ['tokens.css', 'shell.css', ...readdirSync(join(src, 'cards')).filter((f) => f.endsWith('.css')).map((f) => 'cards/' + f)]
+const css = ['tokens.css', 'shell.css', ...readdirSync(join(src, 'cards')).filter((f) => f.endsWith('.css')).map((f) => 'cards/' + f), 'hero/hero.css']
+  .filter((f) => existsSync(join(src, f)))
   .map((f) => [f, readFileSync(join(src, f), 'utf8')]);
 
 function token(name) {

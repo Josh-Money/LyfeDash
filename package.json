@@ -13,6 +13,7 @@
     "ci": "npm run check:syntax && npm test && npm run build && npm run check:dist && npm run smoke"
   },
   "devDependencies": {
-    "playwright": "^1.65.2"
+    "playwright": "^1.65.2",
+    "three": "0.187.0"
   }
 }

@@ -36,7 +36,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: dist
-          path: dist/index.html
+          path: |
+            dist/index.html
+            dist/hero.glb
+          if-no-files-found: warn
           retention-days: 14
 
   smoke:

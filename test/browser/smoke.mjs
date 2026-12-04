@@ -1,15 +1,20 @@
 // Browser smoke test for the built page (dist/index.html).
 // Loads it in Chromium at phone and desktop widths, empty and with synthetic workouts seeded into
 // the local cache, and checks the things the Impeccable audit cares about plus "nothing is broken".
-// No network: the page is served from a fake origin and every other request is aborted.
+// No network: the page is served from a fake origin, three.js "from jsDelivr" is served from
+// node_modules/three (same pinned version), hero.glb from dist/, and every other request is aborted.
 //
 // Local run on a machine without Playwright's Chromium: LD_BROWSER_CHANNEL=msedge (or chrome) npm run smoke
 import { chromium } from 'playwright';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const ORIGIN = 'http://lyfedash.test';
 const html = readFileSync(fileURLToPath(new URL('../../dist/index.html', import.meta.url)), 'utf8');
+const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.187.0/';
+const threeDir = fileURLToPath(new URL('../../node_modules/three/', import.meta.url));
+const glbPath = fileURLToPath(new URL('../../dist/hero.glb', import.meta.url));
+const glb = existsSync(glbPath) ? readFileSync(glbPath) : null;
 const shots = fileURLToPath(new URL('../../test-results/', import.meta.url));
 mkdirSync(shots, { recursive: true });
 
@@ -110,12 +115,118 @@ function audit() {
   return out;
 }
 
+// ---------- hero figure ----------
+const heroState = (page) => page.evaluate(() => (window.LD && LD.hero ? LD.hero.state() : null));
+
+// Without three.js or hero.glb the page must simply have no figure: no canvas, no reserved first screen.
+async function heroAbsent(page, problems) {
+  await page.waitForFunction(() => !window.LD || !LD.hero || ['failed', 'idle'].includes(LD.hero.state().status), null, { timeout: 10000 })
+    .catch(() => problems.push('hero never settled into its no-figure state'));
+  const r = await page.evaluate(() => ({ canvas: !!document.querySelector('#hero-stage canvas'), on: document.documentElement.classList.contains('hero-on'),
+    buttons: document.querySelectorAll('.hero-regions button').length }));
+  if (r.canvas) problems.push('no figure expected, but #hero-stage has a canvas');
+  if (r.on) problems.push('no figure expected, but the hero first screen is still reserved (.hero-on)');
+  if (r.buttons) problems.push('no figure expected, but region buttons were rendered');
+}
+
+async function heroChecks(page, problems, { motion }) {
+  const ok = await page.waitForFunction((m) => { const s = window.LD && LD.hero && LD.hero.state(); return s && s.loaded && s.frames >= (m ? 5 : 1); },
+    motion, { timeout: 15000 }).then(() => true, () => false);
+  const st = await heroState(page);
+  if (!ok) { problems.push('hero figure did not load and render: ' + JSON.stringify(st)); return; }
+  if (!(await page.locator('#hero-stage canvas').count())) problems.push('#hero-stage has no canvas');
+  if (st.regions < 1) problems.push('hero has no muscle regions');
+  if (motion) {
+    // Software WebGL is slow at desktop sizes, so wait for progress rather than a fixed frame count.
+    const f0 = st.frames;
+    const moved = await page.waitForFunction((f) => LD.hero.state().frames > f + 2, f0, { timeout: 8000 }).then(() => true, () => false);
+    if (!moved) problems.push(`idle loop is not rendering (frames stuck at ${(await heroState(page)).frames})`);
+  } else {
+    // Reduced motion: the loop only runs to settle a glow change, then stops.
+    await page.waitForFunction(() => !LD.hero.state().animating, null, { timeout: 8000 }).catch(() => {});
+    const a = await heroState(page);
+    await page.waitForTimeout(500);
+    const b = await heroState(page);
+    if (b.animating || b.frames !== a.frames) problems.push(`reduced motion should leave a static figure, but it keeps rendering (${a.frames} -> ${b.frames})`);
+  }
+
+  // Keyboard path: the region list is labelled, shows itself on focus and opens the panel.
+  const list = await page.evaluate(() => {
+    const nav = document.querySelector('nav.hero-regions');
+    return { label: nav && nav.getAttribute('aria-label'), n: nav ? nav.querySelectorAll('button').length : 0 };
+  });
+  if (!list.label) problems.push('region list has no accessible label');
+  if (list.n !== st.regions) problems.push(`expected ${st.regions} region buttons, found ${list.n}`);
+  if (list.n) {
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.locator('.hero-regions button').first().focus();
+    const box = await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); const n = document.querySelector('nav.hero-regions').getBoundingClientRect(); return { h: r.height, w: r.width, nw: n.width }; });
+    if (box.h < 43.5) problems.push(`focused region button is ${Math.round(box.h)}px tall (needs 44)`);
+    if (box.nw < 100) problems.push('region list stays hidden when a button has focus');
+    if (await page.evaluate(() => document.scrollingElement.scrollWidth > innerWidth + 1)) problems.push('horizontal scroll with the region list open');
+    await page.keyboard.press('Enter');
+    const dlg = await page.evaluate(() => { const d = document.querySelector('dialog.hero-panel'); const c = d && d.querySelector('.hero-close');
+      return { open: !!(d && d.open), title: d && d.querySelector('h2') ? d.querySelector('h2').textContent : '', focusClose: document.activeElement === c,
+        closeH: c ? c.getBoundingClientRect().height : 0, closeW: c ? c.getBoundingClientRect().width : 0 }; });
+    if (!dlg.open) problems.push('Enter on a region button did not open the panel');
+    else {
+      if (!dlg.title) problems.push('region panel has no heading');
+      if (!dlg.focusClose) problems.push('focus did not move into the region panel');
+      if (dlg.closeH < 43.5 || dlg.closeW < 43.5) problems.push(`panel close button is ${Math.round(dlg.closeW)}x${Math.round(dlg.closeH)} (needs 44x44)`);
+      const inPanel = await page.evaluate(audit);
+      inPanel.problems.forEach((p) => problems.push('with region panel open: ' + p));
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !LD.hero.state().panel && document.activeElement.closest('.hero-regions'), null, { timeout: 2000 }).catch(() => {});
+      const after = await page.evaluate(() => ({ open: document.querySelector('dialog.hero-panel').open, back: document.activeElement && document.activeElement.closest('.hero-regions') !== null }));
+      if (after.open) problems.push('Escape did not close the region panel');
+      if (!after.back) problems.push('closing the panel did not return focus to the region button');
+    }
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    await page.waitForFunction(() => document.querySelector('nav.hero-regions').getBoundingClientRect().width <= 1, null, { timeout: 2000 })
+      .catch(() => problems.push('region list stays visible after focus leaves it'));
+  }
+
+  // Pointer path: tapping the figure's upper torso opens the panel while the page is at the top.
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.waitForFunction(() => document.querySelector('#hero-stage.tappable'), null, { timeout: 5000 }).catch(() => problems.push('hero is not tappable at the top of the page'));
+  // The figure may be mid-turn, so aim at the chest's current screen position and retry a couple of times.
+  let pt = null, tapped = false;
+  for (let i = 0; i < 3 && !tapped; i++) {
+    pt = await page.evaluate(() => LD.hero.regionPoint('chest') || LD.hero.regionPoint(LD.hero.state().regionNames[0]));
+    if (!pt) break;
+    const under = await page.evaluate(({ x, y }) => { const e = document.elementFromPoint(x, y); return e && (e.tagName === "CANVAS" ? "CANVAS" : e.outerHTML.slice(0, 80)); }, pt);
+    if (under !== 'CANVAS') { problems.push(`the figure's chest is covered by ${under} at (${Math.round(pt.x)}, ${Math.round(pt.y)})`); break; }
+    await page.mouse.click(pt.x, pt.y);
+    tapped = await page.waitForFunction(() => document.querySelector('dialog.hero-panel').open, null, { timeout: 2000 }).then(() => true, () => false);
+  }
+  pt = pt || { x: NaN, y: NaN };
+  if (!tapped) problems.push(`tapping the figure at (${Math.round(pt.x)}, ${Math.round(pt.y)}) did not open a region panel`);
+  else {
+    await page.locator('dialog.hero-panel .hero-close').click();
+    if (await page.evaluate(() => document.querySelector('dialog.hero-panel').open)) problems.push('close button did not close the region panel');
+  }
+
+  // Scroll: the stage stays fixed, fades to ~30% and stops taking taps.
+  await page.evaluate(() => scrollTo(0, innerHeight * 1.2));
+  await page.waitForFunction(() => +getComputedStyle(document.getElementById('hero-stage')).opacity < 0.5, null, { timeout: 5000 }).catch(() => {});
+  const sc = await page.evaluate(() => { const s = document.getElementById('hero-stage'); return { o: +getComputedStyle(s).opacity, tap: s.classList.contains('tappable'), pos: getComputedStyle(s).position }; });
+  if (Math.abs(sc.o - 0.3) > 0.05) problems.push(`scrolled hero opacity is ${sc.o}, expected ~0.3`);
+  if (sc.tap) problems.push('hero still takes taps after scrolling');
+  if (sc.pos !== 'fixed') problems.push('hero stage is not position:fixed');
+  if (await page.evaluate(() => document.scrollingElement.scrollWidth > innerWidth + 1)) problems.push('horizontal scroll with the hero figure');
+  await page.evaluate(() => scrollTo(0, 0));
+}
+
 // ---------- run ----------
-const browser = await chromium.launch(process.env.LD_BROWSER_CHANNEL ? { channel: process.env.LD_BROWSER_CHANNEL } : {});
+// SwiftShader gives headless Chromium a software WebGL context, so the figure really renders in CI.
+const browser = await chromium.launch({
+  ...(process.env.LD_BROWSER_CHANNEL ? { channel: process.env.LD_BROWSER_CHANNEL } : {}),
+  args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'],
+});
 const failures = [];
 
-async function scenario(name, { width, height, seed }) {
-  const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+async function scenario(name, { width, height, seed, motion = false, cdn = true }) {
+  const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce' });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push('page error: ' + e.message));
@@ -123,6 +234,14 @@ async function scenario(name, { width, height, seed }) {
   await page.route('**/*', (route) => {
     const url = route.request().url();
     if (url === ORIGIN + '/' || url === ORIGIN + '/index.html') return route.fulfill({ status: 200, contentType: 'text/html', body: html });
+    if (cdn && url.startsWith(THREE_CDN)) {
+      const rel = new URL(url).pathname.slice(new URL(THREE_CDN).pathname.length);
+      const file = threeDir + rel;
+      if (!rel.includes('..') && existsSync(file)) {
+        return route.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: readFileSync(file) });
+      }
+    }
+    if (url === ORIGIN + '/hero.glb' && glb) return route.fulfill({ status: 200, contentType: 'model/gltf-binary', body: glb });
     return route.abort();
   });
   if (seed) {
@@ -170,7 +289,15 @@ async function scenario(name, { width, height, seed }) {
       again.problems.forEach((p) => problems.push('with goal form open: ' + p));
     }
   }
+  if (cdn && glb) await heroChecks(page, problems, { motion });
+  else await heroAbsent(page, problems);
   await page.screenshot({ path: shots + name + '.png', fullPage: true });
+  if (cdn && glb) {
+    await page.evaluate(() => { scrollTo(0, 0); document.activeElement && document.activeElement.blur(); });
+    await page.waitForFunction(() => +getComputedStyle(document.getElementById('hero-stage')).opacity > 0.98, null, { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: shots + name + '-first-screen.png' });
+  }
   await ctx.close();
 
   console.log(`${problems.length ? '✗' : '✓'} ${name} ${JSON.stringify(res.counts)}`);
@@ -183,6 +310,9 @@ try {
   await scenario('phone-seeded', { width: 375, height: 812, seed: true });
   await scenario('tablet-seeded', { width: 768, height: 1024, seed: true });
   await scenario('desktop-seeded', { width: 1280, height: 900, seed: true });
+  await scenario('phone-hero-motion', { width: 375, height: 812, seed: true, motion: true });
+  await scenario('desktop-hero-motion', { width: 1280, height: 900, seed: true, motion: true });
+  await scenario('phone-no-cdn', { width: 375, height: 812, seed: true, cdn: false });
 } finally {
   await browser.close();
 }

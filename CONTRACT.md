@@ -16,7 +16,11 @@ src/
   cards/muscles.js    weekly sets per muscle group
   cards/history.js    calendar heatmap + recent sessions
   main.js             boot: wires data -> model -> cards (owner: shell)
+  glow.js             muscle recency glow: workouts -> per-region level + detail (owner: glow, Phase 2)
+  hero/hero.js        3D figure behind the first screen, three.js via import map (owner: hero, Phase 2)
+  hero/hero.css       hero stage, region list and panel styles (owner: hero, Phase 2)
 build.mjs             concatenates src into dist/index.html (single file; no external scripts besides CDN)
+assets/hero.glb       figure built by blender/build_hero.py; build copies it to dist/hero.glb
 test/*.test.mjs       node:test unit tests (node 22, no deps)
 data/                 raw Hevy snapshot, gitignored, NEVER embedded in the page
 ```
@@ -106,3 +110,62 @@ LD.data.goals  // { add, update, remove } persisted to db per user
 - Live: mcp server `"Hevy"`, tools `get_user_workouts` (`{page, pageSize: 10}`) and `search_hevy_exercises` (`{queries: [titles]}`) for template ids missing from the map.
 - Per user: `data/users/<id>/state` = `{ goals: Goal[], seen: string[] }`.
 - Page must render something useful with no db, no mcp, or both (designed empty state).
+
+---
+
+# Phase 2 — hero figure (3D) contract
+
+Pipeline: **Blender authors, three.js renders.** `blender/build_hero.py` is run headless
+(`blender -b --factory-startup --python blender/build_hero.py -- --out assets/hero.glb`) and builds the
+figure procedurally (no downloaded meshes), then exports `assets/hero.glb`. The `.glb` is committed so CI
+does not need Blender. `node build.mjs` copies it to `dist/hero.glb`; the artifact is published from files
+(`dist/index.html` + `dist/hero.glb`) and the page fetches `hero.glb` by relative path.
+
+## The .glb (owner: blender)
+
+- glTF 2.0 binary, Y-up, metres, figure ~1.80 m tall, feet on y=0, centred on x=z=0, **facing +Z**.
+- Style: faceted low-poly muscular mannequin, faceless. Flat-shaded (export split normals per face so it
+  stays faceted). Target ≤ 6k triangles total, file ≤ 300 KB, no textures.
+- **Every muscle region is its own mesh object** named `m__<region>__<side>` where side is `L`, `R` or `C`
+  (centre). A region may have several pieces: `m__abdominals__C`, `m__abdominals__C2`… (anything after the
+  second `__` is free). Regions (exact spelling):
+  `chest, front_delts, side_delts, rear_delts, biceps, triceps, forearms, traps, upper_back, lats,
+   lower_back, abdominals, glutes, quadriceps, hamstrings, adductors, abductors, calves, neck`
+- Everything else (head, hands, feet, pelvis, joints, torso filler) is named `b__<part>__<side>`.
+- Materials: one `skin` material shared by `b__` meshes; muscle meshes use material `muscle` (same base
+  colour). The page replaces materials at runtime, so colours in the file only matter for previews.
+- Armature `rig` with bones: `hips, spine, chest, neck, head, shoulder.L/R, upper_arm.L/R, forearm.L/R,
+  hand.L/R, thigh.L/R, shin.L/R, foot.L/R` (three.js strips the `.`, so names arrive as `shoulderL` etc.).
+  Meshes are **rigidly bone-parented** (no skin weights) so the export stays simple and posable.
+- Animations (glTF actions): `Idle` — 6 s seamless loop: breathing (chest/spine), small weight shift,
+  subtle arm sway. Exercise actions come in a later phase and use the same rig.
+
+## Glow (owner: glow) — `src/glow.js`, `LD.glow`
+
+`LD.glow.compute(rawWorkouts, templates, now) -> { level: {region: 0..1}, detail: {region: Detail} }`
+- Per working set: primary muscle credit 1.0, each secondary 0.5, times recency `max(0, 1 - ageHours/72)`.
+- Hevy muscle -> regions: `shoulders` split by `deltSplit(title)` (front/side/rear weights summing to 1,
+  regex on exercise title: overhead/shoulder press/front raise -> front; lateral raise/upright row -> side;
+  reverse fly/face pull/rear delt -> rear; press/fly/dip/push-up -> front; row/pulldown/pull-up -> rear;
+  otherwise front .4 side .4 rear .2). `upper_back -> upper_back`, `lats -> lats`, `traps -> traps`,
+  `lower_back -> lower_back`, `full_body` -> nothing, `cardio/other` -> nothing; the rest 1:1.
+- `level = min(1, credit / 6)` (6 fresh sets = full glow).
+- `Detail = { setsWeek /* this Mon-start week, credit-weighted, 1 dp */, lastTrained: Date|null,
+  top: [{ title, best /* display string */ }] /* up to 3 exercises hitting it, most recent first */ }`.
+- Pure, no DOM; node-testable like model.js.
+
+## Hero (owner: hero) — `src/hero/hero.js` + `src/hero/hero.css`, `LD.hero`
+
+- `LD.hero.mount(el)` once; `LD.hero.update(glow, model, ctx)` on every data change (idempotent).
+- Loads three **0.187.0** from `https://cdn.jsdelivr.net/npm/three@0.187.0/` via an inline import map
+  (`three`, `three/addons/`), with dynamic `import()` so a failed load never breaks the cards.
+- Renders into a fixed full-viewport layer behind the page (`#hero-stage`). First screen = figure,
+  headline 2×2 over its lower edge. On scroll: figure stays fixed, fades to ~30% opacity and blurs.
+- Look: near-black ground, pale bone figure, flat shading, lime rim light; muscles glow lime by
+  `glow.level` (emissive intensity), smooth 400 ms transitions.
+- Idle: plays `Idle`, slow turn between front and back (yaw oscillates ±180° over ~24 s with eased holds).
+- Tap/click a muscle (only while the hero is in its first-screen state) -> panel with region name,
+  sets this week, last trained, top lifts. Keyboard: a visually hidden list of region buttons does the same.
+- Pause rendering when off-screen or `document.hidden`; under `prefers-reduced-motion` render one static
+  front pose (no idle, no turn), glow still applies.
+- Must render nothing broken with no WebGL, no network, or no .glb: the page simply has no figure.
