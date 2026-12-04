@@ -140,7 +140,7 @@ hands the bytes to `GLTFLoader.parseAsync`.
   hand.L/R, thigh.L/R, shin.L/R, foot.L/R` (three.js strips the `.`, so names arrive as `shoulderL` etc.).
   Meshes are **rigidly bone-parented** (no skin weights) so the export stays simple and posable.
 - Animations (glTF actions): `Idle` — 6 s seamless loop: breathing (chest/spine), small weight shift,
-  subtle arm sway. Exercise actions come in a later phase and use the same rig.
+  subtle arm sway. Exercise actions are added in Phase 3 (below) on the same rig.
 
 ## Glow (owner: glow) — `src/glow.js`, `LD.glow`
 
@@ -171,3 +171,286 @@ hands the bytes to `GLTFLoader.parseAsync`.
 - Pause rendering when off-screen or `document.hidden`; under `prefers-reduced-motion` render one static
   front pose (no idle, no turn), glow still applies.
 - Must render nothing broken with no WebGL, no network, or no .glb: the page simply has no figure.
+
+---
+
+# Phase 3 — new-workout overlay + exercise animations contract
+
+Read `SPEC.md` → "New-workout overlay" and "Exercise animations" first. Phase 3 reuses the Phase 2 figure,
+rig and renderer: the overlay asks the hero to **perform**. It never builds a second three.js scene.
+
+## Files added or changed
+
+```
+assets/stage.json        patterns, variants, prop placement, cameras: the single source both Blender
+                         and the page read (owner: anim)
+blender/build_hero.py    + exercise actions and grip empties in assets/hero.glb (owner: blender)
+blender/build_props.py   new: builds assets/props.glb (owner: blender)
+assets/props.glb         equipment props; build wraps it as base64 in dist/props.json
+src/anim.js              LD.anim: exercise -> pattern/variant matching, rep timing (owner: anim)
+src/glow.js              + LD.glow.regionsFor (owner: glow)
+src/hero/hero.js         + stage mode, perform(), props loading (owner: hero)
+src/overlay/overlay.js   LD.overlay: the full-screen replay (owner: overlay)
+src/overlay/overlay.css
+src/data.js              + seen and overrides callbacks, overrides persistence (owner: data)
+src/cards/history.js     + Replay button per recent session (owner: cards)
+src/main.js, build.mjs, scripts/check-dist.mjs   wiring, props.json, stage inline (owner: shell)
+test/anim.test.mjs       matching table below + timing curves
+```
+
+Build order: `stage.json` first (it is the seam). Then blender, anim, glow, data in parallel. Then hero and
+overlay. Then shell wiring and the browser smoke test.
+
+## Patterns (`assets/stage.json`)
+
+Each pattern is one Blender action of the same name. **Variants only change props, never the body**;
+an exercise that needs a different body position falls back to the closest pattern (accepted limitation).
+
+| Pattern (action) | Body | Fixed props | Variants (`hold` / cable) — **default first** | Camera |
+|---|---|---|---|---|
+| `Press_Flat` | lying on bench | `bench_flat` | **barbell**, dumbbell, smith (barbell), machine (none) | side |
+| `Press_Incline` | lying on 30° bench | `bench_incline` | **barbell**, dumbbell, smith (barbell), machine (none) | side |
+| `Press_Overhead` | seated upright | `bench_seat` | **dumbbell**, barbell, machine (none) | three_quarter |
+| `Fly` | standing between two stacks | `cable_stack` ×2 (L, R) | **cable** (handle ×2, `pulley_high`), cable_low (handle ×2, `pulley_low`) | front |
+| `Reverse_Fly` | standing between two stacks | `cable_stack` ×2 | **cable** (handle ×2, `pulley_mid`), dumbbell (no stacks) | back |
+| `Pushdown` | standing facing stack | `cable_stack` | **cable** (`bar_short`, `pulley_high`), rope (`rope`) | side |
+| `Extension_Overhead` | standing facing away from stack | `cable_stack` | **cable** (`rope`, `pulley_low`), dumbbell (dumbbell in both hands, no stack) | side |
+| `Lateral_Raise` | standing | — | **dumbbell**, cable (handle, stack at side, `pulley_low`) | front |
+| `Dip` | supported on bars | `dip_bars` | **bodyweight** | side |
+| `Row` | seated facing stack | `bench_seat_low`, `cable_stack` | **cable** (`handle_v`, `pulley_low`), machine (no stack, none), dumbbell (dumbbell, no stack) | side |
+| `Pulldown` | seated under stack | `bench_seat`, `cable_stack` | **cable** (`bar_long`, `pulley_high`) | three_quarter |
+| `Pull_Up` | hanging | `pullup_bar` | **bodyweight** | three_quarter |
+| `Straight_Arm_Pulldown` | standing, slight hinge, facing stack | `cable_stack` | **cable** (`bar_short`, `pulley_high`), rope | side |
+| `Curl` | standing | — | **barbell**, dumbbell, cable (`bar_short`, stack in front, `pulley_low`) | three_quarter |
+| `Shrug` | standing | — | **dumbbell**, barbell | front |
+| `Push_Up` | plank on floor | — | **bodyweight** | side |
+
+Leg exercises have no pattern this phase (see "Matching").
+
+Schema:
+
+```js
+{ "version": 1,
+  "patterns": {
+    "Press_Flat": {
+      "label": "Flat press",                       // shown in the override picker
+      "camera": "side",                            // front | side | three_quarter | back
+      "fixed": [{ "prop": "bench_flat", "at": [0, 0, 0], "yaw": 0 }],   // figure space: metres, degrees
+      "variants": {                                // first key = default
+        "barbell":  { "hold": "barbell" },
+        "dumbbell": { "hold": "dumbbell" },
+        "smith":    { "hold": "barbell" },
+        "machine":  { "hold": null }
+      }
+    },
+    "Fly": { ..., "variants": { "cable": { "hold": "handle", "cable": "pulley_high" }, ... } }
+  } }
+```
+
+- A variant may also set `"fixed"`, which replaces the pattern's list (e.g. `Lateral_Raise.cable` adds a
+  stack at the side; `Row.machine` drops the stack).
+- `hold`: `barbell | dumbbell | handle | handle_v | bar_short | bar_long | rope | null`.
+  Two-hand holds: `barbell, bar_short, bar_long, rope, handle_v`. One-per-hand: `dumbbell, handle`.
+- `cable`: name of a pulley empty on `cable_stack` (`pulley_high | pulley_mid | pulley_low`). The page
+  draws one thin line per hand (one line from the hold's centre for two-hand holds) from each stack's
+  pulley to the hand. With two stacks, the left hand goes to the stack with `at[0] > 0`.
+- Placements are authored together with the poses: Blender reads `stage.json` to put the props in its
+  scene, so hands meet bars and the body meets benches. Change a placement → re-pose and rebuild.
+
+## Actions in `assets/hero.glb` (owner: blender)
+
+- One action per pattern, named exactly as the table. `Idle` is unchanged.
+- **2.0 s, three keys, LINEAR interpolation**: `t=0` = *contracted* pose (end of the lift, where the
+  lowering starts: lockout for presses, curled for curls, chin over bar for pull-ups, hands together for
+  flys); `t=1` = *stretched* pose (other end of the range); `t=2` = copy of `t=0`.
+  So `0→1` is always the eccentric and `1→2` the concentric. The page does the easing (below); do not
+  bake extra keys.
+- **Every bone is keyed in every key** (rotation), so switching actions never inherits a stale pose.
+  `hips` may also key location (and rotation) to lie down, sit, hang or plank; other bones rotation only.
+  Feet/seat/hands must meet the props at both keys within ~1 cm.
+- Grip empties: `x__grip__L` and `x__grip__R`, parented to `hand.L/R`, at the centre of the closed palm,
+  local +X along the grip axis (pointing out of the thumb side). Hands are modelled closed enough to hold a bar.
+- Budget: hero.glb **≤ 330 KB** (raised from 300 KB for the actions; ~1.5 KB each) and still ≤ 6k triangles.
+- Preview: `--preview-action <Name>` renders the `t=0` and `t=1` poses from the pattern's camera with its
+  default-variant props loaded from `assets/props.glb`, so contact can be checked by eye.
+
+## `assets/props.glb` (owner: blender) — `blender/build_props.py`
+
+- Same rules as the figure: glTF binary, Y-up, metres, flat-shaded faceted low-poly, no textures,
+  **≤ 3k triangles, ≤ 120 KB**. Material `prop` (the page recolours it).
+- One root object per prop, named `p__<prop>`: `bench_flat, bench_incline, bench_seat, bench_seat_low,
+  cable_stack, dip_bars, pullup_bar, barbell, dumbbell, handle, handle_v, bar_short, bar_long, rope`.
+- Fixed props: origin on the floor at the point `stage.json`'s `at` refers to, facing +Z like the figure.
+  `cable_stack` has child empties `x__pulley_high`, `x__pulley_mid`, `x__pulley_low` at the pulley exits.
+- Held props: origin at the grip centre, grip axis along local X. Two-hand props: origin at the bar's
+  centre, bar along X (the page places it at the midpoint of the two grip empties, X along L→R).
+- `node build.mjs` writes `dist/props.json` = `{ "format": "glb-base64", "glb": "<base64>" }`, exactly like
+  `hero.json`; `check-dist` checks it byte for byte. The page fetches it lazily the first time the stage opens.
+
+## `LD.anim` (owner: anim) — `src/anim.js`
+
+Pure, no DOM, node-testable. Reads patterns from `LD.stage` (build inlines `assets/stage.json` as
+`LD.stage`; tests `require` the JSON).
+
+```js
+LD.anim.match(title, template /* or null */, overrides /* {templateId: pattern} */, templateId)
+  -> { pattern: string | null, variant: string | null, source: "override" | "rule" | "muscle" | "none" }
+LD.anim.patterns()            -> [{ id, label }]     // for the override picker, table order
+LD.anim.rep(tSeconds)         -> { actionTime /* 0..2 */, pulse /* 0..1 */ }
+```
+
+**Pattern** — first hit wins: override (if it names a known pattern) → title rules (lower-cased, in this
+order) → primary muscle → none.
+
+1. `straight arm` → Straight_Arm_Pulldown
+2. `reverse fly|rear delt|face pull` → Reverse_Fly
+3. `fly|crossover|pec deck|butterfly` → Fly
+4. `lateral raise|upright row` → Lateral_Raise
+5. `shrug` → Shrug
+6. `\bdip` → Dip
+7. `push ?up` → Push_Up
+8. `pull ?up|chin ?up` → Pull_Up
+9. `pulldown|pull down` → Pulldown
+10. `\brow\b` → Row
+11. `overhead press|shoulder press|military|arnold` → Press_Overhead
+12. `incline.*(press|bench)` → Press_Incline
+13. `bench press|chest press|floor press` → Press_Flat
+14. `katana|extension|skull ?crusher|french press` → Extension_Overhead
+15. `pushdown|pressdown` → Pushdown
+16. `curl|\b21s\b` → Curl
+
+Primary-muscle fallback: chest → Press_Flat, shoulders → Press_Overhead, triceps → Pushdown, biceps/forearms
+→ Curl, upper_back/lats → Row, traps → Shrug. Anything else (legs, core, cardio) → `pattern: null`.
+
+**Variant** — first hit wins, then kept only if the pattern defines it, else the pattern's default:
+`rope` → rope; `low cable|low-to-high|low to high` → cable_low; `\(barbell\)` → barbell; `\(dumbbell\)` →
+dumbbell; `smith` → smith; `\(cable\)|cable` → cable; `machine|pec deck` → machine; then Hevy
+`template.equipment` (`barbell, dumbbell, cable, machine`; `none` → bodyweight); then default.
+Note: Hevy labels most cable and dip exercises `machine`, so a pattern without a `machine` variant falls
+back to its default (e.g. Triceps Pushdown → cable, Triceps Dip → bodyweight). Tests use the real templates.
+
+Required by `test/anim.test.mjs` (the user's exercises):
+
+| Title | Pattern / variant |
+|---|---|
+| Seated Cable Row - V Grip (Cable) · Seated Cable Row - Bar Wide Grip | Row / cable |
+| Iso-Lateral Row (Machine) | Row / machine |
+| Chest Supported Incline Row (Dumbbell) | Row / dumbbell |
+| Behind the Back Curl (Cable) · Bicep Curl (Cable) · Hammer Curl (Cable) | Curl / cable |
+| 21s Bicep Curl · Preacher Curl (Barbell) | Curl / barbell |
+| Seated Incline Curl (Dumbbell) · Hammer Preacher Curl (template equipment: dumbbell) | Curl / dumbbell |
+| Straight Arm Lat Pulldown (Cable) | Straight_Arm_Pulldown / cable |
+| Lat Pulldown (Cable) | Pulldown / cable |
+| Pull Up · Pull Up (Assisted) | Pull_Up / bodyweight |
+| Single Arm Triceps Pushdown (Cable) · Triceps Pushdown | Pushdown / cable |
+| Triceps Rope Pushdown | Pushdown / rope |
+| Triceps Extension (Cable) · Single Arm Tricep Extension (Cable) · Katana Tricep Pushdowns | Extension_Overhead / cable |
+| Triceps Dip · Triceps Dip (Weighted) · Triceps Dip (Assisted) | Dip / bodyweight |
+| Bench Press (Barbell) | Press_Flat / barbell |
+| Incline Bench Press (Dumbbell) | Press_Incline / dumbbell |
+| Incline Bench Press (Barbell) | Press_Incline / barbell |
+| Incline Bench Press (Smith Machine) | Press_Incline / smith |
+| Seated Overhead Press (Dumbbell) | Press_Overhead / dumbbell |
+| Shoulder Press (Machine Plates) · Seated Shoulder Press (Machine) | Press_Overhead / machine |
+| Cable Fly Crossovers | Fly / cable |
+| Low Cable Fly Crossovers | Fly / cable_low |
+| Butterfly (Pec Deck) | Fly / cable (no machine variant: falls to default) |
+| Reverse Fly Single Arm (Cable) | Reverse_Fly / cable |
+| Lateral Raise (Cable) | Lateral_Raise / cable |
+| Lateral Raise (Dumbbell) | Lateral_Raise / dumbbell |
+| Shrug (Dumbbell) | Shrug / dumbbell |
+| Push Up | Push_Up / bodyweight |
+
+**Rep timing** (`rep(t)`, cycle 2.0 s): eccentric 1.2 s, concentric 0.8 s, each eased with
+ease-in-out cubic. `t mod 2.0 < 1.2` → `actionTime = ease(u/1.2)`; else `actionTime = 1 + ease((u-1.2)/0.8)`.
+`pulse` = 0 at the stretched pose rising to 1 at the end of the concentric:
+`pulse = u < 1.2 ? 1 - ease(u/1.2) : ease((u-1.2)/0.8)`.
+
+## Glow addition (owner: glow)
+
+`LD.glow.regionsFor(template /* or null */, title) -> { region: weight }`: primary 1.0, each secondary 0.5,
+shoulders split by `deltSplit(title)`, clamped to 1, same mapping as `compute`. `compute` uses it internally
+so the two never drift. No template → `{}`.
+
+## Hero additions (owner: hero)
+
+```js
+LD.hero.stage(on: boolean) -> Promise<boolean>
+  // true: figure "steps forward": blur and fade go away, backdrop dims to near-black, figure moves
+  //   toward the camera over 600 ms, idle turn stops, rest glow hidden, region tap disabled.
+  // false: reverse over 600 ms, back to the scroll-driven hero state, Idle + turn resume.
+  // Resolves false (and does nothing) when there is no figure: the overlay then runs text-only.
+LD.hero.perform(spec | null) -> Promise<void>
+  // spec = { pattern, variant, regions: { region: weight } }. null = stand in Idle on the stage, no props.
+  // Swap: figure + props fade out 200 ms, swap action/props/camera, fade in 300 ms. No pose blending.
+```
+
+- Props load on the first `stage(true)` (fetch `props.json`, decode, `GLTFLoader.parseAsync`); while they
+  load, or if they fail, `perform` plays the action without props.
+- Camera presets frame the union of the figure's bounds at both keys plus the props, with 10% margin.
+  front = figure yaw 0, side = 90° (viewer sees the figure's left), three_quarter = 35°, back = 180°.
+- During a rep: drive the action with `mixer.setTime(LD.anim.rep(clock).actionTime)` (no `update`).
+  Each region in `regions` glows at `weight × (0.35 + 0.65 × pulse)`; other regions 0.
+- Reduced motion: `stage(on)` is instant both ways (no move toward the camera, no fade or blur transition;
+  backdrop dims at once); no rep loop; hold the `t=0` pose; glow steady at `0.8 × weight`; swaps are instant.
+- Same pause rules as Phase 2 (off-screen, `document.hidden`).
+
+## Overlay (owner: overlay) — `src/overlay/overlay.js` + `overlay.css`, `LD.overlay`
+
+```js
+LD.overlay.mount(el)
+LD.overlay.update(model, { seen: string[] | null, overrides, templates }, ctx)   // every data change, idempotent
+  // templates: the same map LD.data hands to onWorkouts ({ [templateId]: { title, primary, secondary, equipment } });
+  // the overlay looks up templates[exercise.templateId] for LD.anim.match and LD.glow.regionsFor (missing -> null)
+LD.overlay.play(workoutId, { replay: boolean })                     // replay: from History, ignores seen
+```
+
+**When it auto-plays.** Only after `seen` has loaded at least once (`seen !== null`): if seen never loads
+(no db), nothing auto-plays. Unseen = workouts in `model.workouts` whose id is not in `seen` and that
+started within the last **14 days** (older unseen ones are ignored, not marked). If any: play the newest;
+`N` = the other unseen ones. Never auto-plays twice for the same workout in one page load, and never
+interrupts an overlay that is already open. On finish or Skip: `LD.data.markSeen(all unseen ids)`.
+Replay never calls `markSeen`.
+
+**Screens.**
+1. Header (all screens): `TITLE · Tue 1 Dec · 45 min` (`title` upper-cased, `ctx.fmt.date`, `ctx.fmt.min`).
+2. One screen per exercise in workout order: name, working sets as `12 × 40 kg/hand` (per-hand via
+   `ctx.fmt`, bodyweight shows reps only), lime **PB** badge if `exercise.pb`. Calls `LD.hero.perform` with
+   `LD.anim.match(...)` and `LD.glow.regionsFor(...)`; `pattern: null` → `perform(null)`.
+3. Summary: total volume (`ctx.fmt.kg(workout.volume)`), new PBs (exercises with `pb`, headline value from
+   `model.exercises`), pinned goals with progress bars (`model.goals.pinned`), and `+N more sessions since you
+   last checked` when `N > 0` (not on replay). Closes itself after 6 s or on tap; the dashboard fades back in.
+
+**Controls.** Auto-advance every 4 s. Tap or swipe left = next, swipe right = previous. Skip closes from
+any screen (and marks seen). Pause/play button (auto-advance must be pausable: WCAG 2.2.2). Opening the
+override picker pauses too. Keyboard: → / Space next, ← previous, Esc = Skip.
+
+**Override picker.** Small text button "Wrong move?" on exercise screens opens a list of
+`LD.anim.patterns()` labels plus "Automatic". Choosing one calls `LD.data.overrides.set(templateId,
+pattern | null)` and re-performs immediately. Keyed by `templateId`, so it applies to every session.
+
+**Rules.** Full-screen `<dialog>` (`showModal`, focus starts on Skip, focus returns to the opener on close),
+exercise changes announced with `aria-live="polite"`. Overlay panels sit over the stage on dark translucent
+panels; the figure stays visible above them in the upper part of the screen. Lime only for the PB badge,
+goal progress and muscle glow. All data via `textContent`. Works at 360 px wide. Works with no figure
+(text-only screens, same timing).
+
+## Data additions (owner: data)
+
+- `data/users/<id>/state` becomes `{ goals, seen, overrides: { [templateId]: pattern } }`; a missing
+  `overrides` reads as `{}`.
+- `LD.data.start` gains callbacks `onSeen(ids)` and `onOverrides(map)`, both fired once state has loaded
+  and after every change.
+- `LD.data.overrides = { set(templateId, pattern | null) }` (`null` removes). Same write path and
+  conflict handling as goals.
+
+## History addition (owner: cards)
+
+Each expanded recent session gets a **Replay** button calling `ctx.replay(workoutId)`; main wires
+`ctx.replay = (id) => LD.overlay.play(id, { replay: true })`. Hidden if `ctx.replay` is missing.
+
+## Out of scope this phase
+
+Leg, core and cardio animations; single-arm variants (both arms always move); machine-specific props
+(machines show the seat and nothing in the hands); different body positions per variant (e.g. a
+chest-supported row lying face down); sound.
