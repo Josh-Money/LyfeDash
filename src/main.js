@@ -92,7 +92,18 @@
     lastSig = sig;
     lastModel = model;
     for (const name of CARDS) drawCard(name, model, ctx);
+    updateHero(model, ctx);
     renderStatus();
+  }
+
+  // The figure is optional: no LD.glow / LD.hero (or a failure inside them) never touches the cards.
+  function updateHero(model, ctx) {
+    if (!LD.hero || !LD.hero.update || !LD.glow || !LD.glow.compute) return;
+    try {
+      LD.hero.update(LD.glow.compute(state.workouts, state.templates, new Date()), model, ctx);
+    } catch (e) {
+      console.error('hero', e);
+    }
   }
   function schedule() {
     if (!queued) { queued = true; requestAnimationFrame(render); }
@@ -115,6 +126,9 @@
   }
 
   function boot() {
+    if (LD.hero && LD.hero.mount) {
+      try { LD.hero.mount(document.getElementById('hero-stage')); } catch (e) { console.info('LyfeDash hero: not mounted', e); }
+    }
     render();
     if (!LD.data || !LD.data.start) return;
     LD.data.start({
@@ -128,6 +142,11 @@
       onStatus(stale) { state.stale = stale; schedule(); },
     });
     setInterval(renderStatus, 60000);
+    // Glow fades with time (72 h), not only with new data: recompute it every 10 min while the page stays open.
+    setInterval(() => {
+      if (document.hidden || !lastModel) return;
+      updateHero(lastModel, { fmt, goals: LD.data && LD.data.goals ? LD.data.goals : null, stale: state.stale });
+    }, 600000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

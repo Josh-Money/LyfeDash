@@ -1,0 +1,60 @@
+/* Hero figure: a fixed WebGL layer behind the page. Everything here is inert until hero.js
+   adds .hero-on to <html> (WebGL present), so a page without the figure keeps the Phase 1 layout. */
+#hero-stage{display:none;position:fixed;top:0;left:0;width:100%;height:100vh;height:100lvh;z-index:0;pointer-events:none;
+  opacity:calc(1 - .7*var(--hero-p,0));
+  background:radial-gradient(ellipse 70% 55% at 50% 42%,var(--hero-haze) 0%,transparent 70%)}
+@media(min-width:900px) and (min-aspect-ratio:1/1){#hero-stage{background:radial-gradient(ellipse 45% 60% at 68% 45%,var(--hero-haze) 0%,transparent 70%)}}
+#hero-stage.scrolled{filter:blur(calc(var(--hero-p,0)*7px))}
+#hero-stage canvas{display:block;width:100%;height:100%;opacity:0;transition:opacity 700ms var(--ease)}
+#hero-stage.ready canvas{opacity:1}
+#hero-stage.tappable{pointer-events:auto}
+#hero-stage canvas{cursor:grab;touch-action:pan-y}
+#hero-stage canvas.dragging{cursor:grabbing!important}
+.hero-on #hero-stage{display:block}
+
+/* Page layers sit above the stage. Hero band and header let taps through to the figure except on their content. */
+.hero-on .top,.hero-on .hero,.hero-on main{position:relative;z-index:1}
+.hero-on .top,.hero-on .hero{pointer-events:none}
+.hero-on .top-row>*,.hero-on .hero .wrap>*{pointer-events:auto}
+.hero-on .hero{min-height:calc(100svh - 50px);display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:clamp(16px,3vh,32px)}
+.hero-on .hero>.wrap{width:100%}
+@media(min-width:900px) and (min-aspect-ratio:1/1){.hero-on #card-headline,.hero-on #hero-ui{max-width:540px}}
+
+/* Cards travel over the figure on dark glass */
+.hero-on main .card{background:var(--panel-glass);-webkit-backdrop-filter:blur(var(--glass-blur));backdrop-filter:blur(var(--glass-blur))}
+
+.hero-hint{display:inline-block;margin:0 0 10px;padding:5px 11px;border-radius:999px;font-size:var(--fs-meta);color:var(--ink-2);
+  background:var(--panel-glass);-webkit-backdrop-filter:blur(var(--glass-blur));backdrop-filter:blur(var(--glass-blur))}
+#hero-ui:empty{display:none}
+
+/* Region list: visually hidden until a keyboard user tabs into it, then a wrap of real buttons. */
+.hero-regions{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.hero-regions ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px}
+.hero-regions button{width:100%;min-height:44px;padding:0 8px;font-size:var(--fs-small)}
+.hero-regions:focus-within{position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal;
+  margin:0 0 10px;padding:10px;border:1px solid var(--line-2);border-radius:var(--r);background:var(--panel-glass);
+  -webkit-backdrop-filter:blur(var(--glass-blur));backdrop-filter:blur(var(--glass-blur))}
+
+/* Region panel: bottom sheet on phones, side panel on wide screens (figure stays visible on the right). */
+.hero-panel{width:min(420px,calc(100% - 24px));max-height:min(70svh,560px);margin:auto auto 12px;padding:18px 18px 16px;
+  color:var(--ink);background:var(--panel-glass);-webkit-backdrop-filter:blur(var(--glass-blur));backdrop-filter:blur(var(--glass-blur));
+  border:1px solid var(--line-2);border-radius:var(--r);overflow:auto}
+.hero-panel::backdrop{background:rgba(10,11,10,.35)}
+.hero-panel[open]{animation:hero-in var(--dur-move) var(--ease)}
+@keyframes hero-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media(min-width:900px) and (min-aspect-ratio:1/1){.hero-panel{margin:auto auto auto max(5vw,16px)}}
+.hero-close{position:absolute;top:8px;right:8px;width:44px;height:44px;padding:0;font:400 26px/1 var(--text);
+  background:transparent;border-color:transparent;color:var(--ink-2)}
+.hero-close:hover{color:var(--ink);border-color:var(--line-2)}
+.hero-panel h2{font:700 var(--fs-big)/1 var(--display);letter-spacing:.01em;margin:0 48px 10px 0}
+.hero-stats{display:flex;align-items:baseline;gap:8px;margin:0}
+.hero-stats .num{font-size:var(--fs-big)}
+.hero-unit{font:600 16px/1 var(--display);color:var(--ink-2)}
+.hero-when{margin:4px 0 12px;font-size:var(--fs-small);color:var(--ink-2)}
+.hero-bar{margin-bottom:16px}
+.hero-sub{font:600 var(--fs-small)/1.2 var(--text);color:var(--ink-3);margin:0 0 6px;text-transform:uppercase;letter-spacing:.06em}
+.hero-lifts{list-style:none;margin:0;padding:0}
+.hero-lifts li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.hero-lift{font-size:var(--fs-small)}
+.hero-best{font-size:20px;white-space:nowrap}
+.hero-empty{margin:0;font-size:var(--fs-small);color:var(--ink-3)}

@@ -1,6 +1,7 @@
 // Guards on the built page: placeholders filled, every module present, no raw data embedded,
-// and the only external hosts are the font CDN (CONTRACT: no external scripts).
-import { readFileSync } from 'node:fs';
+// the only external hosts are the font CDN and jsDelivr for three.js (via the import map, pinned to one
+// exact version), and the hero figure ships next to the page within budget.
+import { readFileSync, existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const html = readFileSync(fileURLToPath(new URL('../dist/index.html', import.meta.url)), 'utf8');
@@ -8,7 +9,7 @@ const problems = [];
 const must = (ok, msg) => { if (!ok) problems.push(msg); };
 
 must(!html.includes('/*CSS*/') && !html.includes('/*JS*/'), 'build left a /*CSS*/ or /*JS*/ placeholder');
-for (const f of ['model.js', 'data.js', 'main.js', 'cards/headline.js', 'cards/pbs.js', 'cards/goals.js', 'cards/muscles.js', 'cards/history.js']) {
+for (const f of ['model.js', 'glow.js', 'data.js', 'main.js', 'hero/hero.js', 'cards/headline.js', 'cards/pbs.js', 'cards/goals.js', 'cards/muscles.js', 'cards/history.js']) {
   must(html.includes(`/* ${f} */`), `module missing from bundle: ${f}`);
 }
 must(/<meta charset="utf-8">/i.test(html.slice(0, 1024)), 'page must declare <meta charset="utf-8"> in its first 1024 bytes (otherwise · × → render as mojibake)');
@@ -17,8 +18,37 @@ must(!/<script[^>]+src=/i.test(html), 'external <script src> found; the page mus
 must(!/"exercise_template_id"\s*:\s*"[0-9A-F]{8}"/.test(html), 'raw Hevy workout data appears to be embedded in the page');
 
 const hosts = new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1].toLowerCase()));
-const allowed = new Set(['fonts.googleapis.com', 'fonts.gstatic.com', 'www.w3.org']);
+const allowed = new Set(['fonts.googleapis.com', 'fonts.gstatic.com', 'www.w3.org', 'cdn.jsdelivr.net']);
 for (const h of hosts) must(allowed.has(h), `unexpected external host in page: ${h}`);
+
+// three.js: one inline import map, before any other script, pinning three@0.187.0 exactly.
+const THREE = 'https://cdn.jsdelivr.net/npm/three@0.187.0/';
+const maps = [...html.matchAll(/<script type="importmap">([\s\S]*?)<\/script>/gi)];
+must(maps.length === 1, `expected exactly 1 inline import map, found ${maps.length}`);
+if (maps.length === 1) {
+  must(html.indexOf('<script') === maps[0].index, 'the import map must come before every other <script>');
+  let im = null;
+  try { im = JSON.parse(maps[0][1]).imports; } catch (e) { problems.push('import map is not valid JSON: ' + e.message); }
+  if (im) {
+    must(im.three === THREE + 'build/three.module.js', `import map "three" must be ${THREE}build/three.module.js, got ${im.three}`);
+    must(im['three/addons/'] === THREE + 'examples/jsm/', `import map "three/addons/" must be ${THREE}examples/jsm/, got ${im['three/addons/']}`);
+  }
+}
+for (const m of html.matchAll(/cdn\.jsdelivr\.net\/npm\/([^/"'\s]+)/g)) {
+  must(m[1] === 'three@0.187.0', `jsDelivr reference must be three@0.187.0 exactly, found ${m[1]}`);
+}
+
+const asset = fileURLToPath(new URL('../assets/hero.glb', import.meta.url));
+const shipped = fileURLToPath(new URL('../dist/hero.json', import.meta.url));
+if (existsSync(asset)) {
+  const gkb = statSync(asset).size / 1024;
+  must(gkb < 300, `assets/hero.glb is ${gkb.toFixed(0)} KB; budget is 300 KB`);
+  must(existsSync(shipped), 'assets/hero.glb exists but the build did not write dist/hero.json');
+  if (existsSync(shipped)) {
+    const w = JSON.parse(readFileSync(shipped, 'utf8'));
+    must(w.format === 'glb-base64' && Buffer.from(w.glb, 'base64').equals(readFileSync(asset)), 'dist/hero.json does not hold assets/hero.glb byte for byte');
+  }
+}
 
 const kb = html.length / 1024;
 must(kb < 250, `page is ${kb.toFixed(0)} KB; budget is 250 KB`);
