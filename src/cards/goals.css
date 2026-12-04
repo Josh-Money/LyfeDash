@@ -1,0 +1,36 @@
+.goals-list{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:10px}
+.goal{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:12px}
+.goal-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.goal-label{font:700 18px/1.15 var(--display);letter-spacing:.01em}
+.goal-nums{font-size:var(--fs-small);color:var(--ink-2);white-space:nowrap}
+.goal-nums b{font:700 18px/1 var(--display);color:var(--ink);font-variant-numeric:tabular-nums}
+.goal .bar{margin:10px 0 6px}
+.goal-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--fs-small);color:var(--ink-2)}
+#card-goals>.card{display:flex;flex-direction:column}
+/* Side by side: the set counter sets the row height; goals fits it and scrolls inside if needed. */
+@media(min-width:720px){#card-goals{contain:size;min-height:100%}#card-goals>.card{overflow-y:auto;scrollbar-width:thin}}
+.goals-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+#card-goals .goal-create{flex:none;min-height:44px;padding:0 12px;font-size:13px;border-style:dashed;background:transparent;color:var(--ink-2)}
+#card-goals .goal-create:hover{color:var(--ink);border-color:var(--lime-dim)}
+.goal-form{margin-bottom:10px}
+.goal-actions{display:flex;gap:12px;margin-left:auto}
+button.link{min-height:44px;min-width:44px;padding:0 8px;background:none;border:0;color:var(--ink-2);font-size:var(--fs-small);text-decoration:underline;text-underline-offset:3px}
+button.link:hover{color:var(--ink)}
+.goal-form button,.sugg button{min-height:44px}
+.goal-edit,.goal-confirm{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.goal-edit input{width:110px}
+.goal-confirm span{flex:1 1 100%;font-size:var(--fs-small);color:var(--ink-2)}
+.goals-h3{font:600 15px/1.1 var(--display);letter-spacing:.02em;color:var(--ink-2);margin:4px 0 6px}
+.goals-list{margin-bottom:12px}
+.sugg:last-of-type{margin-bottom:12px}
+.goal-form{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.goal-form label{display:grid;gap:4px;font-size:var(--fs-small);color:var(--ink-2)}
+.goal-form .row{display:flex;gap:8px;align-items:center}
+.goal-form .row input{flex:1}
+.goal-form .unit{color:var(--ink-2);font-size:var(--fs-small);white-space:nowrap}
+.goal-form[hidden]{display:none}
+.sugg{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
+.sugg:first-of-type{border-top:0}
+.sugg-t{font-size:var(--fs-small);color:var(--ink-2);line-height:1.35}
+.sugg-t b{color:var(--ink);font-weight:600;display:block;font-size:var(--fs-body)}
+.goals-note{font-size:var(--fs-small);color:var(--ink-3);margin:0}

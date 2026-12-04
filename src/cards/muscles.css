@@ -1,0 +1,15 @@
+.mu h2{margin-bottom:4px}
+.mu-list{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.mu-row{display:grid;grid-template-columns:76px minmax(0,1fr) 72px;align-items:center;gap:10px}
+.mu-lab{font-size:14px;color:var(--ink)}
+.mu-track{position:relative;height:10px;border-radius:999px;background:var(--panel-2)}
+.mu-track .bar-fill{position:absolute;left:0;top:0;bottom:0;background:var(--lime);border-radius:999px}
+.mu-tick{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--ink-2);border-radius:1px;opacity:.7}
+.mu-val{text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.mu-val .num{font-size:22px}
+.mu-prev{font-size:var(--fs-meta);color:var(--ink-3);line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mu-row.zero .mu-lab{color:var(--ink-2)}
+.mu-row.zero .mu-track{background:none;border:1px dashed var(--line-2);height:10px}
+.mu-row.zero .mu-val .num{color:var(--ink-3)}
+.mu-legend{margin:14px 0 0;font-size:var(--fs-meta);color:var(--ink-3);display:flex;align-items:center;gap:6px}
+.mu-legend i{display:inline-block;width:2px;height:10px;background:var(--ink-2);opacity:.7}
