@@ -26,3 +26,6 @@
 .sess-ex-t{font-weight:600;font-size:var(--fs-small);display:flex;gap:6px;align-items:center}
 .sess-sets{margin:2px 0 0;font-size:var(--fs-small);color:var(--ink-2);font-variant-numeric:tabular-nums}
 .heat,.heat-months,.heat-legend{max-width:620px}
+.sess-replay{justify-self:start;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--ink);font:inherit;font-weight:600;letter-spacing:.02em;cursor:pointer}
+.sess-replay:hover{border-color:var(--lime)}
+.sess-replay:focus-visible{outline:2px solid var(--lime);outline-offset:2px}

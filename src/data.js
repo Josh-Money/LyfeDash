@@ -1,5 +1,5 @@
-/* LyfeDash data layer: db snapshot + live Hevy refresh + per-user goals/seen.
- * Plain browser script. Exposes LD.data = { start, goals, markSeen, approve }.
+/* LyfeDash data layer: db snapshot + live Hevy refresh + per-user goals/seen/overrides.
+ * Plain browser script. Exposes LD.data = { start, goals, markSeen, overrides, approve }.
  * Capabilities are reached only through `await claude.use(name)`; each may be null.
  */
 (function () {
@@ -40,7 +40,10 @@
     var backfilling = false;
     var lookedUp = Object.create(null); // template ids already searched
     var approving = false;
-    var userState = { goals: [], seen: [] };
+    var userState = { goals: [], seen: [], overrides: {} };
+    var stateSettled = false;         // stateReady resolved (loaded, timed out, or no db)
+    var stateLoaded = false;          // a server (non-cache) state snapshot has been applied
+    var sentSeen = null, sentOverrides = null; // JSON last handed to onSeen / onOverrides
     var serverJson = null;            // last state JSON known to be in db
     var stateRef = null;
     var stateReady = null;            // promise: user state loaded (or given up)
@@ -287,7 +290,29 @@
         .then(function (ok) { approving = false; return ok; });
     }
 
-    /* ---------- per-user state (goals, seen) ---------- */
+    /* ---------- per-user state (goals, seen, overrides) ---------- */
+    function normalizeState(d) {
+      var o = d && d.overrides, overrides = {};
+      if (o && typeof o === 'object' && !Array.isArray(o)) {
+        Object.keys(o).forEach(function (k) { if (o[k] != null) overrides[k] = o[k]; });
+      }
+      return {
+        goals: Array.isArray(d && d.goals) ? d.goals.slice() : [],
+        seen: Array.isArray(d && d.seen) ? d.seen.slice() : [],
+        overrides: overrides,
+      };
+    }
+    // onSeen only once seen has really loaded (never from cache / no db); onOverrides once state settled.
+    function syncSideCallbacks() {
+      if (stateLoaded) {
+        var s = JSON.stringify(userState.seen);
+        if (s !== sentSeen) { sentSeen = s; call(h.onSeen, userState.seen.slice()); }
+      }
+      if (stateSettled) {
+        var o = JSON.stringify(userState.overrides);
+        if (o !== sentOverrides) { sentOverrides = o; call(h.onOverrides, clone(userState.overrides)); }
+      }
+    }
     function startUserState() {
       stateReady = new Promise(function (resolve) {
         if (!db || !uid) { resolve(); return; }
@@ -297,17 +322,22 @@
         try { stateRef = db.doc('data/users/' + uid + '/state'); } catch (e) { report(e); stateRef = null; done(); return; }
         unsubs.push(stateRef.onSnapshot(function (snap) {
           var d = snap && snap.exists ? snap.data() || {} : null;
-          if (!(snap && snap.metadata && snap.metadata.hasPendingWrites)) {
-            var incoming = { goals: Array.isArray(d && d.goals) ? d.goals.slice() : [], seen: Array.isArray(d && d.seen) ? d.seen.slice() : [] };
+          var pending = !!(snap && snap.metadata && snap.metadata.hasPendingWrites);
+          var fromCache = !!(snap && snap.metadata && snap.metadata.fromCache);
+          if (!pending) {
+            var incoming = normalizeState(d);
             serverJson = d ? JSON.stringify(incoming) : null;
+            if (!fromCache) stateLoaded = true;
             if (JSON.stringify(incoming) !== JSON.stringify(userState)) {
+              var goalsChanged = JSON.stringify(incoming.goals) !== JSON.stringify(userState.goals);
               userState = incoming;
-              call(h.onGoals, userState.goals.slice());
+              if (goalsChanged) call(h.onGoals, userState.goals.slice());
             }
+            syncSideCallbacks();
           }
-          if (!snap || !snap.metadata || !snap.metadata.fromCache) done();
+          if (!fromCache) done();
         }, function () { stateRef = null; done(); }));
-      });
+      }).then(function () { stateSettled = true; syncSideCallbacks(); });
       return stateReady;
     }
     function persist() {
@@ -325,9 +355,11 @@
     function mutate(fn) {
       return (stateReady || Promise.resolve()).then(function () {
         var before = JSON.stringify(userState);
+        var goalsBefore = JSON.stringify(userState.goals);
         var result = fn();
         if (JSON.stringify(userState) === before) return result;
-        call(h.onGoals, userState.goals.slice());
+        if (JSON.stringify(userState.goals) !== goalsBefore) call(h.onGoals, userState.goals.slice());
+        syncSideCallbacks();
         return persist().then(function () { return result; });
       });
     }
@@ -338,7 +370,7 @@
           Object.keys(goal || {}).forEach(function (k) { g[k] = goal[k]; });
           if (!g.id) g.id = 'g' + now().toString(36) + Math.random().toString(36).slice(2, 6);
           if (!g.createdAt) g.createdAt = new Date(now()).toISOString();
-          userState = { goals: userState.goals.concat([g]), seen: userState.seen };
+          userState = { goals: userState.goals.concat([g]), seen: userState.seen, overrides: userState.overrides };
           return g;
         });
       },
@@ -352,12 +384,13 @@
               return n;
             }),
             seen: userState.seen,
+            overrides: userState.overrides,
           };
         });
       },
       remove: function (id) {
         return mutate(function () {
-          userState = { goals: userState.goals.filter(function (g) { return g.id !== id; }), seen: userState.seen };
+          userState = { goals: userState.goals.filter(function (g) { return g.id !== id; }), seen: userState.seen, overrides: userState.overrides };
         });
       },
     };
@@ -366,9 +399,21 @@
         var seen = userState.seen.slice();
         (ids || []).forEach(function (id) { if (id && seen.indexOf(id) < 0) seen.push(id); });
         if (seen.length > SEEN_CAP) seen = seen.slice(seen.length - SEEN_CAP);
-        userState = { goals: userState.goals, seen: seen };
+        userState = { goals: userState.goals, seen: seen, overrides: userState.overrides };
       });
     }
+    var overrides = {
+      // pattern null/undefined removes the override for that template.
+      set: function (templateId, pattern) {
+        return mutate(function () {
+          if (!templateId) return;
+          var next = {};
+          Object.keys(userState.overrides).forEach(function (k) { next[k] = userState.overrides[k]; });
+          if (pattern != null) next[templateId] = pattern; else delete next[templateId];
+          userState = { goals: userState.goals, seen: userState.seen, overrides: next };
+        });
+      },
+    };
 
     /* ---------- boot ---------- */
     function stop() { unsubs.splice(0).forEach(function (u) { try { u(); } catch (_) {} }); }
@@ -409,7 +454,7 @@
       return Promise.all([dbDone, userDone, liveDone]).then(function () { return api; });
     }
 
-    var api = { start: start, goals: goals, markSeen: markSeen, approve: approve, stop: stop };
+    var api = { start: start, goals: goals, markSeen: markSeen, overrides: overrides, approve: approve, stop: stop };
     return api;
   }
 
@@ -418,6 +463,7 @@
     start: instance.start,
     goals: instance.goals,
     markSeen: instance.markSeen,
+    overrides: instance.overrides,
     approve: instance.approve,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = LD.data;

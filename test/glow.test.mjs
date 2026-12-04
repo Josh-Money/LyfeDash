@@ -211,3 +211,33 @@ test('top lifts reorder when an older exercise is done again', () => {
   assert.deepEqual(out.detail.biceps.top.map(t => t.title), ['Bicep Curl (Barbell)', 'Preacher Curl (Machine)']);
   assert.equal(out.detail.biceps.top[0].best, '45 kg');
 });
+
+// ---------- regionsFor (Phase 3) ----------
+test('regionsFor: no template -> {}', () => {
+  assert.deepEqual(G.regionsFor(null, 'Bench Press (Barbell)'), {});
+  assert.deepEqual(G.regionsFor(undefined, 'x'), {});
+});
+
+test('regionsFor: primary 1.0, secondaries 0.5, shoulders split by title', () => {
+  assert.deepEqual(G.regionsFor(TEMPLATES.bench, 'Bench Press (Barbell)'), { chest: 1, triceps: 0.5, front_delts: 0.5 });
+  assert.deepEqual(G.regionsFor(TEMPLATES.lat, 'Lateral Raise (Dumbbell)'), { side_delts: 1 });
+  assert.deepEqual(G.regionsFor(TEMPLATES.pullup, 'Pull Up'), { lats: 1, biceps: 0.5, upper_back: 0.5 });
+  assert.deepEqual(G.regionsFor({ primary: 'shoulders', secondary: [] }, 'Mystery'), { front_delts: 0.4, side_delts: 0.4, rear_delts: 0.2 });
+});
+
+test('regionsFor: full_body / cardio / other map to nothing', () => {
+  assert.deepEqual(G.regionsFor(TEMPLATES.burpee, 'Burpee'), {});
+  assert.deepEqual(G.regionsFor({ primary: 'other', secondary: ['cardio'] }, 'X'), {});
+});
+
+test('regionsFor: clamps each region to 1', () => {
+  assert.deepEqual(G.regionsFor({ primary: 'biceps', secondary: ['biceps', 'forearms'] }, 'Curl'), { biceps: 1, forearms: 0.5 });
+  const r = G.regionsFor({ primary: 'shoulders', secondary: ['shoulders'] }, 'Overhead Press');
+  assert.deepEqual(r, { front_delts: 1 });
+});
+
+test('regionsFor agrees with compute: one fresh set credits level = weight / 6', () => {
+  const r = G.regionsFor(TEMPLATES.bench, 'Bench Press (Barbell)');
+  const out = run([W(NOW, [ex('Bench Press (Barbell)', 'bench', n(1))])]);
+  for (const reg of G.REGIONS) close(out.level[reg], (r[reg] || 0) / 6);
+});

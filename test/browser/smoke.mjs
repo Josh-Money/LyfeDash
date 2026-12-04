@@ -15,6 +15,8 @@ const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.187.0/';
 const threeDir = fileURLToPath(new URL('../../node_modules/three/', import.meta.url));
 const glbPath = fileURLToPath(new URL('../../dist/hero.json', import.meta.url));
 const glb = existsSync(glbPath) ? readFileSync(glbPath) : null;
+const propsPath = fileURLToPath(new URL('../../dist/props.json', import.meta.url));
+const props = existsSync(propsPath) ? readFileSync(propsPath) : null;
 const shots = fileURLToPath(new URL('../../test-results/', import.meta.url));
 mkdirSync(shots, { recursive: true });
 
@@ -242,7 +244,7 @@ const browser = await chromium.launch({
 });
 const failures = [];
 
-async function scenario(name, { width, height, seed, motion = false, cdn = true }) {
+async function scenario(name, { width, height, seed, motion = false, cdn = true, replay = false }) {
   const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce' });
   const page = await ctx.newPage();
   const errors = [];
@@ -259,6 +261,7 @@ async function scenario(name, { width, height, seed, motion = false, cdn = true 
       }
     }
     if (url === ORIGIN + '/hero.json' && glb) return route.fulfill({ status: 200, contentType: 'application/json', body: glb });
+    if (url === ORIGIN + '/props.json' && props) return route.fulfill({ status: 200, contentType: 'application/json', body: props });
     return route.abort();
   });
   if (seed) {
@@ -308,6 +311,7 @@ async function scenario(name, { width, height, seed, motion = false, cdn = true 
   }
   if (cdn && glb) await heroChecks(page, problems, { motion });
   else await heroAbsent(page, problems);
+  if (replay) await replayChecks(page, problems, { name, figure: cdn && !!glb });
   await page.screenshot({ path: shots + name + '.png', fullPage: true });
   if (cdn && glb) {
     await page.evaluate(() => { scrollTo(0, 0); document.activeElement && document.activeElement.blur(); });
@@ -322,14 +326,43 @@ async function scenario(name, { width, height, seed, motion = false, cdn = true 
   if (problems.length) failures.push(name);
 }
 
+// History -> Replay opens the overlay through main.js (ctx.replay), the figure performs, Esc closes it and
+// the hero goes back to its normal state. With no figure the overlay still runs text-only.
+async function replayChecks(page, problems, { name, figure }) {
+  await page.evaluate(() => { scrollTo(0, 0); const d = document.querySelector('details.sess[data-key]'); if (d) d.open = true; });
+  const btn = page.locator('details.sess[open] .sess-replay').first();
+  if (!(await btn.count())) { problems.push('no Replay button in an open history session'); return; }
+  await btn.click();
+  const opened = await page.waitForFunction(() => document.querySelector('dialog.ov[open]'), null, { timeout: 5000 }).then(() => true, () => false);
+  if (!opened) { problems.push('Replay did not open the overlay'); return; }
+  if (figure) {
+    const staged = await page.waitForFunction(() => { const s = LD.hero.state(); return s.staged && s.pattern; }, null, { timeout: 15000 }).then(() => true, () => false);
+    if (!staged) problems.push('figure did not step forward and perform: ' + JSON.stringify(await heroState(page)));
+  }
+  await page.waitForTimeout(400);
+  const a = await page.evaluate(audit);
+  a.problems.forEach((p) => problems.push('with replay open: ' + p));
+  await page.screenshot({ path: shots + name + '-replay.png' });
+  await page.keyboard.press('Escape');
+  const closed = await page.waitForFunction(() => !document.querySelector('dialog.ov[open]'), null, { timeout: 5000 }).then(() => true, () => false);
+  if (!closed) problems.push('Esc did not close the overlay');
+  if (figure) {
+    const back = await page.waitForFunction(() => !LD.hero.state().staged, null, { timeout: 5000 }).then(() => true, () => false);
+    if (!back) problems.push('figure stayed on stage after the overlay closed');
+  }
+  const seen = await page.evaluate(() => (LD.overlay.state ? LD.overlay.state().open : null));
+  if (seen) problems.push('overlay state still open after close');
+}
+
 try {
   await scenario('phone-empty', { width: 375, height: 812, seed: false });
   await scenario('phone-seeded', { width: 375, height: 812, seed: true });
   await scenario('tablet-seeded', { width: 768, height: 1024, seed: true });
   await scenario('desktop-seeded', { width: 1280, height: 900, seed: true });
-  await scenario('phone-hero-motion', { width: 375, height: 812, seed: true, motion: true });
+  await scenario('phone-hero-motion', { width: 375, height: 812, seed: true, motion: true, replay: true });
   await scenario('desktop-hero-motion', { width: 1280, height: 900, seed: true, motion: true });
-  await scenario('phone-no-cdn', { width: 375, height: 812, seed: true, cdn: false });
+  await scenario('phone-no-cdn', { width: 375, height: 812, seed: true, cdn: false, replay: true });
+  await scenario('desktop-replay-reduced', { width: 1280, height: 900, seed: true, replay: true });
 } finally {
   await browser.close();
 }

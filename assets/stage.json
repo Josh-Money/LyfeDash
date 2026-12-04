@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "notes": "Figure space: metres, Y up, figure origin on the floor between the feet, figure faces +Z, its left is +X. 'at' is a prop's floor origin, 'yaw' degrees about +Y. Every prop is modelled facing +Z (cable_stack: pulley side faces +Z). Owner: anim. Blender reads this to pose against the props; build.mjs inlines it as LD.stage.",
+  "props": {
+    "bench_flat":     { "kind": "fixed", "length": 1.2, "width": 0.3, "top": 0.45, "axis": "pad runs along Z, head end at -Z; origin under the pad centre" },
+    "bench_incline":  { "kind": "fixed", "seatTop": 0.45, "backAngle": 30, "axis": "origin under the seat/back hinge; seat runs z 0..+0.40, back pad rises toward -Z" },
+    "bench_seat":     { "kind": "fixed", "seatTop": 0.48, "backAngle": 85, "axis": "upright back pad at -Z, sitter faces +Z; origin under the seat centre" },
+    "bench_seat_low": { "kind": "fixed", "seatTop": 0.32, "length": 1.0, "axis": "long low bench along Z; origin at the middle of its length; pad z -0.50..+0.14, foot plate z +0.35..+0.48" },
+    "cable_stack":    { "kind": "fixed", "height": 2.25, "width": 0.5, "depth": 0.4, "pulleys": { "pulley_high": 2.05, "pulley_mid": 1.3, "pulley_low": 0.2 }, "axis": "pulleys on the +Z face, centred in X; origin at the footprint centre; pulley exits at z +0.295" },
+    "dip_bars":       { "kind": "fixed", "barTop": 1.25, "gap": 0.56, "length": 0.6, "axis": "two bars along Z at x = +-gap/2; origin centred between them" },
+    "pullup_bar":     { "kind": "fixed", "barHeight": 2.35, "width": 1.2, "axis": "bar along X, posts at x = +-0.6, bar at z = 0" },
+    "barbell":        { "kind": "hold2", "length": 1.8, "plates": true },
+    "bar_short":      { "kind": "hold2", "length": 0.5 },
+    "bar_long":       { "kind": "hold2", "length": 1.2, "bentEnds": true },
+    "rope":           { "kind": "hold2", "length": 0.6 },
+    "handle_v":       { "kind": "hold2", "length": 0.18 },
+    "dumbbell":       { "kind": "hold1", "length": 0.36 },
+    "handle":         { "kind": "hold1", "length": 0.15 }
+  },
+  "patterns": {
+    "Press_Flat": {
+      "label": "Flat press", "camera": "three_quarter",
+      "fixed": [{ "prop": "bench_flat", "at": [0, 0, 0], "yaw": 0 }],
+      "variants": {
+        "barbell":  { "hold": "barbell" },
+        "dumbbell": { "hold": "dumbbell" },
+        "smith":    { "hold": "barbell" },
+        "machine":  { "hold": null }
+      }
+    },
+    "Press_Incline": {
+      "label": "Incline press", "camera": "three_quarter",
+      "fixed": [{ "prop": "bench_incline", "at": [0, 0, 0], "yaw": 0 }],
+      "variants": {
+        "barbell":  { "hold": "barbell" },
+        "dumbbell": { "hold": "dumbbell" },
+        "smith":    { "hold": "barbell" },
+        "machine":  { "hold": null }
+      }
+    },
+    "Press_Overhead": {
+      "label": "Overhead press", "camera": "three_quarter",
+      "fixed": [{ "prop": "bench_seat", "at": [0, 0, 0], "yaw": 0 }],
+      "variants": {
+        "dumbbell": { "hold": "dumbbell" },
+        "barbell":  { "hold": "barbell" },
+        "machine":  { "hold": null }
+      }
+    },
+    "Fly": {
+      "label": "Fly", "camera": "front",
+      "fixed": [
+        { "prop": "cable_stack", "at": [0.95, 0, -0.25], "yaw": -90 },
+        { "prop": "cable_stack", "at": [-0.95, 0, -0.25], "yaw": 90 }
+      ],
+      "variants": {
+        "cable":     { "hold": "handle", "cable": "pulley_high" },
+        "cable_low": { "hold": "handle", "cable": "pulley_low" }
+      }
+    },
+    "Reverse_Fly": {
+      "label": "Reverse fly", "camera": "back",
+      "fixed": [
+        { "prop": "cable_stack", "at": [0.95, 0, 0.35], "yaw": -90 },
+        { "prop": "cable_stack", "at": [-0.95, 0, 0.35], "yaw": 90 }
+      ],
+      "variants": {
+        "cable":    { "hold": "handle", "cable": "pulley_mid" },
+        "dumbbell": { "hold": "dumbbell", "fixed": [] }
+      }
+    },
+    "Pushdown": {
+      "label": "Triceps pushdown", "camera": "side",
+      "fixed": [{ "prop": "cable_stack", "at": [0, 0, 0.55], "yaw": 180 }],
+      "variants": {
+        "cable": { "hold": "bar_short", "cable": "pulley_high" },
+        "rope":  { "hold": "rope", "cable": "pulley_high" }
+      }
+    },
+    "Extension_Overhead": {
+      "label": "Overhead triceps extension", "camera": "side",
+      "fixed": [{ "prop": "cable_stack", "at": [0, 0, -0.6], "yaw": 0 }],
+      "variants": {
+        "cable":    { "hold": "rope", "cable": "pulley_low" },
+        "dumbbell": { "hold": "dumbbell", "fixed": [] }
+      }
+    },
+    "Lateral_Raise": {
+      "label": "Lateral raise", "camera": "front",
+      "fixed": [],
+      "variants": {
+        "dumbbell": { "hold": "dumbbell" },
+        "cable":    { "hold": "handle", "cable": "pulley_low", "fixed": [{ "prop": "cable_stack", "at": [-0.7, 0, 0], "yaw": 90 }] }
+      }
+    },
+    "Dip": {
+      "label": "Dip", "camera": "side",
+      "fixed": [{ "prop": "dip_bars", "at": [0, 0, 0], "yaw": 0 }],
+      "variants": { "bodyweight": { "hold": null } }
+    },
+    "Row": {
+      "label": "Row", "camera": "side",
+      "fixed": [
+        { "prop": "bench_seat_low", "at": [0, 0, 0], "yaw": 0 },
+        { "prop": "cable_stack", "at": [0, 0, 1.45], "yaw": 180 }
+      ],
+      "variants": {
+        "cable":    { "hold": "handle_v", "cable": "pulley_low" },
+        "machine":  { "hold": null, "fixed": [{ "prop": "bench_seat_low", "at": [0, 0, 0], "yaw": 0 }] },
+        "dumbbell": { "hold": "dumbbell", "fixed": [{ "prop": "bench_seat_low", "at": [0, 0, 0], "yaw": 0 }] }
+      }
+    },
+    "Pulldown": {
+      "label": "Lat pulldown", "camera": "three_quarter",
+      "fixed": [
+        { "prop": "bench_seat", "at": [0, 0, 0], "yaw": 0 },
+        { "prop": "cable_stack", "at": [0, 0, 0.5], "yaw": 180 }
+      ],
+      "variants": { "cable": { "hold": "bar_long", "cable": "pulley_high" } }
+    },
+    "Pull_Up": {
+      "label": "Pull-up", "camera": "three_quarter",
+      "fixed": [{ "prop": "pullup_bar", "at": [0, 0, 0], "yaw": 0 }],
+      "variants": { "bodyweight": { "hold": null } }
+    },
+    "Straight_Arm_Pulldown": {
+      "label": "Straight-arm pulldown", "camera": "side",
+      "fixed": [{ "prop": "cable_stack", "at": [0, 0, 0.9], "yaw": 180 }],
+      "variants": {
+        "cable": { "hold": "bar_short", "cable": "pulley_high" },
+        "rope":  { "hold": "rope", "cable": "pulley_high" }
+      }
+    },
+    "Curl": {
+      "label": "Curl", "camera": "three_quarter",
+      "fixed": [],
+      "variants": {
+        "barbell":  { "hold": "barbell" },
+        "dumbbell": { "hold": "dumbbell" },
+        "cable":    { "hold": "bar_short", "cable": "pulley_low", "fixed": [{ "prop": "cable_stack", "at": [0, 0, 0.7], "yaw": 180 }] }
+      }
+    },
+    "Shrug": {
+      "label": "Shrug", "camera": "front",
+      "fixed": [],
+      "variants": {
+        "dumbbell": { "hold": "dumbbell" },
+        "barbell":  { "hold": "barbell" }
+      }
+    },
+    "Push_Up": {
+      "label": "Push-up", "camera": "side",
+      "fixed": [],
+      "variants": { "bodyweight": { "hold": null } }
+    }
+  }
+}
