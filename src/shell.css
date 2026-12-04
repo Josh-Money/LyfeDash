@@ -1,0 +1,8 @@
+.top{padding-block:14px 0}
+.top-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{font:700 22px/1 var(--display);letter-spacing:.06em;margin:0}
+.brand b{color:var(--lime)}
+.status{font-size:var(--fs-small)}
+.status button{min-height:44px;margin-left:8px;font-size:13px}
+.hero{padding-block:12px 4px}
+.card-error{color:var(--warn);font-size:var(--fs-small)}

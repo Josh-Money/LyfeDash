@@ -1,0 +1,46 @@
+/* VOICE everyday, personal training log, loud only where a PB happened
+   IDEA a gym scoreboard at night: matte black, condensed figures, one lime lamp per win
+   PICTURE Phase 1: the PB board and the 26-week heatmap; Phase 2 adds the 3D figure behind the headline
+   COLOUR near-black ground, bone ink, electric lime accent only for PBs, goal progress, muscle emphasis
+   TYPE Barlow Condensed 600/700 for figures and headings + Inter for text
+   LAYOUT phone: single column, headline 2x2 first; 720px: two columns; 1100px+: three */
+:root{color-scheme:dark;
+--bg:#0a0b0a;--panel:#131512;--panel-2:#1a1d19;--line:#262a24;--line-2:#343a31;
+--ink:#eef0ea;--ink-2:#a9ada3;--ink-3:#8a8f84;
+--lime:#c6ff3d;--lime-dim:#7d9f2a;--lime-ghost:rgba(198,255,61,.12);
+--warn:#ff8a5c;
+--display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
+--text:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+--r:14px;--r-sm:8px;--gap:14px;
+--fs-hero:clamp(44px,11vw,72px);--fs-big:clamp(32px,7vw,44px);--fs-h:22px;--fs-body:15px;--fs-small:13px;--fs-meta:13px;
+--dur-fade:160ms;--dur-move:280ms;--ease:cubic-bezier(.2,.7,.2,1)}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--bg);color:var(--ink)}
+body{margin:0;font:var(--fs-body)/1.5 var(--text);overflow-x:clip;-webkit-font-smoothing:antialiased}
+.band{padding-block:clamp(20px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin-inline:auto}
+.grid{display:grid;gap:var(--gap);grid-template-columns:minmax(0,1fr)}
+@media(min-width:720px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1100px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.span-all{grid-column:1/-1}
+.grid>div>.card{height:100%}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.card h2{font:700 var(--fs-h)/1.1 var(--display);letter-spacing:.01em;margin:0 0 4px}
+.card .sub{color:var(--ink-2);font-size:var(--fs-small);margin:0 0 14px}
+.num{font-family:var(--display);font-weight:700;font-variant-numeric:tabular-nums;line-height:1;letter-spacing:-.01em}
+.muted{color:var(--ink-2)}.faint{color:var(--ink-3)}
+.lime{color:var(--lime)}
+.badge{display:inline-flex;align-items:center;gap:4px;font:700 var(--fs-meta)/1 var(--display);letter-spacing:.04em;padding:4px 7px;border-radius:999px;background:var(--lime);color:#0a0b0a;white-space:nowrap}
+.bar{height:8px;border-radius:999px;background:var(--panel-2);overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--lime);border-radius:inherit}
+button,.btn{font:600 14px/1 var(--text);color:var(--ink);background:var(--panel-2);border:1px solid var(--line-2);border-radius:var(--r-sm);min-height:44px;padding:0 14px;cursor:pointer;transition:border-color var(--dur-fade),color var(--dur-fade),background-color var(--dur-fade)}
+button:hover{border-color:var(--ink-3)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+button.primary{background:var(--lime);color:#0a0b0a;border-color:var(--lime)}
+input,select{font:16px/1.2 var(--text);color:var(--ink);background:var(--bg);border:1px solid var(--line-2);border-radius:var(--r-sm);min-height:44px;padding:0 10px}
+.nowrap{white-space:nowrap}
+.scroll-x{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.empty{color:var(--ink-3);font-size:var(--fs-small);padding:18px 0;text-align:center}
+/* Motion: colour fades stay (they are not movement); anything that moves or scales uses --dur-move, which drops to 0 here.
+   Phase 2 components should pair this with a calm alternative (fade or static pose) rather than a blanket kill. */
+@media(prefers-reduced-motion:reduce){:root{--dur-move:0ms}}

@@ -1,0 +1,30 @@
+/* PB board card. Tokens only. */
+.pbs-head .sub{margin:0 0 12px}
+.pbs-row{display:flex;gap:var(--gap);overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;margin-inline:-16px;padding:2px 16px 8px;scroll-padding-inline:16px;scrollbar-width:none}
+.pbs-row::-webkit-scrollbar{display:none}
+.pbs-item{flex:0 0 82%;scroll-snap-align:start;background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:10px}
+.pbs-item[hidden]{display:none}
+.pbs-item.is-pb{border-color:var(--lime-dim)}
+.pbs-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.pbs-title{font:700 18px/1.15 var(--display);letter-spacing:.01em;margin:0}
+.pbs-tag{display:block;font-size:var(--fs-meta);color:var(--ink-3);margin-top:3px;font-family:var(--text);font-weight:400}
+.pbs-best{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.pbs-best .num{font-size:var(--fs-big)}
+.pbs-best .unit{font:600 16px/1 var(--display);color:var(--ink-2);letter-spacing:.02em}
+.is-pb .pbs-best .num{color:var(--lime)}
+.pbs-date{color:var(--ink-3);font-size:var(--fs-meta);margin-top:-6px}
+.pbs-spark{height:44px;width:100%}
+.pbs-spark svg{display:block}
+.pbs-spark .spark-line{fill:none;stroke:var(--ink-3);stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.pbs-spark .spark-pb{fill:var(--lime)}
+.pbs-spark .spark-last{fill:var(--ink)}
+.pbs-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;margin:0;font-size:var(--fs-small)}
+.pbs-meta dt{color:var(--ink-3);font-size:var(--fs-meta)}
+.pbs-meta dd{margin:0;color:var(--ink);font-variant-numeric:tabular-nums}
+@media(min-width:720px){
+  .pbs-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));overflow:visible;margin-inline:0;padding:0;scroll-snap-type:none}
+  .pbs-item{flex:none}
+}
+.pbs-group{font-size:var(--fs-small);color:var(--ink-3);font-weight:600;margin-bottom:2px}
+.pbs-item{flex-basis:62%}
+@media(min-width:720px){.pbs-item{flex-basis:auto}}
