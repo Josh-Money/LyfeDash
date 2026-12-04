@@ -75,9 +75,15 @@
   async function load() {
     const [T, { GLTFLoader }] = await Promise.all([import('three'), import('three/addons/loaders/GLTFLoader.js')]);
     if (S.status !== 'loading') return;
-    const res = await fetch(new URL('hero.glb', document.baseURI));
-    if (!res.ok) throw new Error('hero.glb ' + res.status);
-    const buf = await res.arrayBuffer();
+    // The artifact host serves no .glb, so the build ships it base64-wrapped in hero.json.
+    const res = await fetch(new URL('hero.json', document.baseURI));
+    if (!res.ok) throw new Error('hero.json ' + res.status);
+    const wrap = await res.json();
+    if (!wrap || wrap.format !== 'glb-base64' || typeof wrap.glb !== 'string') throw new Error('hero.json: unexpected format');
+    const bin = atob(wrap.glb);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const buf = bytes.buffer;
     const gltf = await new GLTFLoader().parseAsync(buf, '');
     if (S.status !== 'loading') return;
     S.T = T;

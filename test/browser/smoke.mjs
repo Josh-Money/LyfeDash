@@ -2,7 +2,7 @@
 // Loads it in Chromium at phone and desktop widths, empty and with synthetic workouts seeded into
 // the local cache, and checks the things the Impeccable audit cares about plus "nothing is broken".
 // No network: the page is served from a fake origin, three.js "from jsDelivr" is served from
-// node_modules/three (same pinned version), hero.glb from dist/, and every other request is aborted.
+// node_modules/three (same pinned version), hero.json from dist/, and every other request is aborted.
 //
 // Local run on a machine without Playwright's Chromium: LD_BROWSER_CHANNEL=msedge (or chrome) npm run smoke
 import { chromium } from 'playwright';
@@ -13,7 +13,7 @@ const ORIGIN = 'http://lyfedash.test';
 const html = readFileSync(fileURLToPath(new URL('../../dist/index.html', import.meta.url)), 'utf8');
 const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.187.0/';
 const threeDir = fileURLToPath(new URL('../../node_modules/three/', import.meta.url));
-const glbPath = fileURLToPath(new URL('../../dist/hero.glb', import.meta.url));
+const glbPath = fileURLToPath(new URL('../../dist/hero.json', import.meta.url));
 const glb = existsSync(glbPath) ? readFileSync(glbPath) : null;
 const shots = fileURLToPath(new URL('../../test-results/', import.meta.url));
 mkdirSync(shots, { recursive: true });
@@ -241,7 +241,7 @@ async function scenario(name, { width, height, seed, motion = false, cdn = true 
         return route.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: readFileSync(file) });
       }
     }
-    if (url === ORIGIN + '/hero.glb' && glb) return route.fulfill({ status: 200, contentType: 'model/gltf-binary', body: glb });
+    if (url === ORIGIN + '/hero.json' && glb) return route.fulfill({ status: 200, contentType: 'application/json', body: glb });
     return route.abort();
   });
   if (seed) {

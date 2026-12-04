@@ -20,7 +20,7 @@ src/
   hero/hero.js        3D figure behind the first screen, three.js via import map (owner: hero, Phase 2)
   hero/hero.css       hero stage, region list and panel styles (owner: hero, Phase 2)
 build.mjs             concatenates src into dist/index.html (single file; no external scripts besides CDN)
-assets/hero.glb       figure built by blender/build_hero.py; build copies it to dist/hero.glb
+assets/hero.glb       figure built by blender/build_hero.py; build wraps it as base64 in dist/hero.json
 test/*.test.mjs       node:test unit tests (node 22, no deps)
 data/                 raw Hevy snapshot, gitignored, NEVER embedded in the page
 ```
@@ -118,8 +118,10 @@ LD.data.goals  // { add, update, remove } persisted to db per user
 Pipeline: **Blender authors, three.js renders.** `blender/build_hero.py` is run headless
 (`blender -b --factory-startup --python blender/build_hero.py -- --out assets/hero.glb`) and builds the
 figure procedurally (no downloaded meshes), then exports `assets/hero.glb`. The `.glb` is committed so CI
-does not need Blender. `node build.mjs` copies it to `dist/hero.glb`; the artifact is published from files
-(`dist/index.html` + `dist/hero.glb`) and the page fetches `hero.glb` by relative path.
+does not need Blender. The artifact host does not serve `.glb`, so `node build.mjs` writes it as
+`dist/hero.json` = `{ "format": "glb-base64", "glb": "<base64>" }`; the artifact is published from files
+(`dist/index.html` + `dist/hero.json`) and the page fetches `hero.json` by relative path, decodes it and
+hands the bytes to `GLTFLoader.parseAsync`.
 
 ## The .glb (owner: blender)
 

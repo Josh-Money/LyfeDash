@@ -38,7 +38,7 @@ jobs:
           name: dist
           path: |
             dist/index.html
-            dist/hero.glb
+            dist/hero.json
           if-no-files-found: warn
           retention-days: 14
 

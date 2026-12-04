@@ -39,12 +39,14 @@ for (const m of html.matchAll(/cdn\.jsdelivr\.net\/npm\/([^/"'\s]+)/g)) {
 }
 
 const asset = fileURLToPath(new URL('../assets/hero.glb', import.meta.url));
-const shipped = fileURLToPath(new URL('../dist/hero.glb', import.meta.url));
+const shipped = fileURLToPath(new URL('../dist/hero.json', import.meta.url));
 if (existsSync(asset)) {
-  must(existsSync(shipped), 'assets/hero.glb exists but dist/hero.glb was not copied by the build');
+  const gkb = statSync(asset).size / 1024;
+  must(gkb < 300, `assets/hero.glb is ${gkb.toFixed(0)} KB; budget is 300 KB`);
+  must(existsSync(shipped), 'assets/hero.glb exists but the build did not write dist/hero.json');
   if (existsSync(shipped)) {
-    const gkb = statSync(shipped).size / 1024;
-    must(gkb < 300, `dist/hero.glb is ${gkb.toFixed(0)} KB; budget is 300 KB`);
+    const w = JSON.parse(readFileSync(shipped, 'utf8'));
+    must(w.format === 'glb-base64' && Buffer.from(w.glb, 'base64').equals(readFileSync(asset)), 'dist/hero.json does not hold assets/hero.glb byte for byte');
   }
 }
 

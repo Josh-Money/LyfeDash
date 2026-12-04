@@ -1,5 +1,5 @@
 // Concatenates src/ into one self-contained page: dist/index.html
-import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync, copyFileSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,11 +20,13 @@ mkdirSync(join(root, 'dist'), { recursive: true });
 writeFileSync(join(root, 'dist', 'index.html'), html);
 console.log('dist/index.html', (html.length / 1024).toFixed(1) + ' KB');
 
-// The figure ships next to the page (published from files); the page fetches it as ./hero.glb.
+// The figure ships next to the page (published from files). The artifact host does not serve .glb,
+// so it is wrapped as base64 in dist/hero.json, which the page fetches and decodes.
 const glb = join(root, 'assets', 'hero.glb');
 if (existsSync(glb)) {
-  copyFileSync(glb, join(root, 'dist', 'hero.glb'));
-  console.log('dist/hero.glb', (statSync(glb).size / 1024).toFixed(1) + ' KB');
+  const json = JSON.stringify({ format: 'glb-base64', glb: readFileSync(glb).toString('base64') });
+  writeFileSync(join(root, 'dist', 'hero.json'), json);
+  console.log('dist/hero.json', (json.length / 1024).toFixed(1) + ' KB', '(hero.glb ' + (statSync(glb).size / 1024).toFixed(1) + ' KB)');
 } else {
   console.log('assets/hero.glb not found; page will run without the figure');
 }
