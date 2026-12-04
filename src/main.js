@@ -142,6 +142,11 @@
       onStatus(stale) { state.stale = stale; schedule(); },
     });
     setInterval(renderStatus, 60000);
+    // Glow fades with time (72 h), not only with new data: recompute it every 10 min while the page stays open.
+    setInterval(() => {
+      if (document.hidden || !lastModel) return;
+      updateHero(lastModel, { fmt, goals: LD.data && LD.data.goals ? LD.data.goals : null, stale: state.stale });
+    }, 600000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
