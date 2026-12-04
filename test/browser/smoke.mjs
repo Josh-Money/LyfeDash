@@ -150,6 +150,23 @@ async function heroChecks(page, problems, { motion }) {
     if (b.animating || b.frames !== a.frames) problems.push(`reduced motion should leave a static figure, but it keeps rendering (${a.frames} -> ${b.frames})`);
   }
 
+  // Mouse swivel: a horizontal drag on the figure turns it and does not open a muscle panel.
+  {
+    await page.evaluate(() => scrollTo(0, 0));
+    const fr = (await heroState(page)).figure;
+    const x0 = fr.x, y0 = fr.y;
+    const before = (await heroState(page)).userYaw;
+    await page.mouse.move(x0, y0);
+    await page.mouse.down();
+    for (let i = 1; i <= 10; i++) await page.mouse.move(x0 + i * 15, y0);
+    await page.waitForTimeout(150); // pause before release: no fling, so the turn is exactly the drag
+    await page.mouse.up();
+    const after = await heroState(page);
+    const turned = after.userYaw - before;
+    if (!(turned > 1.2 && turned < 2.4)) problems.push(`dragging 150px should swivel the figure ~1.8 rad, turned ${turned.toFixed(2)}`);
+    if (after.panel) problems.push('a swivel drag opened the muscle panel');
+  }
+
   // Keyboard path: the region list is labelled, shows itself on focus and opens the panel.
   const list = await page.evaluate(() => {
     const nav = document.querySelector('nav.hero-regions');

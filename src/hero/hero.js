@@ -14,6 +14,9 @@
   const GLOW_MS = 400;           // glow transition, ~95% settled after this
   const TURN_S = 24;             // full front -> back -> front cycle
   const TAP_SCROLL = 0.12;       // tap is live while scrollY < 12% of the viewport
+  const DRAG_RAD_PER_PX = 0.012; // swivel: ~520px of drag turns the figure once
+  const SPIN_FRICTION = 4;       // momentum after release decays as exp(-4 t)
+  const AUTO_RESUME_MS = 3500;   // auto-turn waits this long after the user lets go
   const FADE_SCROLL = 0.65;      // stage reaches its faded state after 65% of a viewport of scroll
 
   const S = {
@@ -22,6 +25,7 @@
     T: null, renderer: null, scene: null, camera: null, figure: null, pivot: null, mixer: null,
     mats: {}, level: {}, target: {}, box: null, raf: 0, last: 0, clock: 0, reduced: false,
     hidden: false, selected: null, opener: null, dialog: null, list: null, cleanup: [],
+    userYaw: 0, spin: 0, drag: null, touchedAt: -1e9,
     tokens: null, scrollP: -1, scrollQueued: false, frame: { x: 0, y: 0, w: 0, h: 0 },
   };
 
@@ -209,6 +213,8 @@
     on(canvas, 'pointerdown', onDown);
     on(canvas, 'click', onTap);
     on(canvas, 'pointermove', onMove);
+    on(canvas, 'pointerup', onUp);
+    on(canvas, 'pointercancel', onUp);
     on(document, 'visibilitychange', () => { S.hidden = document.hidden; if (S.hidden) stop(); else kick(); });
     if ('IntersectionObserver' in window) {
       const io = new IntersectionObserver((es) => { S.offscreen = !es[es.length - 1].isIntersecting; if (S.offscreen) stop(); else kick(); });
@@ -254,7 +260,7 @@
   function animating() {
     if (S.status !== 'ready' || S.hidden || S.offscreen) return false;
     if (!S.reduced) return true;
-    return S.needsRender || glowMoving();
+    return S.needsRender || !!S.drag || glowMoving();
   }
   function glowMoving() { return S.regions.some((r) => Math.abs(S.level[r] - S.target[r]) > 0.002); }
   function kick() { if (!S.raf && animating()) { S.last = performance.now(); S.raf = requestAnimationFrame(tick); } }
@@ -281,13 +287,24 @@
       if (Math.abs(S.target[r] - S.level[r]) < 0.002) S.level[r] = S.target[r];
     }
     paintGlow();
+    // Swivel: the user's own yaw sits on top of the auto-turn and is kept; momentum only with motion allowed.
+    if (!S.drag && S.spin) {
+      if (S.reduced) S.spin = 0;
+      else {
+        S.userYaw += S.spin * dt;
+        S.spin *= Math.exp(-SPIN_FRICTION * dt);
+        if (Math.abs(S.spin) < 0.02) S.spin = 0;
+      }
+    }
     if (S.reduced) {
       if (S.mixer) S.mixer.setTime(0);
-      S.pivot.rotation.y = 0;
+      S.pivot.rotation.y = S.userYaw;
     } else {
-      if (!S.dialogOpen) S.clock += dt; // hold still while the panel is open
+      // Auto-turn holds while the panel is open and for a moment after the user swivels.
+      const userIdle = !S.drag && !S.spin && now - S.touchedAt > AUTO_RESUME_MS;
+      if (!S.dialogOpen && userIdle) S.clock += dt;
       if (S.mixer) S.mixer.update(dt);
-      S.pivot.rotation.y = yawAt(S.clock);
+      S.pivot.rotation.y = yawAt(S.clock) + S.userYaw;
     }
     S.renderer.render(S.scene, S.camera);
     S.frames++;
@@ -355,17 +372,59 @@
     const r = S.canvas.getBoundingClientRect();
     return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
   }
-  function onDown(e) { S.down = { x: e.clientX, y: e.clientY, t: e.timeStamp }; }
+  function onDown(e) {
+    S.down = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+    if (S.status !== 'ready' || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    S.drag = { id: e.pointerId, x: e.clientX, t: e.timeStamp, moved: false };
+    S.spin = 0;
+  }
+  // Horizontal drag swivels the figure. Touch uses touch-action: pan-y, so vertical swipes still scroll the page.
+  function dragMove(e) {
+    const d = S.drag;
+    if (!d || e.pointerId !== d.id) return false;
+    const dx = e.clientX - d.x;
+    if (!d.moved) {
+      if (Math.abs(e.clientX - S.down.x) < 6) return true;
+      d.moved = true;
+      try { S.canvas.setPointerCapture(d.id); } catch (_) {}
+      S.canvas.classList.add('dragging');
+    }
+    const dt = Math.max(1, e.timeStamp - d.t) / 1000;
+    const dy = dx * DRAG_RAD_PER_PX;
+    S.userYaw += dy;
+    S.spin = 0.7 * S.spin + 0.3 * (dy / dt); // smoothed angular velocity for the release fling
+    d.x = e.clientX; d.t = e.timeStamp;
+    S.touchedAt = performance.now();
+    S.needsRender = true;
+    kick();
+    return true;
+  }
+  function onUp(e) {
+    const d = S.drag;
+    if (!d || e.pointerId !== d.id) return;
+    S.drag = null;
+    S.swivelled = d.moved; // the click that follows a swivel must not open a muscle
+    S.canvas.classList.remove('dragging');
+    if (!d.moved || e.type === 'pointercancel' || e.timeStamp - d.t > 80) S.spin = 0; // paused before letting go: no fling
+    S.spin = Math.max(-12, Math.min(12, S.spin));
+    S.userYaw %= 2 * Math.PI;
+    S.touchedAt = performance.now();
+    S.needsRender = true;
+    kick();
+  }
   // click (not pointerup) so the event is finished before the modal opens; a click that started a drag is ignored.
   function onTap(e) {
     const d = S.down;
     S.down = null;
-    if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10 || e.timeStamp - d.t > 600) return;
+    const swivelled = S.swivelled;
+    S.swivelled = false;
+    if (!d || swivelled || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10 || e.timeStamp - d.t > 600) return;
     if (window.scrollY >= window.innerHeight * TAP_SCROLL) return;
     const r = pick(e.clientX, e.clientY, e.pointerType !== 'mouse');
     if (r) open(r, null);
   }
   function onMove(e) {
+    if (dragMove(e)) return;
     if (e.pointerType !== 'mouse' || S.moveQueued) return;
     S.moveQueued = true;
     requestAnimationFrame(() => {
@@ -533,7 +592,7 @@
 
   function state() {
     return { status: S.status, loaded: S.status === 'ready', regions: S.regions.length, regionNames: S.regions.slice(), frames: S.frames, panel: S.dialogOpen ? S.selected || true : null,
-      reduced: S.reduced, animating: !!S.raf, figure: Object.assign({}, S.frame) };
+      reduced: S.reduced, animating: !!S.raf, yaw: S.pivot ? S.pivot.rotation.y : 0, userYaw: S.userYaw, figure: Object.assign({}, S.frame) };
   }
 
   LD.hero = { mount, update, dispose, state, regionPoint, LABELS };

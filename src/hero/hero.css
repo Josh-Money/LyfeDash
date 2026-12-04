@@ -8,6 +8,8 @@
 #hero-stage canvas{display:block;width:100%;height:100%;opacity:0;transition:opacity 700ms var(--ease)}
 #hero-stage.ready canvas{opacity:1}
 #hero-stage.tappable{pointer-events:auto}
+#hero-stage canvas{cursor:grab;touch-action:pan-y}
+#hero-stage canvas.dragging{cursor:grabbing!important}
 .hero-on #hero-stage{display:block}
 
 /* Page layers sit above the stage. Hero band and header let taps through to the figure except on their content. */
