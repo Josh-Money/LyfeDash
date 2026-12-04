@@ -208,8 +208,8 @@ an exercise that needs a different body position falls back to the closest patte
 
 | Pattern (action) | Body | Fixed props | Variants (`hold` / cable) — **default first** | Camera |
 |---|---|---|---|---|
-| `Press_Flat` | lying on bench | `bench_flat` | **barbell**, dumbbell, smith (barbell), machine (none) | side |
-| `Press_Incline` | lying on 30° bench | `bench_incline` | **barbell**, dumbbell, smith (barbell), machine (none) | side |
+| `Press_Flat` | lying on bench | `bench_flat` | **barbell**, dumbbell, smith (barbell), machine (none) | three_quarter |
+| `Press_Incline` | lying on 30° bench | `bench_incline` | **barbell**, dumbbell, smith (barbell), machine (none) | three_quarter |
 | `Press_Overhead` | seated upright | `bench_seat` | **dumbbell**, barbell, machine (none) | three_quarter |
 | `Fly` | standing between two stacks | `cable_stack` ×2 (L, R) | **cable** (handle ×2, `pulley_high`), cable_low (handle ×2, `pulley_low`) | front |
 | `Reverse_Fly` | standing between two stacks | `cable_stack` ×2 | **cable** (handle ×2, `pulley_mid`), dumbbell (no stacks) | back |
@@ -270,7 +270,10 @@ Schema:
   Feet/seat/hands must meet the props at both keys within ~1 cm.
 - Grip empties: `x__grip__L` and `x__grip__R`, parented to `hand.L/R`, at the centre of the closed palm,
   local +X along the grip axis (pointing out of the thumb side). Hands are modelled closed enough to hold a bar.
-- Budget: hero.glb **≤ 330 KB** (raised from 300 KB for the actions; ~1.5 KB each) and still ≤ 6k triangles.
+- Budget: hero.glb **≤ 330 KB** (raised from 300 KB for the actions) and still ≤ 6k triangles. Each action
+  costs ~3.7 KB, mostly the JSON for its 20 channels (19 bone rotations + hips translation); the file is
+  near the limit, so new actions need space found elsewhere first. Samplers omit `interpolation`
+  (LINEAR is the glTF default).
 - Preview: `--preview-action <Name>` renders the `t=0` and `t=1` poses from the pattern's camera with its
   default-variant props loaded from `assets/props.glb`, so contact can be checked by eye.
 
@@ -284,6 +287,11 @@ Schema:
   `cable_stack` has child empties `x__pulley_high`, `x__pulley_mid`, `x__pulley_low` at the pulley exits.
 - Held props: origin at the grip centre, grip axis along local X. Two-hand props: origin at the bar's
   centre, bar along X (the page places it at the midpoint of the two grip empties, X along L→R).
+  The other two axes: one-hand props take the grip empty's full orientation; two-hand props keep local +Y
+  as close as possible to the forearms' average "up" (the hand bones' +Y) after aligning X. Cable clips on
+  held props point local +Y (bars, rope) or +Z (handle, handle_v); they are decoration, the cable line is
+  drawn to the prop origin.
+- Fixed-prop origins (where `at` points) are recorded in each prop's `axis` note in `stage.json`.
 - `node build.mjs` writes `dist/props.json` = `{ "format": "glb-base64", "glb": "<base64>" }`, exactly like
   `hero.json`; `check-dist` checks it byte for byte. The page fetches it lazily the first time the stage opens.
 

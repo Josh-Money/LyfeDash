@@ -242,3 +242,109 @@ test('chunked snapshot (parts) is read from snapshot/<part>', async () => {
   assert.equal(r.status.at(-1).state, 'snapshot');
   assert.equal(r.status.at(-1).storedAt, Date.parse(day(1)));
 });
+
+function stateRecorder() {
+  const r = recorder();
+  r.seen = []; r.overrides = [];
+  r.handlers.onSeen = (s) => r.seen.push(plain(s));
+  r.handlers.onOverrides = (o) => r.overrides.push(plain(o));
+  return r;
+}
+const user42 = { id: async () => 'u-42' };
+const STATE = 'data/users/u-42/state';
+
+test('overrides set / remove persist and fire onOverrides', async () => {
+  const db = fakeDb({ [STATE]: { goals: [], seen: [], overrides: {} } });
+  const r = stateRecorder();
+  const ctx = load({ claude: claudeWith({ db: db.api, user: user42 }) });
+  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 200 });
+  assert.deepEqual(r.overrides, [{}], 'fired once on load');
+  assert.equal(typeof ctx.LD.data.overrides.set, 'function');
+
+  await ctx.LD.data.overrides.set('T1', 'curl');
+  assert.equal(db.writes.length, 1);
+  assert.deepEqual(plain(db.writes[0].data.overrides), { T1: 'curl' });
+  assert.deepEqual(r.overrides.at(-1), { T1: 'curl' });
+
+  await ctx.LD.data.overrides.set('T1', 'curl'); // no change -> no write, no callback
+  assert.equal(db.writes.length, 1);
+  assert.equal(r.overrides.length, 2);
+
+  await ctx.LD.data.overrides.set('T2', 'press');
+  await ctx.LD.data.overrides.set('T1', null);
+  assert.equal(db.writes.length, 3);
+  assert.deepEqual(plain(db.store.get(STATE).overrides), { T2: 'press' });
+  assert.deepEqual(r.overrides.at(-1), { T2: 'press' });
+  assert.equal(r.goals.length, 0, 'overrides changes do not fire onGoals');
+});
+
+test('overrides survive goals add / update / remove and markSeen', async () => {
+  const db = fakeDb({ [STATE]: { goals: [], seen: ['w0'], overrides: { T1: 'curl' } } });
+  const r = stateRecorder();
+  const ctx = load({ claude: claudeWith({ db: db.api, user: user42 }) });
+  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 200 });
+  const g = plain(await ctx.LD.data.goals.add({ kind: 'lift', templateId: 'T1', target: 100 }));
+  await ctx.LD.data.goals.update(g.id, { target: 110 });
+  await ctx.LD.data.markSeen(['w1']);
+  await ctx.LD.data.goals.remove(g.id);
+  assert.equal(db.writes.length, 4);
+  db.writes.forEach((w) => assert.deepEqual(plain(w.data.overrides), { T1: 'curl' }));
+  assert.deepEqual(plain(db.store.get(STATE)), { goals: [], seen: ['w0', 'w1'], overrides: { T1: 'curl' } });
+  assert.deepEqual(r.overrides, [{ T1: 'curl' }], 'onOverrides only on load');
+});
+
+test('onSeen fires after load and after markSeen, never before load', async () => {
+  // State doc arrives late: nothing fired until it does.
+  const db = fakeDb({ [STATE]: { goals: [], seen: ['w0'] } });
+  const slow = { doc: (p) => {
+    const ref = db.api.doc(p);
+    if (p !== STATE) return ref;
+    return { ...ref, onSnapshot(next, err) { setTimeout(() => ref.onSnapshot(next, err), 40); return () => {}; } };
+  } };
+  const r = stateRecorder();
+  const ctx = load({ claude: claudeWith({ db: slow, user: user42 }) });
+  const started = ctx.LD.data.start(r.handlers, { dbTimeoutMs: 500 });
+  await tick(15);
+  assert.equal(r.seen.length, 0, 'not before state loads');
+  await started;
+  assert.deepEqual(r.seen, [['w0']]);
+  await ctx.LD.data.markSeen(['w0']); // no change -> no callback
+  assert.equal(r.seen.length, 1);
+  await ctx.LD.data.markSeen(['w1', 'w2']);
+  assert.deepEqual(r.seen.at(-1), ['w0', 'w1', 'w2']);
+  assert.equal(r.seen.length, 2);
+
+  // A remote change to seen fires again.
+  await db.api.doc(STATE).set({ goals: [], seen: ['w0', 'w1', 'w2', 'w3'], overrides: { T9: 'row' } });
+  await tick(5);
+  assert.deepEqual(r.seen.at(-1), ['w0', 'w1', 'w2', 'w3']);
+  assert.deepEqual(r.overrides.at(-1), { T9: 'row' });
+});
+
+test('no db: onSeen never fires, onOverrides fires {} once', async () => {
+  const r = stateRecorder();
+  const ctx = load({ claude: claudeWith({ user: user42 }) });
+  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 50 });
+  assert.equal(r.seen.length, 0);
+  assert.deepEqual(r.overrides, [{}]);
+  assert.deepEqual(r.goals.at(-1), []);
+});
+
+test('old state docs without overrides load as {} (and new users get seen [])', async () => {
+  let db = fakeDb({ [STATE]: { goals: [{ id: 'g1', kind: 'lift', target: 1 }], seen: ['w0'] } });
+  let r = stateRecorder();
+  let ctx = load({ claude: claudeWith({ db: db.api, user: user42 }) });
+  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 200 });
+  assert.deepEqual(r.overrides, [{}]);
+  assert.deepEqual(r.seen, [['w0']]);
+  assert.equal(r.goals.at(-1).length, 1);
+  await ctx.LD.data.markSeen(['w1']);
+  assert.deepEqual(plain(db.writes[0].data), { goals: [{ id: 'g1', kind: 'lift', target: 1 }], seen: ['w0', 'w1'], overrides: {} });
+
+  db = fakeDb({});
+  r = stateRecorder();
+  ctx = load({ claude: claudeWith({ db: db.api, user: user42 }) });
+  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 200 });
+  assert.deepEqual(r.seen, [[]]);
+  assert.deepEqual(r.overrides, [{}]);
+});

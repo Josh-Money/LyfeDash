@@ -39,10 +39,27 @@
   }
 
   // Hevy muscle -> { region: weight }. Unknown / full_body / cardio / other -> {}.
-  function regionsFor(muscle, title) {
+  function muscleRegions(muscle, title) {
     if (muscle === 'shoulders') return deltSplit(title);
     if (IS_REGION[muscle]) { var o = {}; o[muscle] = 1; return o; }
     return {};
+  }
+
+  // Template -> { region: weight } for one set: primary 1.0, each secondary 0.5, each region clamped to 1.
+  function regionsFor(template, title) {
+    if (!template) return {};
+    var out = {};
+    function add(muscle, k) {
+      var m = muscleRegions(muscle, title);
+      Object.keys(m).forEach(function (r) { out[r] = (out[r] || 0) + k * m[r]; });
+    }
+    add(template.primary, 1);
+    (template.secondary || []).forEach(function (m) { add(m, 0.5); });
+    Object.keys(out).forEach(function (r) {
+      if (out[r] > 1) out[r] = 1;
+      if (!(out[r] > 0)) delete out[r];
+    });
+    return out;
   }
 
   function fmtNum(n) { return String(round1(n)); }
@@ -96,13 +113,7 @@
           if (s.reps != null && (st.topR == null || s.reps > st.topR)) st.topR = s.reps;
         });
 
-        var weights = {};
-        function add(muscle, k) {
-          var m = regionsFor(muscle, e.title);
-          Object.keys(m).forEach(function (r) { weights[r] = (weights[r] || 0) + k * m[r]; });
-        }
-        add(tpl.primary, 1);
-        (tpl.secondary || []).forEach(function (m) { add(m, 0.5); });
+        var weights = regionsFor(tpl, e.title);
 
         Object.keys(weights).forEach(function (r) {
           var c = weights[r] * n;
@@ -133,7 +144,7 @@
     return { level: level, detail: detail };
   }
 
-  var api = { compute: compute, REGIONS: REGIONS, deltSplit: deltSplit };
+  var api = { compute: compute, regionsFor: regionsFor, REGIONS: REGIONS, deltSplit: deltSplit };
   if (typeof window !== 'undefined') { window.LD = window.LD || {}; window.LD.glow = api; }
   if (typeof module !== 'undefined') module.exports = api;
 })();

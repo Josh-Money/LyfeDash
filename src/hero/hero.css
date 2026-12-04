@@ -12,6 +12,16 @@
 #hero-stage canvas.dragging{cursor:grabbing!important}
 .hero-on #hero-stage{display:block}
 
+/* Stage mode (the new-workout overlay asks the figure to perform): blur and scroll fade go, a near-black veil
+   dims the haze behind the figure. .hero-tx carries the 600 ms step forward/back; reduced motion never gets it. */
+#hero-stage::before{content:"";position:absolute;inset:0;background:var(--bg);opacity:0;pointer-events:none}
+#hero-stage canvas{position:relative}
+#hero-stage.staged{opacity:1;filter:none;pointer-events:none}
+#hero-stage.staged::before{opacity:.82}
+#hero-stage.hero-tx{transition:opacity 600ms var(--ease),filter 600ms var(--ease)}
+#hero-stage.hero-tx::before{transition:opacity 600ms var(--ease)}
+#hero-stage.staged canvas,#hero-stage.hero-tx canvas{transition:none}
+
 /* Page layers sit above the stage. Hero band and header let taps through to the figure except on their content. */
 .hero-on .top,.hero-on .hero,.hero-on main{position:relative;z-index:1}
 .hero-on .top,.hero-on .hero{pointer-events:none}

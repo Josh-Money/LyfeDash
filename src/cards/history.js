@@ -93,6 +93,11 @@
             h('div', { cls: 'sess-ex-t' }, [x.title, x.pb ? h('span', { cls: 'badge', text: 'PB' }) : null]),
             h('p', { cls: 'sess-sets', text: txt })]));
         });
+        if (ctx && typeof ctx.replay === 'function') {
+          var rb = h('button', { type: 'button', cls: 'sess-replay', 'aria-label': 'Replay ' + w.title + ', ' + f.date(w.start), text: 'Replay' });
+          rb.addEventListener('click', function () { ctx.replay(w.id); });
+          body.appendChild(rb);
+        }
         root.appendChild(h('details', { cls: 'sess', 'data-key': w.id }, [sum, body]));
       });
     }

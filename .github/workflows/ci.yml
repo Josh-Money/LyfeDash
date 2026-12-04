@@ -39,6 +39,7 @@ jobs:
           path: |
             dist/index.html
             dist/hero.json
+            dist/props.json
           if-no-files-found: warn
           retention-days: 14
 

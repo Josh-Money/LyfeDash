@@ -6,7 +6,10 @@ Run headless (Blender 5.x):
     blender -b --factory-startup --python blender/build_hero.py -- --out assets/hero.glb --preview scratch/hero.png
 
 The figure is a faceless, faceted low-poly muscular mannequin built from convex hulls and lofts.
-Naming, rig and animation follow the "Phase 2 - hero figure (3D) contract" in CONTRACT.md.
+Naming, rig and animation follow the "Phase 2 - hero figure (3D) contract" in CONTRACT.md; the exercise
+actions and grip empties follow "Phase 3" there and pose against the props placed by assets/stage.json.
+
+    ... -- --out scratch/tmp.glb --preview-action Press_Flat          (or Name,Name or all)
 
 Blender axes while building: Z up, the figure faces -Y, the character's left is +X.
 The glTF exporter (Y-up) turns that into Y up, facing +Z.
@@ -33,6 +36,9 @@ def parse_args():
     ap.add_argument("--preview", default=None, help="optional PNG: front, 3/4 and back views")
     ap.add_argument("--preview-zoom", type=float, default=1.0, help="zoom factor for the preview")
     ap.add_argument("--preview-z", type=float, default=0.93, help="preview camera height (m)")
+    ap.add_argument("--preview-action", default=None,
+                    help="render t=0 | t=1 of an exercise action (Name, Name,Name or all) with its props")
+    ap.add_argument("--preview-dir", default="scratch", help="folder for --preview-action images")
     return ap.parse_known_args(argv)[0]
 
 
@@ -282,6 +288,7 @@ W = V((0.186, 0.0, 0.858))  # wrist
 HT = V((0.186, 0.0, 0.680))  # hand tip
 ABDUCT = -19.0  # degrees about Y; negative swings the left arm out to +X
 ELBOW_BEND = -14.0  # degrees about X; negative swings the forearm forward (-Y)
+GRIP_OFS = V((-0.028, 0.0, -0.075))  # centre of the closed fist, from the wrist (straight-down arm)
 
 HIP = V((0.088, 0.0, 0.900))
 KNEE = V((0.106, -0.010, 0.500))
@@ -437,15 +444,15 @@ def build_arm():
     fore.append(("m", "forearms", "3", patch(F, band(F, E.z + 0.010, E.z - 0.170, (8.0, 30.0), (92.0, 88.0)),
                                              dome(0.013, peak=0.3), rows=3, cols=3)))
 
-    # hand: blade-like mitten (palm faces the thigh), thumb nub forward
-    hp = []
-    for (z, wy, tx, dy) in ((W.z + 0.006, 0.032, 0.021, 0.0), (W.z - 0.090, 0.050, 0.021, -0.004),
-                            (HT.z + 0.012, 0.040, 0.014, -0.012)):
-        for sy in (-1, 1):
-            for sx in (-1, 1):
-                hp.append(V((W.x + sx * tx - (0.006 if z < W.z - 0.1 else 0), dy + sy * wy, z)))
-    hp += [V((W.x - 0.004, -0.062, W.z - 0.050)), V((W.x - 0.012, -0.060, W.z - 0.085))]
-    hand = hull(hp)
+    # hand: a closed fist (palm faces the thigh) wrapped round a bar that runs front-back through
+    # GRIP_OFS; thumb side forward (-Y), the thumb wraps over the curled fingers.
+    hand = hull([W + V(p) for p in (
+        (0.020, -0.032, 0.006), (0.020, 0.032, 0.006), (-0.016, -0.030, 0.006), (-0.016, 0.030, 0.006),
+        (0.024, -0.046, -0.040), (0.024, 0.044, -0.040), (-0.030, -0.046, -0.038), (-0.030, 0.044, -0.038),
+        (0.020, -0.046, -0.098), (0.020, 0.040, -0.096), (-0.052, -0.044, -0.092), (-0.050, 0.040, -0.090),
+        (0.006, -0.040, -0.122), (0.006, 0.034, -0.118), (-0.040, -0.040, -0.120), (-0.038, 0.034, -0.116),
+        (-0.058, -0.040, -0.062), (-0.056, 0.038, -0.062),
+        (-0.046, -0.060, -0.062), (-0.032, -0.060, -0.030), (-0.052, -0.052, -0.082))])
 
     m_up = pivot(S, rot((0, ABDUCT, 0)))
     m_fore = m_up @ pivot(E, rot((ELBOW_BEND, 0, 0)))
@@ -454,7 +461,9 @@ def build_arm():
     for kind, reg, idx, bm in fore:
         add_pair(reg, idx, xform(bm, m_fore), "forearm", "muscle" if kind == "m" else "skin")
     add_pair("hand", "", xform(hand, m_fore), "hand", "skin")
-    return {"S": m_up @ S, "E": m_up @ E, "W": m_fore @ W, "HT": m_fore @ HT}
+    r = m_fore.to_3x3()
+    return {"S": m_up @ S, "E": m_up @ E, "W": m_fore @ W, "HT": m_fore @ HT,
+            "G": m_fore @ (W + GRIP_OFS), "Gx": (r @ V((0, -1, 0))).normalized()}
 
 
 def build_leg():
@@ -662,6 +671,572 @@ def build_idle(rig):
 
 
 # ---------------------------------------------------------------------------
+# Grip empties
+# ---------------------------------------------------------------------------
+
+
+def add_grips(rig, arm_pts):
+    """x__grip__L/R on hand.L/R: centre of the closed fist, local +X out of the thumb side."""
+    out = {}
+    for side, sx in (("L", 1), ("R", -1)):
+        g = V((arm_pts["G"].x * sx, arm_pts["G"].y, arm_pts["G"].z))
+        x = V((arm_pts["Gx"].x * sx, arm_pts["Gx"].y, arm_pts["Gx"].z)).normalized()
+        w = V((arm_pts["W"].x * sx, arm_pts["W"].y, arm_pts["W"].z))
+        y = (w - g)
+        y = (y - y.dot(x) * x).normalized()  # +Y back toward the wrist
+        z = x.cross(y)
+        e = bpy.data.objects.new(f"x__grip__{side}", None)
+        e.empty_display_type = "ARROWS"
+        e.empty_display_size = 0.06
+        bpy.context.scene.collection.objects.link(e)
+        e.parent = rig
+        e.parent_type = "BONE"
+        e.parent_bone = f"hand.{side}"
+        bpy.context.view_layer.update()
+        m = Matrix((x, y, z)).transposed().to_4x4()
+        m.translation = g
+        e.matrix_world = m
+        out[side] = e
+    bpy.context.view_layer.update()
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Stage: prop placements from assets/stage.json (glTF figure space -> Blender build space)
+# ---------------------------------------------------------------------------
+
+
+def script_dir():
+    try:
+        return os.path.dirname(os.path.abspath(__file__))
+    except NameError:
+        return os.path.join(os.getcwd(), "blender")
+
+
+def load_stage():
+    import json
+    with open(os.path.join(script_dir(), "..", "assets", "stage.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+STAGE = load_stage()
+PD = STAGE["props"]
+
+
+def G(x, y, z):
+    """glTF figure space (Y up, faces +Z, left +X) -> Blender build space (Z up, faces -Y)."""
+    return V((x, -z, y))
+
+
+def place(pattern, prop, sign=None):
+    """(at, yaw) of a fixed prop of the pattern's default list; sign picks the stack by at[0]."""
+    for p in STAGE["patterns"][pattern]["fixed"]:
+        if p["prop"] == prop and (sign is None or p["at"][0] * sign > 0):
+            return G(*p["at"]), p["yaw"]
+    raise KeyError(f"{pattern}: no {prop}")
+
+
+def prop_pt(at, yaw, local_gltf):
+    """A point given in the prop's own glTF space, placed at (at, yaw)."""
+    return at + Matrix.Rotation(math.radians(yaw), 3, "Z") @ G(*local_gltf)
+
+
+def pulley(pattern, name, sign=None):
+    at, yaw = place(pattern, "cable_stack", sign)
+    return prop_pt(at, yaw, (0, PD["cable_stack"]["pulleys"][name], 0.295))
+
+
+DIP_R = 0.025  # dip bar radius (props.glb)
+PULL_R = 0.02  # pull-up bar radius
+
+
+# ---------------------------------------------------------------------------
+# Pose solver: world-space targets -> per-bone rotations
+# ---------------------------------------------------------------------------
+#
+# A pose is written in Blender build space for the LEFT side; the right side is mirrored.
+#   hips: (location of the hips bone head, XYZ Euler degrees)   (+X = bend forward)
+#   spine/chest/neck/head/shoulder: Euler degrees relative to the parent bone (world axes at rest)
+#   arm: {grip, g, pole[, flex]} or {dir, reach, g, pole}: IK so the grip empty lands on `grip`
+#        with its +X along `g` (orthogonalised against the forearm; wrist straight + flex about g)
+#   leg: {ankle, pole, foot (world Euler)} or {fk: (thigh, shin, foot) local Eulers}
+#   support: [{bones, plane: (point, normal), box, move}] -> shift the hips until the lowest posed
+#            vertex of those bones (inside box) touches the plane
+#   anchor: [(bone, rest point, world target)] -> shift the hips so that point lands on target
+
+AXIAL = ["hips", "spine", "chest", "neck", "head"]
+SIDE_BONES = ["shoulder", "upper_arm", "forearm", "hand", "thigh", "shin", "foot"]
+ALL_BONES = AXIAL + [f"{b}.{s}" for s in ("L", "R") for b in SIDE_BONES]
+
+
+def eul(d, sx=1):
+    d = d or (0, 0, 0)
+    return Euler((math.radians(d[0]), math.radians(d[1]) * sx, math.radians(d[2]) * sx), "XYZ").to_matrix()
+
+
+def frame(x, y):
+    x = x.normalized()
+    y = (y - y.dot(x) * x).normalized()
+    return Matrix((x, y, x.cross(y))).transposed()
+
+
+def perp(v, axis):
+    return v - v.dot(axis) * axis
+
+
+def mir(v, sx):
+    return None if v is None else V((v[0] * sx, v[1], v[2]))
+
+
+def two_bone(root, target, l1, l2, pole):
+    d = target - root
+    dist = max(d.length, 1e-6)
+    dn = d / dist
+    dc = min(max(dist, abs(l1 - l2) + 1e-4), l1 + l2 - 1e-5)
+    a = (l1 * l1 - l2 * l2 + dc * dc) / (2 * dc)
+    h = math.sqrt(max(l1 * l1 - a * a, 0.0))
+    p = perp(V(pole), dn)
+    if p.length < 1e-6:
+        p = perp(V((0, 0, 1)), dn)
+    p.normalize()
+    return root + dn * a + p * h, root + dn * dc
+
+
+class Skel:
+    def __init__(self, rig, grips):
+        self.head0, self.R0, self.parent, self.tail0 = {}, {}, {}, {}
+        for b in rig.data.bones:
+            self.head0[b.name] = b.head_local.copy()
+            self.tail0[b.name] = b.tail_local.copy()
+            self.R0[b.name] = b.matrix_local.to_3x3().normalized()
+            self.parent[b.name] = b.parent.name if b.parent else None
+        self.grip0 = {s: grips[s].matrix_world.translation.copy() for s in "LR"}
+        self.gx0 = {s: grips[s].matrix_world.to_3x3().col[0].normalized() for s in "LR"}
+
+    def lim(self, up, lo, end):
+        """Rest data of a two-bone limb."""
+        s0, e0, w0 = self.head0[up], self.head0[lo], self.head0[end]
+        a0 = (e0 - s0).normalized()
+        b0 = (w0 - e0).normalized()
+        return s0, e0, w0, a0, perp(b0, a0).normalized(), b0, (e0 - s0).length, (w0 - e0).length
+
+    def child_head(self, D, H, b):
+        p = self.parent[b]
+        return H[p] + D[p] @ (self.head0[b] - self.head0[p])
+
+    def solve(self, P):
+        D, H = {}, {}
+        loc, hrot = P["hips"]
+        D["hips"], H["hips"] = eul(hrot), V(loc)
+        for b in AXIAL[1:]:
+            D[b] = D[self.parent[b]] @ eul(P.get(b))
+            H[b] = self.child_head(D, H, b)
+        info = {}
+        for s, sx in (("L", 1), ("R", -1)):
+            sh = f"shoulder.{s}"
+            D[sh] = D["chest"] @ eul(P.get("shoulder"), sx)
+            H[sh] = self.child_head(D, H, sh)
+            info[s] = self.solve_arm(P["arm"], s, sx, D, H)
+            self.solve_leg(P.get("leg", STAND), s, sx, D, H)
+        return D, H, info
+
+    def solve_arm(self, A, s, sx, D, H):
+        ua, fa, hd = f"upper_arm.{s}", f"forearm.{s}", f"hand.{s}"
+        s0, e0, w0, a0, f0, b0, l1, l2 = self.lim(ua, fa, hd)
+        H[ua] = S1 = self.child_head(D, H, ua)
+        g0, h0 = self.gx0[s], (self.tail0[hd] - w0).normalized()
+        off0 = self.grip0[s] - w0
+        if "dir" in A:
+            grip = S1 + mir(A["dir"], sx).normalized() * A["reach"] * (l1 + l2 + off0.length)
+        else:
+            grip = mir(A["grip"], sx)
+        gu, pole = mir(A["g"], sx).normalized(), mir(A["pole"], sx)
+        b = (grip - S1).normalized()
+        for _ in range(40):
+            g = perp(gu, b).normalized()
+            h = Matrix.Rotation(math.radians(A.get("flex", 0.0)) * 1, 3, g) @ b
+            Dh = frame(g, h) @ frame(g0, h0).transposed()
+            wt = grip - Dh @ off0
+            el, wr = two_bone(S1, wt, l1, l2, pole)
+            nb = (wr - el).normalized()
+            if (nb - b).length < 1e-7:
+                break
+            b = nb
+        a = (el - S1).normalized()
+        Du = frame(a, perp(-V(pole), a)) @ frame(a0, f0).transposed()
+        Df = (Du @ b0).rotation_difference(b).to_matrix() @ Du
+        q = (Df.transposed() @ Dh).to_quaternion()
+        tw = 2 * math.atan2(V(q[1:]).dot(b0), q[0])
+        tw = (tw + math.pi) % (2 * math.pi) - math.pi
+        Df = Df @ Matrix.Rotation(tw, 3, b0)
+        D[ua], D[fa], D[hd] = Du, Df, Dh
+        H[fa], H[hd] = el, wr
+        return {"grip": grip, "reached": wr + Dh @ off0, "S": S1}
+
+    def solve_leg(self, Lg, s, sx, D, H):
+        th, sh, ft = f"thigh.{s}", f"shin.{s}", f"foot.{s}"
+        H[th] = hip = self.child_head(D, H, th)
+        if "fk" in Lg:
+            t, k, f = Lg["fk"]
+            D[th] = D["hips"] @ eul(t, sx)
+            D[sh] = D[th] @ eul(k, sx)
+            D[ft] = D[sh] @ eul(f, sx)
+            H[sh] = self.child_head(D, H, sh)
+            H[ft] = self.child_head(D, H, ft)
+            return
+        s0, k0, a0p, a0, f0, b0, l1, l2 = self.lim(th, sh, ft)
+        pole = mir(Lg["pole"], sx)
+        kn, an = two_bone(hip, mir(Lg["ankle"], sx), l1, l2, pole)
+        a = (kn - hip).normalized()
+        D[th] = frame(a, perp(-V(pole), a)) @ frame(a0, f0).transposed()
+        D[sh] = (D[th] @ b0).rotation_difference((an - kn).normalized()).to_matrix() @ D[th]
+        D[ft] = eul(Lg.get("foot"), sx)
+        H[sh], H[ft] = kn, an
+
+    def basis(self, D, H):
+        out = {}
+        for b in ALL_BONES:
+            R0 = self.R0[b]
+            p = self.parent[b]
+            Dp = D[p] if p else Matrix.Identity(3)
+            q = (R0.transposed() @ Dp.transposed() @ D[b] @ R0).to_quaternion()
+            loc = R0.transposed() @ (H[b] - self.head0[b]) if p is None else None
+            out[b] = (q, loc)
+        return out
+
+
+# standing legs: feet planted where they are at rest
+STAND = {"ankle": ANKLE.copy(), "pole": (0, -1, 0.05), "foot": (0, 0, 0)}
+
+
+class Verts:
+    """Rest vertices per bone, to pose them with the solver's (D, H) without Blender."""
+
+    def __init__(self, objs):
+        import numpy as np
+        self.np = np
+        by = {}
+        for ob in objs:
+            co = np.array([v.co[:] for v in ob.data.vertices], dtype=np.float64)
+            by.setdefault(ob.parent_bone, []).append((ob.name, co))
+        self.by = by
+
+    def posed(self, D, H, skel, bones=None, prefix=None):
+        np = self.np
+        out = []
+        for b, items in self.by.items():
+            if bones is not None and b not in bones:
+                continue
+            m = np.array(D[b])
+            for name, co in items:
+                if prefix and not name.startswith(prefix):
+                    continue
+                out.append((co - np.array(skel.head0[b])) @ m.T + np.array(H[b]))
+        return np.concatenate(out) if out else np.zeros((0, 3))
+
+
+def posed_point(D, H, skel, bone, p):
+    return H[bone] + D[bone] @ (V(p) - skel.head0[bone])
+
+
+def solve_pose(skel, verts, P):
+    """Solve P, shifting the hips for its support planes and anchors."""
+    np = verts.np
+    loc = V(P["hips"][0])
+    for _ in range(20):
+        Q = dict(P)
+        Q["hips"] = (loc, P["hips"][1])
+        D, H, info = skel.solve(Q)
+        shift = V()
+        for a in P.get("anchor", ()):
+            d = V(a[2]) - posed_point(D, H, skel, a[0], a[1])
+            mask = a[3] if len(a) > 3 else (1, 1, 1)
+            shift += V((d.x * mask[0], d.y * mask[1], d.z * mask[2]))
+        # supports: solve the hips shift for all planes at once (least squares over move directions)
+        rows, rhs, moves = [], [], []
+        for sp in P.get("support", ()):
+            pts = verts.posed(D, H, skel, bones=sp["bones"])
+            if "box" in sp:
+                (x0, x1), (y0, y1) = sp["box"]
+                m = (pts[:, 0] >= x0) & (pts[:, 0] <= x1) & (pts[:, 1] >= y0) & (pts[:, 1] <= y1)
+                pts = pts[m]
+            p0, n = V(sp["plane"][0]), V(sp["plane"][1]).normalized()
+            rows.append(n)
+            rhs.append(-float(((pts - np.array(p0)) @ np.array(n)).min()))
+            moves.append(V(sp.get("move", n)).normalized())
+        if rows:
+            M = np.array([[r.dot(mv) for mv in moves] for r in rows])
+            alpha = np.linalg.lstsq(M, np.array(rhs), rcond=None)[0]
+            for al, mv in zip(alpha, moves):
+                shift += mv * float(al) * 0.8
+        loc = loc + shift
+        if shift.length < 1e-5:
+            break
+    return D, H, info, loc
+
+
+# ---------------------------------------------------------------------------
+# Exercise poses (Blender build space, left side). t0 = contracted, t1 = stretched.
+# ---------------------------------------------------------------------------
+
+AXIAL_BONES = ["hips", "spine", "chest", "neck", "head"]
+SEAT_BONES = ["hips"]  # glutes
+LEFT = (1, 0, 0)
+X_IN = (-1, 0, 0)    # thumbs pointing in: overhand on a bar along X
+X_OUT = (1, 0, 0)    # thumbs pointing out: underhand on a bar along X
+FWD = (0, -1, 0)
+
+
+def poses():
+    P = {}
+
+    # --- Press_Flat: lying on bench_flat (pad y -0.6..0.6, head end +Y, top 0.45)
+    at, _ = place("Press_Flat", "bench_flat")
+    top = PD["bench_flat"]["top"]
+    sup = [{"bones": AXIAL_BONES, "plane": (at + V((0, 0, top)), (0, 0, 1)),
+            "box": ((-0.15, 0.15), (at.y - 0.6, at.y + 0.6))}]
+    legs = {"ankle": at + V((0.30, -0.68, 0.085)), "pole": (0.4, -0.4, 1), "foot": (0, 0, 15)}
+    base = {"hips": (at + V((0, -0.22, 0.57)), (-90, 0, 0)), "leg": legs, "support": sup, "neck": (-6, 0, 0)}
+    P["Press_Flat"] = (
+        dict(base, arm={"grip": at + V((0.40, 0.20, 1.12)), "g": X_IN, "pole": (1, -0.2, -0.6)}),
+        dict(base, arm={"grip": at + V((0.40, 0.17, 0.745)), "g": X_IN, "pole": (1, -0.3, -0.5)}),
+    )
+
+    # --- Press_Incline: bench_incline (hinge at origin, seat toward -Y, back rises toward +Y at 30 deg)
+    at, _ = place("Press_Incline", "bench_incline")
+    st = PD["bench_incline"]["seatTop"]
+    ang = math.radians(PD["bench_incline"]["backAngle"])
+    hinge = at + V((0, 0, st))
+    sup = [{"bones": ["spine", "chest", "neck", "head"], "plane": (hinge, (0, -math.sin(ang), math.cos(ang))),
+            "box": ((-0.15, 0.15), (at.y + 0.02, at.y + 1.0))},
+           {"bones": SEAT_BONES, "plane": (hinge, (0, 0, 1)), "box": ((-0.2, 0.2), (at.y - 0.40, at.y)),
+            "move": (0, 0, 1)}]
+    legs = {"ankle": at + V((0.24, -0.46, 0.085)), "pole": (0.3, -1, 0.6), "foot": (0, 0, 12)}
+    base = {"hips": (at + V((0, 0.02, 0.60)), (-60, 0, 0)), "leg": legs, "support": sup, "neck": (8, 0, 0)}
+    P["Press_Incline"] = (
+        dict(base, arm={"grip": at + V((0.40, 0.40, 1.44)), "g": X_IN, "pole": (1, -0.3, -0.6)}),
+        dict(base, arm={"grip": at + V((0.40, 0.34, 1.00)), "g": X_IN, "pole": (1, -0.3, -0.6)}),
+    )
+
+    # --- Press_Overhead: seated on bench_seat (top 0.48, back pad behind at +Y)
+    at, _ = place("Press_Overhead", "bench_seat")
+    st = PD["bench_seat"]["seatTop"]
+    sup = [{"bones": SEAT_BONES, "plane": (at + V((0, 0, st)), (0, 0, 1)), "box": ((-0.25, 0.25), (at.y - 0.19, at.y + 0.19))}]
+    legs = {"ankle": at + V((0.22, -0.46, 0.085)), "pole": (0.3, -1, 0.3), "foot": (0, 0, 12)}
+    base = {"hips": (at + V((0, 0.07, 0.64)), (-4, 0, 0)), "leg": legs, "support": sup}
+    P["Press_Overhead"] = (
+        dict(base, arm={"grip": at + V((0.25, 0.04, 1.73)), "g": X_IN, "pole": (1, 0.3, -0.2)},
+             shoulder=(0, -6, 0)),
+        dict(base, arm={"grip": at + V((0.31, -0.06, 1.25)), "g": X_IN, "pole": (1, 0.2, -0.5)}),
+    )
+
+    # --- Fly: standing between two stacks, high pulleys
+    base = {"hips": ((0, 0.04, 0.925), (10, 0, 0)), "spine": (2, 0, 0)}
+    P["Fly"] = (
+        dict(base, arm={"grip": (0.07, -0.42, 1.10), "g": (0, -0.3, 1), "pole": (0.5, 0.6, 0.6)}),
+        dict(base, arm={"grip": (0.62, -0.04, 1.48), "g": (0, -0.2, 1), "pole": (0, 1, 0.6)}),
+    )
+
+    # --- Reverse_Fly: arms out wide (t0) / hands together in front (t1), mid pulleys in front-side
+    base = {"hips": ((0, 0.02, 0.925), (4, 0, 0))}
+    P["Reverse_Fly"] = (
+        dict(base, arm={"grip": (0.66, -0.16, 1.38), "g": FWD, "pole": (0, 0.6, 1)}),
+        dict(base, arm={"grip": (0.08, -0.60, 1.35), "g": (-0.3, 0, 1), "pole": (0.6, 0, 1)}),
+    )
+
+    # --- Pushdown: facing the stack, elbows pinned at the sides
+    base = {"hips": ((0, 0.05, 0.915), (12, 0, 0))}
+    P["Pushdown"] = (
+        dict(base, arm={"grip": (0.10, -0.20, 0.82), "g": X_IN, "pole": (0.3, 1, 0)}),
+        dict(base, arm={"grip": (0.11, -0.31, 1.24), "g": X_IN, "pole": (0.3, 1, -0.2)}),
+    )
+
+    # --- Extension_Overhead: facing away from the stack, leaning forward, rope from the low pulley
+    fw = V((0, -0.15, 0))  # stand a step in front of the stack so the rope clears the back
+    base = {"hips": (V((0, 0.08, 0.905)) + fw, (25, 0, 0)), "neck": (-10, 0, 0),
+            "leg": dict(STAND, ankle=ANKLE + fw)}
+    P["Extension_Overhead"] = (
+        dict(base, arm={"dir": (-0.15, -0.55, 0.82), "reach": 0.95, "g": (0, 0.3, 1), "pole": (0.2, -0.7, 0.7)},
+             shoulder=(0, -8, 0)),
+        dict(base, arm={"grip": V((0.10, 0.0, 1.47)) + fw, "g": (0, 0.5, 1), "pole": (0.2, -0.8, 0.6)},
+             shoulder=(0, -8, 0)),
+    )
+
+    # --- Lateral_Raise
+    base = {"hips": ((0, 0.004, 0.93), (0, 0, 0))}
+    P["Lateral_Raise"] = (
+        dict(base, arm={"dir": (1, -0.12, -0.04), "reach": 0.95, "g": FWD, "pole": (0, 0.5, 1)}),
+        dict(base, arm={"dir": (0.28, -0.12, -1), "reach": 0.95, "g": FWD, "pole": (0.4, 1, 0)}),
+    )
+
+    # --- Dip: hands fixed on the bars, body moves
+    at, _ = place("Dip", "dip_bars")
+    grip = at + V((PD["dip_bars"]["gap"] / 2, 0, PD["dip_bars"]["barTop"] - DIP_R))
+    arm = {"grip": grip, "g": FWD, "pole": (0.3, 1, 0)}
+    leg = {"fk": ((-25, 0, 0), (85, 0, 0), (25, 0, 0))}
+    P["Dip"] = (
+        {"hips": (at + V((0, 0.03, 1.33)), (8, 0, 0)), "arm": arm, "leg": leg},
+        {"hips": (at + V((0, 0.165, 1.02)), (25, 0, 0)), "arm": arm, "leg": leg, "neck": (-10, 0, 0)},
+    )
+
+    # --- Row: seated on bench_seat_low, feet on the plate, handle_v from the low pulley
+    at, _ = place("Row", "bench_seat_low")
+    st = PD["bench_seat_low"]["seatTop"]
+    sup = [{"bones": SEAT_BONES, "plane": (at + V((0, 0, st)), (0, 0, 1)), "box": ((-0.2, 0.2), (at.y - 0.14, at.y + 0.5))}]
+    legs = {"ankle": at + V((0.12, -0.34, 0.27)), "pole": (0.2, -0.3, 1), "foot": (-62, 0, 0)}
+    hy = 0.36
+    base = {"leg": legs, "support": sup}
+    P["Row"] = (
+        dict(base, hips=(at + V((0, hy, 0.47)), (-6, 0, 0)),
+             arm={"grip": at + V((0.05, hy - 0.18, 0.68)), "g": (0, 0, 1), "pole": (0.3, 1, 0)}),
+        dict(base, hips=(at + V((0, hy, 0.47)), (22, 0, 0)), neck=(-12, 0, 0),
+             arm={"grip": at + V((0.05, -0.44, 0.75)), "g": (0, 0, 1), "pole": (0.5, 0.3, 1)}),
+    )
+
+    # --- Pulldown: seated on bench_seat facing the stack, bar_long from the high pulley
+    at, _ = place("Pulldown", "bench_seat")
+    st = PD["bench_seat"]["seatTop"]
+    sup = [{"bones": SEAT_BONES, "plane": (at + V((0, 0, st)), (0, 0, 1)), "box": ((-0.25, 0.25), (at.y - 0.19, at.y + 0.19))}]
+    legs = {"ankle": at + V((0.22, -0.44, 0.085)), "pole": (0.3, -1, 0.3), "foot": (0, 0, 12)}
+    P["Pulldown"] = (
+        {"hips": (at + V((0, 0.03, 0.64)), (-14, 0, 0)), "leg": legs, "support": sup, "neck": (8, 0, 0),
+         "arm": {"grip": at + V((0.42, -0.07, 1.14)), "g": X_IN, "pole": (1, 0.4, -0.6)}},
+        {"hips": (at + V((0, 0.03, 0.64)), (-6, 0, 0)), "leg": legs, "support": sup, "shoulder": (0, -10, 0),
+         "arm": {"grip": at + V((0.42, -0.02, 1.71)), "g": X_IN, "pole": (1, 0.3, -0.3)}},
+    )
+
+    # --- Pull_Up: hands fixed on the bar, body moves
+    at, _ = place("Pull_Up", "pullup_bar")
+    grip = at + V((0.40, 0, PD["pullup_bar"]["barHeight"]))
+    leg = {"fk": ((-12, 0, 0), (40, 0, 0), (25, 0, 0))}
+    P["Pull_Up"] = (
+        {"hips": (at + V((0, 0.13, 1.76)), (-8, 0, 0)), "neck": (-8, 0, 0), "leg": leg,
+         "arm": {"grip": grip, "g": X_IN, "pole": (1, 0.3, -0.5)}},
+        {"hips": (at + V((0, 0.05, 1.24)), (0, 0, 0)), "leg": leg, "shoulder": (0, -10, 0),
+         "arm": {"grip": grip, "g": X_IN, "pole": (1, 0.3, -0.2)}},
+    )
+
+    # --- Straight_Arm_Pulldown: hinged, arms straight
+    bk = V((0, 0.16, 0))  # a step back from the stack so the bar clears it at the top
+    base = {"hips": (V((0, 0.10, 0.885)) + bk, (30, 0, 0)), "neck": (-15, 0, 0),
+            "leg": dict(STAND, ankle=ANKLE + bk)}
+    P["Straight_Arm_Pulldown"] = (
+        dict(base, arm={"dir": (-0.06, -0.12, -1), "reach": 0.96, "g": X_IN, "pole": (0.3, 1, 0.2)}),
+        dict(base, arm={"dir": (-0.06, -0.85, 0.3), "reach": 0.96, "g": X_IN, "pole": (0.3, 0.2, 1)}),
+    )
+
+    # --- Curl: elbows at the sides, underhand
+    base = {"hips": ((0, 0.004, 0.93), (0, 0, 0))}
+    P["Curl"] = (
+        dict(base, hips=((0, 0.01, 0.93), (-3, 0, 0)),
+             arm={"grip": (0.20, -0.26, 1.30), "g": X_OUT, "pole": (0.1, 1, 0)}),
+        dict(base, arm={"dir": (0.03, -0.22, -1), "reach": 0.96, "g": X_OUT, "pole": (0.2, 1, 0)}),
+    )
+
+    # --- Shrug: arms hang, shoulders up (t0) / down (t1)
+    base = {"hips": ((0, 0.004, 0.93), (0, 0, 0))}
+    arm = {"dir": (0.04, -0.2, -1), "reach": 0.97, "g": (-0.5, -1, 0), "pole": (0.3, 1, 0)}
+    P["Shrug"] = (
+        dict(base, arm=arm, shoulder=(0, -20, 0)),
+        dict(base, arm=arm, shoulder=(0, 5, 0)),
+    )
+
+    # --- Push_Up: knuckle push-up, hands and toes fixed on the floor
+    toe = V((0.118, -0.170, 0.0))  # rest point under the ball of the left foot
+    leg = {"fk": ((0, 0, 0), (0, 0, 0), (20, 0, 0))}
+    grip = V((0.23, -0.49, 0.061))
+    arm = {"grip": grip, "g": FWD, "pole": (0.6, 1, 0.3)}
+    anchor = [("foot.L", toe, V((0.118, 0.90, 0.0)), (0, 1, 0))]
+    sup = [{"bones": ["foot.L", "foot.R"], "plane": ((0, 0, 0), (0, 0, 1))}]
+    P["Push_Up"] = (
+        {"hips": ((0, 0, 0.47), (69, 0, 0)), "leg": leg, "arm": arm, "anchor": anchor, "support": sup,
+         "neck": (-10, 0, 0)},
+        {"hips": ((0, 0, 0.3), (86, 0, 0)), "leg": leg, "arm": arm, "anchor": anchor, "support": sup,
+         "neck": (-15, 0, 0)},
+    )
+    return P
+
+
+EXERCISES = ["Press_Flat", "Press_Incline", "Press_Overhead", "Fly", "Reverse_Fly", "Pushdown",
+             "Extension_Overhead", "Lateral_Raise", "Dip", "Row", "Pulldown", "Pull_Up",
+             "Straight_Arm_Pulldown", "Curl", "Shrug", "Push_Up"]
+
+# contact checks reported after solving: (kind, ...)
+CONTACTS = {
+    "Dip": [("bar", "L"), ("bar", "R")],
+    "Pull_Up": [("bar", "L"), ("bar", "R")],
+    "Push_Up": [("floor", "hand"), ("floor", "foot")],
+}
+
+
+def build_exercises(rig, skel, verts):
+    scene = bpy.context.scene
+    bpy.context.preferences.edit.keyframe_new_interpolation_type = "LINEAR"
+    pbs = rig.pose.bones
+    actions, report = {}, {}
+    P = poses()
+    np = verts.np
+    for name in EXERCISES:
+        k0, k1 = P[name]
+        action = bpy.data.actions.new(name)
+        action.use_fake_user = True
+        rig.animation_data.action = action
+        keys, lines = [], []
+        for ki, spec in enumerate((k0, k1)):
+            D, H, info, loc = solve_pose(skel, verts, spec)
+            keys.append(skel.basis(D, H))
+            # report: IK misses, floor, supports
+            miss = max((info[s]["grip"] - info[s]["reached"]).length for s in "LR")
+            body = verts.posed(D, H, skel)
+            feet = verts.posed(D, H, skel, bones=["foot.L", "foot.R"])
+            hands = verts.posed(D, H, skel, bones=["hand.L", "hand.R"])
+            ln = (f"t{ki}: ik_miss={miss*100:.1f}cm body_minz={body[:,2].min():.3f} feet_minz={feet[:,2].min():.3f} "
+                  f"hands_minz={hands[:,2].min():.3f} gripL={tuple(round(c, 3) for c in info['L']['reached'])} "
+                  f"S={tuple(round(c, 3) for c in info['L']['S'])} hips={tuple(round(c, 3) for c in loc)}")
+            for sp in spec.get("support", ()):
+                pts = verts.posed(D, H, skel, bones=sp["bones"])
+                if "box" in sp:
+                    (x0, x1), (y0, y1) = sp["box"]
+                    m = (pts[:, 0] >= x0) & (pts[:, 0] <= x1) & (pts[:, 1] >= y0) & (pts[:, 1] <= y1)
+                    pts = pts[m]
+                n = V(sp["plane"][1]).normalized()
+                d = float(((pts - np.array(V(sp["plane"][0]))) @ np.array(n)).min())
+                ln += f" support_gap={d*100:.1f}cm"
+            for c in CONTACTS.get(name, ()):
+                if c[0] == "bar":
+                    g = info[c[1]]["reached"]
+                    if name == "Dip":
+                        ax = V((math.copysign(PD["dip_bars"]["gap"] / 2, g.x), 0, PD["dip_bars"]["barTop"] - DIP_R))
+                        d = math.hypot(g.x - ax.x, g.z - ax.z)
+                    else:
+                        d = math.hypot(g.y, g.z - PD["pullup_bar"]["barHeight"])
+                    ln += f" bar{c[1]}={d*100:.1f}cm"
+            lines.append(ln)
+        # keys: t=0, 1, 2 s -> frames 1, 25, 49; t2 is a copy of t0
+        prev = {}
+        for f, kb in ((1, keys[0]), (1 + FPS, keys[1]), (1 + 2 * FPS, keys[0])):
+            for b in ALL_BONES:
+                q, loc = kb[b]
+                q = q.copy()
+                if b in prev and prev[b].dot(q) < 0:
+                    q.negate()
+                prev[b] = q
+                pb = pbs[b]
+                pb.rotation_quaternion = q
+                pb.keyframe_insert("rotation_quaternion", frame=f, group=b)
+                if loc is not None:
+                    pb.location = loc
+                    pb.keyframe_insert("location", frame=f, group=b)
+        actions[name] = action
+        report[name] = lines
+        print(f"[hero] {name}\n    " + "\n    ".join(lines))
+    for pb in pbs:
+        pb.rotation_quaternion = Quaternion()
+        pb.location = V()
+    return actions, report
+
+
+# ---------------------------------------------------------------------------
 # Preview
 # ---------------------------------------------------------------------------
 
@@ -750,16 +1325,22 @@ def render_preview(path, objs, zoom=1.0, cam_z=0.93):
     print(f"[hero] preview -> {path}")
 
 
-def compact_glb(path, digits=6):
-    """Shrink the glb without touching the geometry or animation data.
+def compact_glb(path, digits=6, exercises=()):
+    """Shrink the glb without touching the geometry or the Idle animation data.
 
+    - exercise actions: keeps exactly the keys at t = 0, 1, 2 s (the exporter samples every other
+      frame), rotation channels for every bone plus the hips translation, all sharing one input
+      accessor; the exporter's constant translation/scale channels are dropped;
     - packs all accessors into three bufferViews (vertex attributes, indices, animation) instead of
       one per accessor;
-    - drops optional min/max (kept where glTF requires them: POSITION and animation inputs);
+    - drops optional min/max (kept where glTF requires them: POSITION and animation inputs) and the
+      default sampler interpolation ("LINEAR");
     - shortens floats in node transforms and materials.
     """
     import json
     import struct
+
+    import numpy as np
 
     with open(path, "rb") as f:
         data = f.read()
@@ -772,6 +1353,126 @@ def compact_glb(path, digits=6):
     comp = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}
     ncomp = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
     acc, views = gltf["accessors"], gltf["bufferViews"]
+    if any("byteStride" in v for v in views):
+        raise RuntimeError("compact_glb: unexpected interleaved layout")
+
+    blobs = []
+    for a in acc:
+        view = views[a["bufferView"]]
+        start = view.get("byteOffset", 0) + a.get("byteOffset", 0)
+        blobs.append(bin_in[start:start + a["count"] * ncomp[a["type"]] * comp[a["componentType"]]])
+
+    # --- exercise actions: three keys, rotation (+ hips translation) only
+    nodes = gltf["nodes"]
+    shared_in = None
+    for anim in gltf.get("animations", []):
+        if anim["name"] not in exercises:
+            continue
+        if shared_in is None:
+            acc.append({"componentType": 5126, "count": 3, "type": "SCALAR", "min": [0.0], "max": [2.0]})
+            blobs.append(np.array([0, 1, 2], dtype="<f4").tobytes())
+            shared_in = len(acc) - 1
+        chans, samps = [], []
+        for ch in anim["channels"]:
+            tgt = ch["target"]
+            if not (tgt["path"] == "rotation" or (tgt["path"] == "translation" and nodes[tgt["node"]]["name"] == "hips")):
+                continue
+            s = anim["samplers"][ch["sampler"]]
+            interp = s.get("interpolation", "LINEAR")
+            if interp not in ("LINEAR", "STEP"):
+                raise RuntimeError(f"{anim['name']}: {interp} sampler")
+            t = np.frombuffer(blobs[s["input"]], dtype="<f4").astype(np.float64)
+            t = t - t[0]
+            n = ncomp[acc[s["output"]]["type"]]
+            o = np.frombuffer(blobs[s["output"]], dtype="<f4").reshape(len(t), n).astype(np.float64)
+            if interp == "STEP":  # the exporter writes constant channels as STEP
+                vals = np.stack([o[max(0, int(np.searchsorted(t, x + 1e-6)) - 1)] for x in (0.0, 1.0, 2.0)])
+            else:
+                vals = np.stack([np.array([np.interp(x, t, o[:, c]) for c in range(n)]) for x in (0.0, 1.0, 2.0)])
+            if n == 4:
+                vals /= np.linalg.norm(vals, axis=1, keepdims=True)
+                for k in (1, 2):
+                    if vals[k] @ vals[k - 1] < 0:
+                        vals[k] = -vals[k]
+            acc.append({"componentType": 5126, "count": 3, "type": acc[s["output"]]["type"]})
+            blobs.append(vals.astype("<f4").tobytes())
+            samps.append({"input": shared_in, "output": len(acc) - 1})
+            chans.append({"sampler": len(samps) - 1, "target": tgt})
+        anim["channels"], anim["samplers"] = chans, samps
+        rot = {nodes[c["target"]["node"]]["name"] for c in chans if c["target"]["path"] == "rotation"}
+        if len(rot) != 19 or len(chans) != 20:
+            raise RuntimeError(f"{anim['name']}: {len(rot)} rotation channels, {len(chans)} channels")
+
+    # --- other actions (Idle): drop channels that only repeat the node's rest value
+    rest = {"translation": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]}
+    for anim in gltf.get("animations", []):
+        if anim["name"] in exercises:
+            continue
+        keep = []
+        for ch in anim["channels"]:
+            s = anim["samplers"][ch["sampler"]]
+            tgt = ch["target"]
+            n = ncomp[acc[s["output"]]["type"]]
+            o = np.frombuffer(blobs[s["output"]], dtype="<f4").reshape(-1, n)
+            r = np.array(nodes[tgt["node"]].get(tgt["path"], rest[tgt["path"]]))
+            if tgt["path"] == "rotation":
+                const = np.all(np.minimum(np.abs(o - r).max(1), np.abs(o + r).max(1)) < 1e-6)
+            else:
+                const = np.all(np.abs(o - r).max(1) < 1e-6)
+            # keep every rotation (and the hips) so switching actions never inherits a stale pose;
+            # drop only constant scale and constant translation of the other bones
+            name = nodes[tgt["node"]].get("name")
+            if not const or tgt["path"] == "rotation" or name == "hips":
+                keep.append(ch)
+        used_s = sorted({c["sampler"] for c in keep})
+        sm = {old: i for i, old in enumerate(used_s)}
+        anim["samplers"] = [anim["samplers"][i] for i in used_s]
+        for c in keep:
+            c["sampler"] = sm[c["sampler"]]
+        anim["channels"] = keep
+    for mesh in gltf["meshes"]:
+        mesh.pop("name", None)  # nodes carry the names the page uses
+
+    # --- exercise outputs: share accessors whose data is identical
+    seen = {}
+    for anim in gltf.get("animations", []):
+        for s in anim["samplers"]:
+            key = (acc[s["output"]]["type"], blobs[s["output"]])
+            s["output"] = seen.setdefault(key, s["output"])
+
+    # --- node transforms: exporter noise (1e-8 rotations) -> exact rest values
+    for nd in nodes:
+        for k in ("translation", "rotation"):
+            if k in nd:
+                nd[k] = [0 if abs(x) < 1e-6 else x for x in nd[k]]
+        if nd.get("rotation") == [0, 0, 0, 1]:
+            del nd["rotation"]
+        if nd.get("translation") == [0, 0, 0]:
+            del nd["translation"]
+
+    # --- drop unreferenced accessors and reindex
+    used = []
+    for mesh in gltf["meshes"]:
+        for prim in mesh["primitives"]:
+            used += list(prim["attributes"].values()) + ([prim["indices"]] if "indices" in prim else [])
+    for anim in gltf.get("animations", []):
+        for s in anim["samplers"]:
+            used += [s["input"], s["output"]]
+            if s.get("interpolation") == "LINEAR":
+                del s["interpolation"]
+    order = sorted(set(used))
+    remap = {old: i for i, old in enumerate(order)}
+    for mesh in gltf["meshes"]:
+        for prim in mesh["primitives"]:
+            prim["attributes"] = {k: remap[v] for k, v in prim["attributes"].items()}
+            if "indices" in prim:
+                prim["indices"] = remap[prim["indices"]]
+    for anim in gltf.get("animations", []):
+        for s in anim["samplers"]:
+            s["input"], s["output"] = remap[s["input"]], remap[s["output"]]
+    acc = [acc[i] for i in order]
+    blobs = [blobs[i] for i in order]
+    gltf["accessors"] = acc
 
     keep_minmax = set()
     group = {}
@@ -786,48 +1487,42 @@ def compact_glb(path, digits=6):
         for s in anim["samplers"]:
             keep_minmax.add(s["input"])
             group[s["input"]] = group[s["output"]] = "anim"
-    vertex_ok = all(acc[i]["type"] == "VEC3" and acc[i]["componentType"] == 5126
-                    for i, g in group.items() if g == "vertex")
-    if not vertex_ok or any("byteStride" in v for v in views) or len(group) != len(acc):
-        print("[hero] compact_glb: unexpected layout, only shortening floats")
-        group = None
+    if not all(acc[i]["type"] == "VEC3" and acc[i]["componentType"] == 5126
+               for i, g in group.items() if g == "vertex") or len(group) != len(acc):
+        raise RuntimeError("compact_glb: unexpected accessor layout")
 
-    if group is not None:
-        chunks = {"vertex": bytearray(), "index": bytearray(), "anim": bytearray()}
-        for i, a in enumerate(acc):
-            view = views[a["bufferView"]]
-            start = view.get("byteOffset", 0) + a.get("byteOffset", 0)
-            size = a["count"] * ncomp[a["type"]] * comp[a["componentType"]]
-            buf = chunks[group[i]]
-            buf.extend(b"\0" * ((4 - len(buf) % 4) % 4))
-            a["byteOffset"] = len(buf)
-            buf.extend(bin_in[start:start + size])
-            a["bufferView"] = group[i]
-            if i not in keep_minmax:
-                a.pop("min", None)
-                a.pop("max", None)
-        new_views, binary, index_of = [], bytearray(), {}
-        for name, target, stride in (("vertex", 34962, 12), ("index", 34963, None), ("anim", None, None)):
-            buf = chunks[name]
-            if not buf:
-                continue
-            binary.extend(b"\0" * ((4 - len(binary) % 4) % 4))
-            v = {"buffer": 0, "byteOffset": len(binary), "byteLength": len(buf)}
-            if stride:
-                v["byteStride"] = stride
-            if target:
-                v["target"] = target
-            index_of[name] = len(new_views)
-            new_views.append(v)
-            binary.extend(buf)
-        for a in acc:
-            a["bufferView"] = index_of[a["bufferView"]]
-        gltf["bufferViews"] = new_views
+    chunks = {"vertex": bytearray(), "index": bytearray(), "anim": bytearray()}
+    for i, a in enumerate(acc):
+        buf = chunks[group[i]]
+        buf.extend(b"\0" * ((4 - len(buf) % 4) % 4))
+        a["byteOffset"] = len(buf)
+        buf.extend(blobs[i])
+        a["bufferView"] = group[i]
+        if a["byteOffset"] == 0:
+            del a["byteOffset"]
+        if i not in keep_minmax:
+            a.pop("min", None)
+            a.pop("max", None)
+    new_views, binary, index_of = [], bytearray(), {}
+    for name, target, stride in (("vertex", 34962, 12), ("index", 34963, None), ("anim", None, None)):
+        buf = chunks[name]
+        if not buf:
+            continue
         binary.extend(b"\0" * ((4 - len(binary) % 4) % 4))
-        gltf["buffers"] = [{"byteLength": len(binary)}]
-        bin_out = bytes(binary)
-    else:
-        bin_out = bin_in
+        v = {"buffer": 0, "byteOffset": len(binary), "byteLength": len(buf)}
+        if stride:
+            v["byteStride"] = stride
+        if target:
+            v["target"] = target
+        index_of[name] = len(new_views)
+        new_views.append(v)
+        binary.extend(buf)
+    for a in acc:
+        a["bufferView"] = index_of[a["bufferView"]]
+    gltf["bufferViews"] = new_views
+    binary.extend(b"\0" * ((4 - len(binary) % 4) % 4))
+    gltf["buffers"] = [{"byteLength": len(binary)}]
+    bin_out = bytes(binary)
 
     def rnd(x, key=None):
         if key in ("min", "max"):
@@ -850,6 +1545,204 @@ def compact_glb(path, digits=6):
         f.write(js)
         f.write(struct.pack("<II", len(bin_out), 0x004E4942))
         f.write(bin_out)
+    return gltf, len(js), len(bin_out)
+
+
+# ---------------------------------------------------------------------------
+# Action preview: t=0 | t=1 from the pattern's camera, with its default-variant props
+# ---------------------------------------------------------------------------
+
+CAMERA_YAW = {"front": 0.0, "side": 90.0, "three_quarter": 35.0, "back": 180.0}
+TWO_HAND = {"barbell", "bar_short", "bar_long", "rope", "handle_v"}
+
+
+def _mat(name, rgb):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (*rgb, 1)
+    m.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.7
+    return m
+
+
+def _box_obj(name, centre, size, mat, rot_x=0.0):
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.scale(bm, vec=V(size), verts=list(bm.verts))
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(mat)
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.location = centre
+    ob.rotation_euler = (math.radians(rot_x), 0, 0)
+    return ob
+
+
+def _rod(name, p0, p1, r, mat):
+    d = V(p1) - V(p0)
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=r, radius2=r, depth=max(d.length, 1e-4))
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(mat)
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.matrix_world = Matrix.Translation((V(p0) + V(p1)) / 2) @ V((0, 0, 1)).rotation_difference(d.normalized()).to_matrix().to_4x4()
+    return ob
+
+
+def _import_prop(props_path, prop, mat):
+    """Import props.glb and keep only p__<prop> (with its children). Returns the root object."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=props_path)
+    new = [o for o in bpy.data.objects if o not in before]
+    root = None
+    for o in new:
+        if o.name.split(".")[0] == f"p__{prop}":
+            root = o
+    keep = {root} | set(root.children_recursive) if root else set()
+    for o in new:
+        if o not in keep:
+            bpy.data.objects.remove(o, do_unlink=True)
+    for o in keep:
+        if o.type == "MESH":
+            o.data.materials.clear()
+            o.data.materials.append(mat)
+    return root
+
+
+def render_action_preview(names, out_dir, rig, objs, grips, actions):
+    import numpy as np
+
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 10
+    scene.cycles.use_denoising = False
+    scene.cycles.max_bounces = 2
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new("World")
+    scene.world.use_nodes = True
+    bg = scene.world.node_tree.nodes.get("Background")
+    bg.inputs[0].default_value = (0.03, 0.03, 0.035, 1)
+    scene.render.resolution_x, scene.render.resolution_y = 460, 460
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.view_settings.view_transform = "Standard"
+
+    m_prop = _mat("prev_prop", (0.25, 0.45, 0.8))
+    m_hold = _mat("prev_hold", (0.9, 0.35, 0.2))
+    m_cable = _mat("prev_cable", (0.9, 0.9, 0.2))
+    m_floor = _mat("prev_floor", (0.12, 0.12, 0.13))
+    _box_obj("prev_floor", (0, 0, -0.005), (6, 6, 0.01), m_floor)
+
+    cam_data = bpy.data.cameras.new("prev_cam")
+    cam_data.type = "ORTHO"
+    cam = bpy.data.objects.new("prev_cam", cam_data)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    for nm, energy, deg in (("key", 3.0, (-35, -30, 0)), ("fill", 1.0, (-10, 40, 0))):
+        ld = bpy.data.lights.new(nm, "SUN")
+        ld.energy = energy
+        lo = bpy.data.objects.new(nm, ld)
+        scene.collection.objects.link(lo)
+        lo.parent = cam
+        lo.rotation_euler = [math.radians(d) for d in deg]
+
+    props_path = os.path.join(script_dir(), "..", "assets", "props.glb")
+    use_glb = os.path.exists(props_path)
+    names = EXERCISES if names == ["all"] else names
+    for name in names:
+        pat = STAGE["patterns"][name]
+        var_name, var = next(iter(pat["variants"].items()))
+        fixed = var.get("fixed", pat["fixed"])
+        temp = []
+        pulleys = []
+        for p in fixed:
+            at, yaw = G(*p["at"]), p["yaw"]
+            if use_glb:
+                root = _import_prop(props_path, p["prop"], m_prop)
+                root.matrix_world = Matrix.Translation(at) @ Matrix.Rotation(math.radians(yaw), 4, "Z") @ root.matrix_world
+                temp += [root] + list(root.children_recursive)
+            else:
+                temp.append(_box_obj("prev_" + p["prop"], at + V((0, 0, 0.2)), (0.3, 0.3, 0.4), m_prop))
+            if p["prop"] == "cable_stack" and var.get("cable"):
+                pulleys.append((p["at"][0], prop_pt(at, yaw, (0, PD["cable_stack"]["pulleys"][var["cable"]], 0.295))))
+        rig.animation_data.action = actions[name]
+        tiles, pts_all, per_key = [], [], []
+        for f in (1, 1 + FPS):
+            scene.frame_set(f)
+            bpy.context.view_layer.update()
+            gm = {s: grips[s].matrix_world.copy() for s in "LR"}
+            extra = []
+            hold = var.get("hold")
+            if hold:
+                if hold in TWO_HAND:
+                    mid = (gm["L"].translation + gm["R"].translation) / 2
+                    xa = (gm["R"].translation - gm["L"].translation).normalized()
+                    za = V((0, 0, 1)) if abs(xa.z) < 0.9 else V((0, 1, 0))
+                    placements = [Matrix.Translation(mid) @ frame(xa, za.cross(xa)).to_4x4()]
+                else:
+                    placements = [gm["L"], gm["R"]]
+                for m in placements:
+                    if use_glb:
+                        root = _import_prop(props_path, hold, m_hold)
+                        root.matrix_world = m @ root.matrix_world
+                        extra += [root] + list(root.children_recursive)
+                    else:
+                        L = PD[hold]["length"]
+                        extra.append(_rod("prev_hold", m @ V((-L / 2, 0, 0)), m @ V((L / 2, 0, 0)), 0.02, m_hold))
+                ends = ([(gm["L"].translation + gm["R"].translation) / 2] if hold in TWO_HAND
+                        else [gm["L"].translation, gm["R"].translation])
+                for side_i, e in enumerate(ends):
+                    cand = pulleys
+                    if len(pulleys) > 1:  # left hand -> stack with at[0] > 0
+                        cand = [p for p in pulleys if (p[0] > 0) == (side_i == 0)]
+                    for _, pp in cand[:1] if len(ends) > 1 else cand:
+                        extra.append(_rod("prev_cable", pp, e, 0.006, m_cable))
+            pts = [ob.matrix_world @ v.co for ob in objs for v in ob.data.vertices]
+            pts += [ob.matrix_world @ v.co for ob in temp + extra if ob.type == "MESH" for v in ob.data.vertices]
+            pts_all += pts
+            per_key.append(extra)
+        # frame both keys
+        a = math.radians(CAMERA_YAW[pat["camera"]])
+        fwd = V((-math.sin(a), math.cos(a), 0))
+        right = V((math.cos(a), math.sin(a), 0))
+        P = np.array([p[:] for p in pts_all])
+        P = P[P[:, 2] > -0.01]
+        rr, uu = P @ np.array(right), P[:, 2]
+        cx, cz = (rr.min() + rr.max()) / 2, (uu.min() + uu.max()) / 2
+        cam_data.ortho_scale = max(rr.max() - rr.min(), uu.max() - uu.min()) * 1.1
+        cam.location = right * cx + V((0, 0, cz)) - fwd * 8
+        cam.rotation_euler = (math.radians(90), 0, a)
+        for ki, f in enumerate((1, 1 + FPS)):
+            for k2, ex in enumerate(per_key):
+                for ob in ex:
+                    ob.hide_render = k2 != ki
+            scene.frame_set(f)
+            tmp = os.path.join(out_dir, f"_tile_{name}_{ki}.png")
+            scene.render.filepath = tmp
+            bpy.ops.render.render(write_still=True)
+            img = bpy.data.images.load(tmp)
+            px = np.empty(img.size[0] * img.size[1] * 4, dtype=np.float32)
+            img.pixels.foreach_get(px)
+            tiles.append(px.reshape(img.size[1], img.size[0], 4))
+            bpy.data.images.remove(img)
+            os.remove(tmp)
+        grid = np.concatenate(tiles, axis=1)
+        h, w = grid.shape[:2]
+        out = bpy.data.images.new("prev_" + name, w, h, alpha=True)
+        out.pixels.foreach_set(grid.ravel())
+        path = os.path.join(out_dir, f"action_{name}.png")
+        out.filepath_raw = os.path.abspath(path)
+        out.file_format = "PNG"
+        out.save()
+        bpy.data.images.remove(out)
+        for ob in temp + [o for ex in per_key for o in ex]:
+            bpy.data.objects.remove(ob, do_unlink=True)
+        print(f"[hero] preview {name} ({var_name}) -> {path}")
 
 
 # ---------------------------------------------------------------------------
@@ -868,16 +1761,21 @@ def main():
     build_leg()
     rig = build_rig(arm_pts)
     objs = create_objects(rig, mats)
-    build_idle(rig)
+    grips = add_grips(rig, arm_pts)
+    skel = Skel(rig, grips)  # rest data, read before any action is assigned
+    idle = build_idle(rig)
+    actions, _ = build_exercises(rig, skel, Verts(objs))
+    rig.animation_data.action = idle
+    bpy.context.scene.frame_set(1)
 
     tris = sum(len(o.data.polygons) for o in objs)
     print(f"[hero] objects={len(objs)} triangles={tris}")
 
-    out =os.path.abspath(args.out)
+    out = os.path.abspath(args.out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     bpy.ops.object.select_all(action="DESELECT")
     rig.select_set(True)
-    for o in objs:
+    for o in objs + list(grips.values()):
         o.select_set(True)
     bpy.ops.export_scene.gltf(
         filepath=out,
@@ -906,9 +1804,18 @@ def main():
         export_def_bones=False,
         export_leaf_bone=False,
     )
-    compact_glb(out)
-    print(f"[hero] wrote {out} ({os.path.getsize(out)} bytes)")
+    gltf, jlen, blen = compact_glb(out, exercises=EXERCISES)
+    print(f"[hero] wrote {out} ({os.path.getsize(out)} bytes, json {jlen}, bin {blen})")
+    names = [a["name"] for a in gltf.get("animations", [])]
+    missing = [n for n in ["Idle"] + EXERCISES if n not in names]
+    if missing:
+        raise RuntimeError(f"actions missing from the export: {missing}")
 
+    if args.preview_action:  # before --preview, which recolours the figure
+        os.makedirs(args.preview_dir, exist_ok=True)
+        render_action_preview(args.preview_action.split(","), os.path.abspath(args.preview_dir), rig, objs, grips, actions)
+        rig.animation_data.action = idle
+        bpy.context.scene.frame_set(1)
     if args.preview:
         render_preview(args.preview, objs, args.preview_zoom, args.preview_z)
 

@@ -27,7 +27,8 @@
   };
   LD.fmt = fmt;
 
-  const state = { workouts: [], templates: {}, goals: [], stale: { storedAt: null, state: 'snapshot' } };
+  // seen stays null until LD.data has loaded it: the overlay never auto-plays before that.
+  const state = { workouts: [], templates: {}, goals: [], seen: null, overrides: {}, stale: { storedAt: null, state: 'snapshot' } };
   const CARDS = ['headline', 'pbs', 'goals', 'muscles', 'history'];
   let queued = false;
   let lastSig = null;
@@ -74,7 +75,7 @@
 
   function render() {
     queued = false;
-    const ctx = { fmt, goals: LD.data && LD.data.goals ? LD.data.goals : null, stale: state.stale };
+    const ctx = makeCtx();
     const sig = signature();
     if (sig === lastSig && lastModel) {
       // Same data: only the freshness line in the headline can have changed.
@@ -93,7 +94,23 @@
     lastModel = model;
     for (const name of CARDS) drawCard(name, model, ctx);
     updateHero(model, ctx);
+    updateOverlay();
     renderStatus();
+  }
+
+  function makeCtx() {
+    const replay = LD.overlay && LD.overlay.play ? (id) => LD.overlay.play(id, { replay: true }) : undefined;
+    return { fmt, goals: LD.data && LD.data.goals ? LD.data.goals : null, stale: state.stale, replay };
+  }
+
+  // Called after every redraw and straight from onSeen / onOverrides, which the redraw signature leaves out.
+  function updateOverlay() {
+    if (!LD.overlay || !LD.overlay.update || !lastModel) return;
+    try {
+      LD.overlay.update(lastModel, { seen: state.seen, overrides: state.overrides, templates: state.templates }, makeCtx());
+    } catch (e) {
+      console.error('overlay', e);
+    }
   }
 
   // The figure is optional: no LD.glow / LD.hero (or a failure inside them) never touches the cards.
@@ -129,6 +146,9 @@
     if (LD.hero && LD.hero.mount) {
       try { LD.hero.mount(document.getElementById('hero-stage')); } catch (e) { console.info('LyfeDash hero: not mounted', e); }
     }
+    if (LD.overlay && LD.overlay.mount) {
+      try { LD.overlay.mount(document.getElementById('overlay')); } catch (e) { console.error('overlay: not mounted', e); }
+    }
     render();
     if (!LD.data || !LD.data.start) return;
     LD.data.start({
@@ -140,12 +160,14 @@
       },
       onGoals(goals) { state.goals = goals || []; schedule(); },
       onStatus(stale) { state.stale = stale; schedule(); },
+      onSeen(ids) { state.seen = ids || []; updateOverlay(); },
+      onOverrides(map) { state.overrides = map || {}; updateOverlay(); },
     });
     setInterval(renderStatus, 60000);
     // Glow fades with time (72 h), not only with new data: recompute it every 10 min while the page stays open.
     setInterval(() => {
       if (document.hidden || !lastModel) return;
-      updateHero(lastModel, { fmt, goals: LD.data && LD.data.goals ? LD.data.goals : null, stale: state.stale });
+      updateHero(lastModel, makeCtx());
     }, 600000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
