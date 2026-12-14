@@ -1,24 +1,53 @@
-/* VOICE everyday, personal training log, loud only where a PB happened
-   IDEA a gym scoreboard at night: matte black, condensed figures, one lime lamp per win
-   PICTURE Phase 1: the PB board and the 26-week heatmap; Phase 2 adds the 3D figure behind the headline
-   COLOUR near-black ground, bone ink, electric lime accent only for PBs, goal progress, muscle emphasis
-   TYPE Barlow Condensed 600/700 for figures and headings + Inter for text
+/* VOICE everyday, personal training log, quiet until a PB happens
+   IDEA liquid glass over a gym at night: the figure stands in a pool of cool light and every panel is a pane of
+        frosted glass in front of it (Apple liquid glass, Revolut's dark app). Panes blur and saturate what is
+        behind them, catch a thin specular line on the top edge and sit on soft layered shadow.
+   PICTURE the 3D figure is the one bright element; a dim, blurred ambient backdrop (ink blue, deep teal, a trace of
+        lime under the figure) gives the glass something to frost. Chrome stays neutral glass and white.
+   COLOUR cool graphite ramp (#07080c ground), white ink in three roles, lime kept as the single accent and only for
+        PBs, goal progress, muscle emphasis and the live dot. Primary buttons are white pills, not coloured.
+   MATERIAL --glass (cards), --glass-strong (anything over the bright figure), --glass-fill (tiles inside a pane, no
+        nested blur). Edge = --glass-edge inset highlights, depth = --glass-shadow. Opaque fallback without backdrop-filter.
+   TYPE SF Pro on Apple devices, Inter (optical sizes) elsewhere; 600 for figures with tight tracking, 500 for
+        headings, 400 text; sentence case, no tracked capitals
+   MOTION one fade curve (--ease) and one damped spring (--ease-spring) for anything that moves; press = small scale,
+        cards rise once on load. Movement uses --dur-move / --rise, both drop to 0 under reduced motion.
    LAYOUT phone: single column, headline 2x2 first; 720px: two columns; 1100px+: three */
 :root{color-scheme:dark;
---bg:#0a0b0a;--panel:#131512;--panel-2:#1a1d19;--line:#262a24;--line-2:#343a31;
---ink:#eef0ea;--ink-2:#a9ada3;--ink-3:#8a8f84;
---lime:#c6ff3d;--lime-dim:#7d9f2a;--lime-ghost:rgba(198,255,61,.12);
---warn:#ff8a5c;
---bone:#d9dbd2;--hero-haze:rgba(217,219,210,.05);
---panel-glass:rgba(19,21,18,.86);--glass-blur:16px;
---display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
---text:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
---r:14px;--r-sm:8px;--gap:14px;
---fs-hero:clamp(44px,11vw,72px);--fs-big:clamp(32px,7vw,44px);--fs-h:22px;--fs-body:15px;--fs-small:13px;--fs-meta:13px;
---dur-fade:160ms;--dur-move:280ms;--ease:cubic-bezier(.2,.7,.2,1)}
+--bg:#07080c;--panel:#14161c;--panel-2:#1c1f27;--line:#252933;--line-2:#323743;
+--ink:#f4f6fa;--ink-2:#aab0bc;--ink-3:#8f96a3;
+--lime:#c9f364;--lime-dim:#7f9a3c;--lime-ghost:rgba(201,243,100,.14);
+--warn:#ff8f70;
+--bone:#d9dbd2;--hero-haze:rgba(200,214,255,.06);
+--focus:#f4f6fa;
+/* glass material */
+--glass:rgba(24,27,35,.58);--glass-hi:rgba(34,38,48,.66);--glass-strong:rgba(16,18,24,.74);
+--panel-glass:rgba(16,18,24,.74);
+--glass-fill:rgba(255,255,255,.045);--glass-fill-hi:rgba(255,255,255,.08);--glass-fill-press:rgba(255,255,255,.12);--spec-hi:var(--spec-hi);
+--glass-line:rgba(255,255,255,.09);--glass-line-hi:rgba(255,255,255,.16);
+--glass-blur:28px;--glass-filter:blur(var(--glass-blur)) saturate(170%);
+--glass-sheen:linear-gradient(180deg,rgba(255,255,255,.07) 0%,rgba(255,255,255,.015) 38%,rgba(255,255,255,0) 100%);
+--glass-edge:inset 0 1px 0 rgba(255,255,255,.14),inset 1px 0 0 rgba(255,255,255,.03),inset -1px 0 0 rgba(255,255,255,.03),inset 0 -1px 0 rgba(255,255,255,.02);
+--glass-shadow:0 1px 1px rgba(0,0,0,.22),0 8px 24px -10px rgba(0,0,0,.5),0 28px 64px -28px rgba(0,0,0,.65);
+--ambient:radial-gradient(60% 45% at 12% 8%,rgba(58,84,150,.34) 0%,transparent 70%),
+  radial-gradient(50% 40% at 92% 30%,rgba(28,104,112,.24) 0%,transparent 72%),
+  radial-gradient(40% 30% at 64% 62%,rgba(201,243,100,.05) 0%,transparent 70%),
+  radial-gradient(70% 50% at 30% 100%,rgba(70,52,130,.22) 0%,transparent 72%);
+/* type */
+--display:-apple-system,BlinkMacSystemFont,"SF Pro Display",Inter,"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+--text:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+/* shape and rhythm */
+--r:24px;--r-sm:14px;--r-lg:28px;--r-pill:999px;--gap:16px;--pad:20px;
+--fs-hero:clamp(40px,10vw,64px);--fs-big:clamp(30px,6.4vw,38px);--fs-h:20px;--fs-body:15px;--fs-small:13px;--fs-meta:13px;
+/* motion */
+--dur-fade:180ms;--dur-move:320ms;--dur-enter:640ms;--rise:12px;--ease:cubic-bezier(.2,.7,.2,1);--ease-spring:cubic-bezier(.22,1,.36,1)}
+@supports (transition-timing-function:linear(0,1)){:root{--ease-spring:linear(0,.06 2%,.22 5%,.46 10%,.7 16%,.86 22%,.95 29%,1.005 37%,1.012 45%,1.004 60%,1)}}
+@media(min-width:720px){:root{--pad:24px}}
 *{box-sizing:border-box;min-width:0}
-html,body{background:var(--bg);color:var(--ink)}
-body{margin:0;font:var(--fs-body)/1.5 var(--text);overflow-x:clip;-webkit-font-smoothing:antialiased}
+html{background:var(--bg);color:var(--ink)}
+body{margin:0;background:transparent;color:var(--ink);font:var(--fs-body)/1.5 var(--text);overflow-x:clip;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;font-optical-sizing:auto}
+/* The ambient backdrop: what the glass frosts. Fixed, behind everything including the figure's stage. */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--ambient),var(--bg)}
 .band{padding-block:clamp(20px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
 .wrap{max-width:1240px;margin-inline:auto}
 .grid{display:grid;gap:var(--gap);grid-template-columns:minmax(0,1fr)}
@@ -26,23 +55,49 @@ body{margin:0;font:var(--fs-body)/1.5 var(--text);overflow-x:clip;-webkit-font-s
 @media(min-width:1100px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .span-all{grid-column:1/-1}
 .grid>div>.card{height:100%}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}
-.card h2{font:700 var(--fs-h)/1.1 var(--display);letter-spacing:.01em;margin:0 0 4px}
-.card .sub{color:var(--ink-2);font-size:var(--fs-small);margin:0 0 14px}
-.num{font-family:var(--display);font-weight:700;font-variant-numeric:tabular-nums;line-height:1;letter-spacing:-.01em}
+
+/* A pane of glass. Sheen and edge sit in background-image / box-shadow so hover can move background-color alone. */
+.card{position:relative;background-color:var(--panel);background-image:var(--glass-sheen);border:1px solid var(--glass-line);border-radius:var(--r);padding:var(--pad);
+  box-shadow:var(--glass-edge),var(--glass-shadow);transition:background-color var(--dur-fade) var(--ease),border-color var(--dur-fade) var(--ease)}
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+  .card{background-color:var(--glass);-webkit-backdrop-filter:var(--glass-filter);backdrop-filter:var(--glass-filter)}
+  .card:hover{background-color:var(--glass-hi)}
+}
+.card h2{font:500 var(--fs-h)/1.2 var(--display);letter-spacing:-.015em;margin:0 0 4px}
+.card .sub{color:var(--ink-2);font-size:var(--fs-small);margin:0 0 16px}
+.num{font-family:var(--display);font-weight:600;font-variant-numeric:tabular-nums;line-height:1;letter-spacing:-.025em}
 .muted{color:var(--ink-2)}.faint{color:var(--ink-3)}
 .lime{color:var(--lime)}
-.badge{display:inline-flex;align-items:center;gap:4px;font:700 var(--fs-meta)/1 var(--display);letter-spacing:.04em;padding:4px 7px;border-radius:999px;background:var(--lime);color:#0a0b0a;white-space:nowrap}
-.bar{height:8px;border-radius:999px;background:var(--panel-2);overflow:hidden}
-.bar>i{display:block;height:100%;background:var(--lime);border-radius:inherit}
-button,.btn{font:600 14px/1 var(--text);color:var(--ink);background:var(--panel-2);border:1px solid var(--line-2);border-radius:var(--r-sm);min-height:44px;padding:0 14px;cursor:pointer;transition:border-color var(--dur-fade),color var(--dur-fade),background-color var(--dur-fade)}
-button:hover{border-color:var(--ink-3)}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
-button.primary{background:var(--lime);color:#0a0b0a;border-color:var(--lime)}
-input,select{font:16px/1.2 var(--text);color:var(--ink);background:var(--bg);border:1px solid var(--line-2);border-radius:var(--r-sm);min-height:44px;padding:0 10px}
+.badge{display:inline-flex;align-items:center;gap:4px;font:600 var(--fs-meta)/1 var(--text);letter-spacing:0;padding:4px 8px;border-radius:var(--r-pill);background:var(--lime);color:var(--bg);white-space:nowrap;
+  box-shadow:var(--spec-hi),0 2px 8px -2px rgba(0,0,0,.4)}
+.bar{height:8px;border-radius:var(--r-pill);background:var(--glass-fill-hi);box-shadow:inset 0 1px 1px rgba(0,0,0,.35);overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--lime);border-radius:inherit;box-shadow:var(--spec-hi)}
+
+/* Controls: glass capsules. Press is a small spring scale (scale drops to none with --dur-move at 0). */
+button,.btn{font:500 14px/1 var(--text);color:var(--ink);background-color:var(--glass-fill-hi);border:1px solid var(--glass-line);border-radius:var(--r-pill);min-height:44px;padding:0 16px;cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.1);
+  transition:border-color var(--dur-fade) var(--ease),color var(--dur-fade) var(--ease),background-color var(--dur-fade) var(--ease),transform var(--dur-move) var(--ease-spring)}
+button:hover{background-color:var(--glass-fill-press);border-color:var(--glass-line-hi)}
+button:active{transform:scale(.97)}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+button.primary{background-color:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600;box-shadow:inset 0 1px 0 #fff,0 4px 16px -6px rgba(0,0,0,.5)}
+button.primary:hover{background-color:#fff;border-color:#fff}
+input,select{font:16px/1.2 var(--text);color:var(--ink);background-color:rgba(0,0,0,.22);border:1px solid var(--glass-line);border-radius:12px;min-height:44px;padding:0 12px;
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.3);transition:border-color var(--dur-fade) var(--ease)}
+input:hover,select:hover{border-color:var(--glass-line-hi)}
 .nowrap{white-space:nowrap}
 .scroll-x{overflow-x:auto;-webkit-overflow-scrolling:touch}
-.empty{color:var(--ink-3);font-size:var(--fs-small);padding:18px 0;text-align:center}
-/* Motion: colour fades stay (they are not movement); anything that moves or scales uses --dur-move, which drops to 0 here.
+.empty{color:var(--ink-3);font-size:var(--fs-small);padding:20px 0;text-align:center}
+
+/* One entrance: cards fade and rise on load, a short stagger. The animation sits on the pane itself
+   (an animating ancestor would cut the pane off from its backdrop and drop the frost mid-fade). */
+@keyframes glass-rise{from{opacity:0;transform:translateY(var(--rise))}to{opacity:1;transform:none}}
+main .card,.hl-cell{animation:glass-rise var(--dur-enter) var(--ease-spring) both}
+main .grid>div:nth-child(2) .card{animation-delay:60ms}
+main .grid>div:nth-child(3) .card{animation-delay:120ms}
+main .grid>div:nth-child(4) .card{animation-delay:180ms}
+.hl-cell:nth-child(2){animation-delay:40ms}.hl-cell:nth-child(3){animation-delay:80ms}.hl-cell:nth-child(4){animation-delay:120ms}
+
+/* Motion: colour fades stay (they are not movement); anything that moves or scales uses --dur-move / --rise, which drop to 0 here.
    Phase 2 components should pair this with a calm alternative (fade or static pose) rather than a blanket kill. */
-@media(prefers-reduced-motion:reduce){:root{--dur-move:0ms}}
+@media(prefers-reduced-motion:reduce){:root{--dur-move:0ms;--rise:0px}button:active{transform:none}}

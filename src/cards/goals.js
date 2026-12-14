@@ -74,7 +74,7 @@
         var i = h('i'); i.style.width = Math.round(Math.max(0, Math.min(1, p.pct)) * 100) + '%'; bar.appendChild(i);
         li.appendChild(bar);
         var meta = h('div', { cls: 'goal-meta' });
-        if (p.done) meta.appendChild(h('span', { cls: 'badge', text: 'DONE' }));
+        if (p.done) meta.appendChild(h('span', { cls: 'badge', text: 'Done' }));
         else meta.appendChild(h('span', { text: Math.round(p.pct * 100) + '% · ' + (p.projected ? 'on pace for ' + shortDate(p.projected) : 'no pace yet') }));
         li.appendChild(meta);
 
