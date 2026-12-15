@@ -197,7 +197,7 @@ RoutinePlan = { routineId, workoutId, plans: Plan[] }   // one Plan per routine 
 2. The template is unsupported → `skip/unsupported_type`.
 3. The template is not in this `workout` → `skip/not_in_workout`. Only exercises done today get new targets.
 4. The template has an unresolved prompt (`openPromptTemplateIds`) → `skip/open_prompt`.
-5. Range: take `E`'s working-type sets (from routine sets, by `type` only, since routine reps may be null). If none has a `rep_range` with both `start` and `end`, give `skip/no_range`. If their ranges differ, give `skip/mixed_ranges`. Otherwise `[start, end]` is the range.
+5. Range: take `E`'s working-type sets (from routine sets, by `type` only, since routine reps may be null). If none has a `rep_range` with both `start` and `end`, give `skip/no_range`. If some lack a full range or their ranges differ, give `skip/mixed_ranges`. `needsRange` is true for both cases, so the user always gets a setup or new-exercise prompt for them. A confirmed range is written to every working-type set. Otherwise `[start, end]` is the range.
 6. Stall: `stallCount(sessions, template, stallResetAt) >= 3` → `stall`, no targets, with `deload` from `deloadSets`.
 7. Take `P` = the working sets of the newest session, and `R` = the routine working-type sets. Match them by position; a missing `P[i]` counts as reps 0.
    - Each set has its own base weight: `base[i] = R[i].weight_kg ?? P[i].weight_kg`. Every later rule works per set.
@@ -225,7 +225,7 @@ RoutinePlan = { routineId, workoutId, plans: Plan[] }   // one Plan per routine 
 
 ```js
 export const DEFAULT_RANGE = { start: 8, end: 12 }
-export function needsRange(routineExercise, template) // supported template AND no working-type set has rep_range with start+end
+export function needsRange(routineExercise, template) // supported template AND (some working-type set lacks a rep_range with start+end, OR the working-type sets' ranges differ)
 export function inferRange(templateId, workouts)      // { start, end, basis: 'history' | 'default' }
 export function setupCard(routine, workouts, templates) // { routineId, title, rows: [{ exerciseIndex, templateId, title, start, end, basis }] } rows only for needsRange
 export function newExercises(routine, seenTemplateIds, templates) // templateIds now in routine, not in seen, and needsRange
@@ -255,8 +255,8 @@ Change = { exerciseIndex, templateId, setIndex,
 **Mapping (`toPutBody`):**
 - **Routine:** copy `title` and `folder_id`. Copy `notes` only if the GET object has the key; see the risk above.
 - **Exercise:** copy `exercise_template_id`, `superset_id` and `rest_seconds`.
-  - If `pinned_notes` is an array, send `pinned_notes: [{content}]` and leave out `notes`.
-  - Else, if `notes` is a non-empty string, send `notes`.
+  - If `pinned_notes` is a **non-empty** array, send `pinned_notes: [{content}]` and leave out `notes`.
+  - Else, if `notes` is a non-empty string, send `notes` and leave out `pinned_notes`. An empty `pinned_notes: []` is never sent next to a non-empty `notes`, because Hevy would read it as "delete all notes".
   - Else, send neither.
 - **Set:** copy `type`, `weight_kg`, `reps`, `distance_meters`, `duration_seconds`, `custom_metric` and `rep_range`. Missing keys become `null`.
 - Drop every `index`, `id`, `title` (exercise), `created_at` and `updated_at`.
@@ -284,7 +284,7 @@ oauth_states     (state text pk, created_at timestamptz default now())          
 workouts         (hevy_user_id, id text, routine_id text, start_time timestamptz, updated_at timestamptz, data jsonb, pk (hevy_user_id, id))
 templates        (hevy_user_id, id text, data jsonb, pk (hevy_user_id, id))      -- only templates the user's workouts/routines reference
 routines         (hevy_user_id, id text, data jsonb, updated_at timestamptz, enabled boolean default false,
-                  seen_template_ids text[] default '{}', pk (hevy_user_id, id))
+                  seen_template_ids text[] default '{}', writing_until timestamptz, pk (hevy_user_id, id))
 exercise_settings(hevy_user_id, template_id text, jump_kg numeric, stall_reset_at timestamptz, pk (hevy_user_id, template_id))
 changes          (id uuid pk default gen_random_uuid(), hevy_user_id, routine_id text, workout_id text,
                   kind text check (kind in ('target','deload','hold','range','undo')), summary text, diff jsonb /* Change[] */,
@@ -292,7 +292,8 @@ changes          (id uuid pk default gen_random_uuid(), hevy_user_id, routine_id
 prompts          (id uuid pk default gen_random_uuid(), hevy_user_id, kind text check (kind in ('stall','new_exercise','range_setup')),
                   routine_id text, template_id text, payload jsonb, created_at timestamptz default now(), resolved_at timestamptz, resolution jsonb)
                   -- unique (hevy_user_id, kind, routine_id, coalesce(template_id,'')) where resolved_at is null
-webhook_events   (workout_id text pk, hevy_user_id text, received_at timestamptz default now(), processed_at timestamptz, error text)
+webhook_events   (workout_id text pk, hevy_user_id text, received_at timestamptz default now(), processed_at timestamptz, error text,
+                  attempts int not null default 0, claimed_until timestamptz)
 pending_writes   (id uuid pk default gen_random_uuid(), hevy_user_id, routine_id text, workout_id text, attempts int default 0, next_try_at timestamptz)
                   -- a retry re-runs pipeline.processWorkout(uid, workout_id); it re-plans on a fresh read
 xp_events        (hevy_user_id, key text, kind text check (kind in ('hit','pb','goal','milestone')), gainling_id text,
@@ -306,6 +307,9 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 - `take_rate(key text, max int, window_s int) returns boolean` increments the count atomically in a fixed window that starts at the first request.
   - Keys: `ip` (max **900** per 300 s, which leaves headroom under 1,000) and `put:<hevy_user_id>` (max **18** per 300 s, headroom under Hevy's 20 because other apps share it). **(Claude decision: both headroom numbers)**
 - `claim_refresh(uid text, lease_s int) returns boolean` sets `refreshing_until = now() + lease` only if it is null or in the past.
+- `claim_routine(uid text, routine_id text, lease_s int) returns boolean` does the same with `routines.writing_until`. `release_routine(uid, routine_id)` clears it.
+
+**Routine writes are serialized.** Every routine write (pipeline, setup, prompt choice, undo) runs the same steps: claim the routine with `claim_routine(..., 30)`, GET, build changes, `applyChanges`, PUT, insert `changes`, then release (also on error). If the claim is refused, the writer retries every 1 s for up to 5 s. After that, the pipeline queues a `pending_writes` row, and an `api` route returns `503 {error:'busy'}` for the UI to retry. Two writers can never build full-replace bodies from the same read.
 
 ## Edge functions (owners 2b, 2c, 3a–3c)
 
@@ -342,21 +346,21 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 **`webhook`:**
 1. Read the raw body and verify the signature in constant time. A bad signature gets `401`.
 2. Parse the body. Ignore any `type` other than `workout.created`, and any unknown `userId`, with a `200`.
-3. Run `insert into webhook_events ... on conflict do nothing`. If the row already existed, return `200` and stop.
-4. Return `200` at once. Then run `pipeline.processWorkout(uid, workoutId)` inside `EdgeRuntime.waitUntil`, and record `processed_at` or `error`.
+3. Run `insert into webhook_events ... on conflict do nothing`. If the row already existed and has `processed_at`, return `200` and stop. If it exists but is unprocessed, go on to step 4 only if `claimed_until` is null or past (a retry from Hevy reclaims failed work). Otherwise return `200` and stop.
+4. Set `claimed_until = now()+2 min` and `attempts = attempts+1`. Return `200` at once. Then run `pipeline.processWorkout(uid, workoutId)` inside `EdgeRuntime.waitUntil`. On success set `processed_at`. On failure set `error` and clear `claimed_until`.
 - Never return non-200 after a valid signature, or Hevy will drop the URL. Catch every error.
 
 **`pipeline.processWorkout(uid, workoutId)`:**
 1. Fetch the workout and upsert it into `workouts`. Fetch any missing templates. Insert `eventsFor({ workouts: all stored, workoutIds: [workoutId], ... })` into `xp_events`. This runs before the routine check, so ad-hoc workouts earn XP too.
 2. If `routine_id` is null, or the routine is not `enabled`, stop.
-3. **Re-read the routine** (GET) and save it to `routines`.
+3. Claim the routine (see "Routine writes are serialized"), then **re-read it** (GET) and save it to `routines`.
 4. Run `planRoutine`. For each `stall` plan, open a `stall` prompt with `payload = { count, deload, range:{start, end}, title }`.
 5. Build changes for each `add_weight`/`progress` plan, then `applyChanges(forward)` on the fresh GET.
 6. If any change applied, PUT, and insert one `changes` row per exercise with kind `target`, its summary, `diff` and `conflicts`.
 - On `RateLimited`, insert into `pending_writes` with `next_try_at = now()+5 min`. The sync retries it.
 
 **`sync` (cron):**
-- It runs every 3 hours **(Claude decision)**, at a minute picked at random (1–59) when the cron job is created, never on the hour. For each user it does an incremental sync, then retries due `pending_writes`.
+- It runs every 3 hours **(Claude decision)**, at a minute picked at random (1–59) when the cron job is created, never on the hour. For each user it does an incremental sync, then retries due `pending_writes`, then re-runs `processWorkout` for every `webhook_events` row with `processed_at` null, `attempts < 5` and `claimed_until` null or past (claiming it the same way). A transient failure is retried, never skipped for good.
 - Every sync sets `sync_started_at` when it starts and `last_sync_at` when it ends.
 - **Full sync** (first connect): every page of `/v1/workouts`, every page of `/v1/routines`, then the templates referenced.
   - Templates are fetched by id from `/v1/exercise_templates/{id}` for custom ones, and from the paged list otherwise. The implementer picks the cheaper option and documents it.
@@ -421,7 +425,7 @@ LD.data.setJump(templateId, kg), LD.data.setGoal(n), LD.data.buy(id), LD.data.eq
 2. Only after the replay ends do the `range_setup` cards appear. The user never sees a setup card before they have seen something.
 - With `prefers-reduced-motion`, the replay is skipped and the final levels show at once.
 
-**Stall prompt** (owner 4c): the three choices are deload, hold and change range, with **deload pre-selected**. Nothing is sent until the user confirms.
+**Stall prompt** (owner 4c): the three choices are deload, hold and change range, with **deload pre-selected**. When `payload.deload` is null (a zero weight jump, such as bodyweight), deload is not offered and **hold** is pre-selected instead. The API rejects `choice: 'deload'` for such a prompt with `400`. Nothing is sent until the user confirms.
 
 **Layout** (owners 4b–4f): phone-first, scaling up to 2–3 columns on desktop. Every animation respects `prefers-reduced-motion`.
 
