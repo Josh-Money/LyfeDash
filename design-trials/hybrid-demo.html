@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hybrid demo: A vs B</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.cdnfonts.com/css/alte-haas-grotesk" rel="stylesheet">
+<style>
+:root{--ink:#f4f2ff;--ink-2:rgba(244,242,255,.68);--ink-3:rgba(244,242,255,.5);
+--sky:#4cc4ff;--tang:#ff9a3c;--pink:#ff6fc8;--mint:#3ee0a6;--lime:#c9f364;--grape:#8b6cff;
+--spring:cubic-bezier(.34,1.4,.64,1)}
+*{box-sizing:border-box}body{margin:0;background:#0a0912;color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));min-height:100vh}
+.demo{position:relative;overflow:hidden;padding:28px 28px 40px;isolation:isolate}
+.demo+.demo{border-left:1px solid rgba(255,255,255,.08)}
+.tag{position:absolute;top:22px;right:24px;font:600 12px/1 Inter;letter-spacing:.02em;padding:7px 11px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);color:var(--ink)}
+.orb{position:absolute;border-radius:50%;filter:blur(70px);z-index:-1;animation:drift 18s ease-in-out infinite alternate}
+@keyframes drift{to{transform:translate(30px,-40px) scale(1.12)}}
+.logo{display:flex;align-items:center;gap:6px;font:800 26px/1 "Bricolage Grotesque";margin:0 0 26px}
+.logo b{display:inline-block;background:var(--lime);color:#14102b;padding:5px 10px 6px;border-radius:10px;transform:rotate(-4deg);box-shadow:3px 3px 0 var(--pink)}
+.glass{position:relative;border-radius:22px;background:rgba(255,255,255,.06);backdrop-filter:blur(24px) saturate(160%);-webkit-backdrop-filter:blur(24px) saturate(160%);
+border:1px solid rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 10px 30px rgba(0,0,0,.35);padding:16px;
+transition:transform .5s var(--spring),box-shadow .3s}
+.glass:hover{transform:translateY(-3px)}
+.lbl{font:600 15.5px/1.25 Inter;color:var(--ink);opacity:.92;margin:0 0 8px;letter-spacing:-.01em}
+.num{font:700 40px/1 "Bricolage Grotesque";letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.num small{font:600 15px Inter;color:var(--ink-2);margin-left:4px;letter-spacing:0}
+.note{font-size:12.5px;color:var(--ink-3);margin-top:6px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+.card h2{font:700 20px/1.1 "Bricolage Grotesque";margin:0 0 4px;display:flex;align-items:center;gap:8px}
+.card .sub{font-size:13px;color:var(--ink-2);margin:0 0 14px}
+.pbs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.pb{border-radius:16px;padding:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
+.pb .g{font:600 11.5px Inter;padding:3px 8px;border-radius:999px;display:inline-block;margin-bottom:8px;color:#14102b}
+.pb .w{font:700 24px/1 "Bricolage Grotesque"}
+.star{position:absolute;top:-14px;right:-10px;width:50px;height:50px;display:grid;place-items:center;transform:rotate(-8deg);filter:drop-shadow(0 3px 6px rgba(0,0,0,.45)) drop-shadow(0 0 10px rgba(201,243,100,.35));animation:pop .7s var(--spring) both .4s}
+.star svg{position:absolute;inset:0}
+.star span{position:relative;font:800 12.5px/1 "Bricolage Grotesque";color:#14102b;letter-spacing:.01em;margin-top:3px}
+@keyframes pop{from{transform:rotate(-60deg) scale(0)}to{transform:rotate(-8deg) scale(1)}}
+.pb{position:relative}
+.bar{height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin:8px 0 4px}
+.bar i{display:block;height:100%;border-radius:inherit;width:0;transition:width 1.2s var(--spring)}
+.row{display:flex;justify-content:space-between;font-size:13px}
+.stack{display:grid;gap:14px}
+
+/* ---- A: tinted glass ---- */
+:is(.A,.C) .t{--c:var(--sky)}
+:is(.A,.C) .t:nth-child(2){--c:var(--tang)}:is(.A,.C) .t:nth-child(3){--c:var(--pink)}:is(.A,.C) .t:nth-child(4){--c:var(--mint)}
+:is(.A,.C) .t{background:linear-gradient(150deg,color-mix(in srgb,var(--c) 26%,transparent),color-mix(in srgb,var(--c) 6%,transparent) 70%);
+border-color:color-mix(in srgb,var(--c) 40%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 12px 34px color-mix(in srgb,var(--c) 22%,transparent)}
+:is(.A,.C) .t .num{color:color-mix(in srgb,var(--c) 30%,#fff)}
+:is(.A,.C) .card{--c:var(--grape)}
+:is(.A,.C) .card::before{content:"";position:absolute;inset:0;border-radius:inherit;background:radial-gradient(120% 80% at 0% 0%,color-mix(in srgb,var(--c) 18%,transparent),transparent 60%);pointer-events:none}
+:is(.A,.C) .card.goal{--c:var(--lime)}
+:is(.A,.C) .dot{width:10px;height:10px;border-radius:3px;background:var(--c);transform:rotate(12deg)}
+
+/* ---- B: colour behind, neutral glass ---- */
+.B .t .num{color:var(--ink)}
+.B .t::after{content:"";position:absolute;left:16px;right:16px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:var(--c)}
+.B .t{--c:var(--sky)}.B .t:nth-child(2){--c:var(--tang)}.B .t:nth-child(3){--c:var(--pink)}.B .t:nth-child(4){--c:var(--mint)}
+.B .dot{width:10px;height:10px;border-radius:3px;background:var(--ink-2);transform:rotate(12deg)}
+.B .orb{filter:blur(60px);opacity:.85}
+
+.C .orb{filter:blur(80px)}
+.demo.C{background:#070a09}
+.C .t,.C .t:nth-child(n){--c:#A9C8EC}
+.C .glow{position:absolute;inset:0;z-index:-1;pointer-events:none;
+background:radial-gradient(closest-side at 50% 48%,rgba(169,200,236,.28),rgba(156,181,154,.2) 45%,rgba(156,181,154,.05) 75%,transparent 100%);
+transform-origin:50% 48%;filter:blur(40px);animation:breathe 9s ease-in-out infinite alternate}
+.C .glass{border:1px solid rgba(127,255,212,.6)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 0 0 .5px rgba(127,255,212,.25),0 0 18px rgba(127,255,212,.12),0 12px 32px rgba(0,0,0,.3)}
+.C .pb{border:0;box-shadow:none;background:rgba(255,255,255,.06)}
+.C,.C .lbl,.C .note,.C .sub,.C .row,.C .pb .g,.C .num small{font-family:"Alte Haas Grotesk",Inter,system-ui,sans-serif}
+.C .num,.C .pb .w,.C .card h2{font-family:"Alte Haas Grotesk",Inter,system-ui,sans-serif;font-weight:700;letter-spacing:-.01em}
+.C .lbl{font-weight:700;text-transform:uppercase;letter-spacing:.06em;font-size:13.5px}
+.C .card h2{text-transform:uppercase;letter-spacing:.04em;font-size:18px}
+.C .pb .g{font-weight:700;background:rgba(139,108,255,.22)!important;color:#D2C7FF;box-shadow:inset 0 0 0 1px rgba(139,108,255,.38);letter-spacing:.02em}
+/* spotlight glow card, ported from 21st.dev GlowCard: pointer-tracked aquamarine light on the border, a faint fill, and a blurred halo */
+.C .glass{border-color:rgba(127,255,212,.32)!important}
+.C .spot{position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;--aq:127,255,212}
+.C .spot-fill{z-index:-1;background:radial-gradient(220px circle at var(--mx,-999px) var(--my,-999px),rgba(var(--aq),.13),transparent 70%)}
+.C .spot-ring,.C .spot-halo::before{padding:1.5px;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.C .spot-ring{background:radial-gradient(150px circle at var(--mx,-999px) var(--my,-999px),rgb(var(--aq)),rgba(var(--aq),.35) 45%,transparent 75%)}
+.C .spot-ring::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;-webkit-mask:inherit;-webkit-mask-composite:inherit;mask:inherit;
+background:radial-gradient(70px circle at var(--mx,-999px) var(--my,-999px),rgba(255,255,255,.95),transparent 80%)}
+.C .spot-halo{inset:-4px;filter:blur(10px);opacity:.7}
+.C .spot-halo::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:6px;background:radial-gradient(170px circle at var(--mx,-999px) var(--my,-999px),rgb(var(--aq)),transparent 70%)}
+.C .glass .spot{transition:opacity var(--dur-fade,.2s)}
+@keyframes breathe{from{transform:scale(1.15,1.3)}to{transform:scale(1.35,1.5)}}
+@media(prefers-reduced-motion:reduce){.C .glow{animation:none}}
+@media(prefers-reduced-motion:reduce){.star{animation:none}.orb{animation:none}.glass,.bar i{transition:none}}
+</style></head><body>
+<div class="cols">
+<section class="demo C">
+  <span class="tag">A + B · Tinted glass, colour behind</span>
+  <div class="glow" aria-hidden="true"></div>
+  <div class="logo">Lyfe <b>Dash</b></div>
+  <div class="tiles">
+    <div class="glass t"><p class="lbl">Sessions this week</p><div class="num" data-n="3">0</div><div class="note">6 this month</div></div>
+    <div class="glass t"><p class="lbl">Weekly streak</p><div class="num"><span data-n="12">0</span><small>weeks</small></div><div class="note">at least 1 session a week</div></div>
+    <div class="glass t"><p class="lbl">Volume this week</p><div class="num"><span data-n="8420">0</span><small>kg</small></div><div class="note">+12% on last week</div></div>
+    <div class="glass t"><p class="lbl">Avg session</p><div class="num"><span data-n="57">0</span><small>min</small></div><div class="note">last 10 sessions</div></div>
+  </div>
+  <div class="stack">
+    <div class="glass card"><h2><i class="dot"></i>6 PBs this month</h2><p class="sub">Heaviest lift for each muscle group</p>
+      <div class="pbs">
+        <div class="pb"><span class="g" style="background:#ff7a6b">Chest</span><div class="w">90 kg</div><div class="note">new best</div><span class="star" role="img" aria-label="Personal best"><svg viewBox="0 0 40 40" aria-hidden="true"><polygon points="20.0,1.0 26.2,11.5 38.1,14.1 30.0,23.2 31.2,35.4 20.0,30.5 8.8,35.4 10.0,23.2 1.9,14.1 13.8,11.5" fill="#c9f364" stroke="#14102b" stroke-width="1.6" stroke-linejoin="round"/></svg><span aria-hidden="true">PB</span></span></div>
+        <div class="pb"><span class="g" style="background:var(--sky)">Back</span><div class="w">110 kg</div><div class="note">new best</div><span class="star" role="img" aria-label="Personal best"><svg viewBox="0 0 40 40" aria-hidden="true"><polygon points="20.0,1.0 26.2,11.5 38.1,14.1 30.0,23.2 31.2,35.4 20.0,30.5 8.8,35.4 10.0,23.2 1.9,14.1 13.8,11.5" fill="#c9f364" stroke="#14102b" stroke-width="1.6" stroke-linejoin="round"/></svg><span aria-hidden="true">PB</span></span></div>
+        <div class="pb"><span class="g" style="background:#ffd23f">Shoulders</span><div class="w">32 kg</div><div class="note">each hand</div></div>
+      </div></div>
+    <div class="glass card goal"><h2><i class="dot"></i>Goals</h2><p class="sub">Two on track this month</p>
+      <div class="row"><span>Bench 100 kg</span><span class="lime">90%</span></div><div class="bar"><i style="background:var(--lime)" data-w="90"></i></div>
+      <div class="row"><span>4 sessions a week</span><span class="muted">75%</span></div><div class="bar"><i style="background:var(--lime)" data-w="75"></i></div>
+    </div>
+  </div>
+</section>
+
+<section class="demo A">
+  <span class="tag">A · Tinted glass</span>
+  <div class="orb" style="width:380px;height:380px;background:#3b2aa8;top:-80px;left:-60px;opacity:.7"></div>
+  <div class="orb" style="width:300px;height:300px;background:#a2287a;bottom:60px;right:-80px;opacity:.5;animation-delay:-6s"></div>
+  <div class="orb" style="width:260px;height:260px;background:#0d6f8c;bottom:-80px;left:30%;opacity:.5;animation-delay:-12s"></div>
+  <div class="logo">Lyfe <b>Dash</b></div>
+  <div class="tiles">
+    <div class="glass t"><p class="lbl">Sessions this week</p><div class="num" data-n="3">0</div><div class="note">6 this month</div></div>
+    <div class="glass t"><p class="lbl">Weekly streak</p><div class="num"><span data-n="12">0</span><small>weeks</small></div><div class="note">at least 1 session a week</div></div>
+    <div class="glass t"><p class="lbl">Volume this week</p><div class="num"><span data-n="8420">0</span><small>kg</small></div><div class="note">+12% on last week</div></div>
+    <div class="glass t"><p class="lbl">Avg session</p><div class="num"><span data-n="57">0</span><small>min</small></div><div class="note">last 10 sessions</div></div>
+  </div>
+  <div class="stack">
+    <div class="glass card"><h2><i class="dot"></i>6 PBs this month</h2><p class="sub">Heaviest lift for each muscle group</p>
+      <div class="pbs">
+        <div class="pb"><span class="g" style="background:#ff7a6b">Chest</span><div class="w">90 kg</div><div class="note">new best</div><span class="star" role="img" aria-label="Personal best"><svg viewBox="0 0 40 40" aria-hidden="true"><polygon points="20.0,1.0 26.2,11.5 38.1,14.1 30.0,23.2 31.2,35.4 20.0,30.5 8.8,35.4 10.0,23.2 1.9,14.1 13.8,11.5" fill="#c9f364" stroke="#14102b" stroke-width="1.6" stroke-linejoin="round"/></svg><span aria-hidden="true">PB</span></span></div>
+        <div class="pb"><span class="g" style="background:var(--sky)">Back</span><div class="w">110 kg</div><div class="note">new best</div><span class="star" role="img" aria-label="Personal best"><svg viewBox="0 0 40 40" aria-hidden="true"><polygon points="20.0,1.0 26.2,11.5 38.1,14.1 30.0,23.2 31.2,35.4 20.0,30.5 8.8,35.4 10.0,23.2 1.9,14.1 13.8,11.5" fill="#c9f364" stroke="#14102b" stroke-width="1.6" stroke-linejoin="round"/></svg><span aria-hidden="true">PB</span></span></div>
+        <div class="pb"><span class="g" style="background:#ffd23f">Shoulders</span><div class="w">32 kg</div><div class="note">each hand</div></div>
+      </div></div>
+    <div class="glass card goal"><h2><i class="dot"></i>Goals</h2><p class="sub">Two on track this month</p>
+      <div class="row"><span>Bench 100 kg</span><span class="lime">90%</span></div><div class="bar"><i style="background:var(--lime)" data-w="90"></i></div>
+      <div class="row"><span>4 sessions a week</span><span class="muted">75%</span></div><div class="bar"><i style="background:var(--lime)" data-w="75"></i></div>
+    </div>
+  </div>
+</section>
+
+<section class="demo B">
+  <span class="tag">B · Colour behind the glass</span>
+  <div class="orb" style="width:360px;height:360px;background:var(--sky);top:-60px;left:-40px"></div>
+  <div class="orb" style="width:320px;height:320px;background:var(--pink);top:220px;right:-90px;animation-delay:-5s"></div>
+  <div class="orb" style="width:280px;height:280px;background:var(--tang);bottom:-60px;left:10%;animation-delay:-9s"></div>
+  <div class="orb" style="width:220px;height:220px;background:var(--mint);bottom:160px;left:42%;animation-delay:-13s;opacity:.6"></div>
+  <div class="logo">Lyfe <b>Dash</b></div>
+  <div class="tiles">
+    <div class="glass t"><p class="lbl">Sessions this week</p><div class="num" data-n="3">0</div><div class="note">6 this month</div></div>
+    <div class="glass t"><p class="lbl">Weekly streak</p><div class="num"><span data-n="12">0</span><small>weeks</small></div><div class="note">at least 1 session a week</div></div>
+    <div class="glass t"><p class="lbl">Volume this week</p><div class="num"><span data-n="8420">0</span><small>kg</small></div><div class="note">+12% on last week</div></div>
+    <div class="glass t"><p class="lbl">Avg session</p><div class="num"><span data-n="57">0</span><small>min</small></div><div class="note">last 10 sessions</div></div>
+  </div>
+  <div class="stack">
+    <div class="glass card"><h2><i class="dot"></i>6 PBs this month</h2><p class="sub">Heaviest lift for each muscle group</p>
+      <div class="pbs">
+        <div class="pb"><span class="g" style="background:#ff7a6b">Chest</span><div class="w">90 kg</div><div class="note">new best</div><span class="star" role="img" aria-label="Personal best"><svg viewBox="0 0 40 40" aria-hidden="true"><polygon points="20.0,1.0 26.2,11.5 38.1,14.1 30.0,23.2 31.2,35.4 20.0,30.5 8.8,35.4 10.0,23.2 1.9,14.1 13.8,11.5" fill="#c9f364" stroke="#14102b" stroke-width="1.6" stroke-linejoin="round"/></svg><span aria-hidden="true">PB</span></span></div>
+        <div class="pb"><span class="g" style="background:var(--sky)">Back</span><div class="w">110 kg</div><div class="note">new best</div><span class="star" role="img" aria-label="Personal best"><svg viewBox="0 0 40 40" aria-hidden="true"><polygon points="20.0,1.0 26.2,11.5 38.1,14.1 30.0,23.2 31.2,35.4 20.0,30.5 8.8,35.4 10.0,23.2 1.9,14.1 13.8,11.5" fill="#c9f364" stroke="#14102b" stroke-width="1.6" stroke-linejoin="round"/></svg><span aria-hidden="true">PB</span></span></div>
+        <div class="pb"><span class="g" style="background:#ffd23f">Shoulders</span><div class="w">32 kg</div><div class="note">each hand</div></div>
+      </div></div>
+    <div class="glass card"><h2><i class="dot"></i>Goals</h2><p class="sub">Two on track this month</p>
+      <div class="row"><span>Bench 100 kg</span><span>90%</span></div><div class="bar"><i style="background:var(--lime)" data-w="90"></i></div>
+      <div class="row"><span>4 sessions a week</span><span>75%</span></div><div class="bar"><i style="background:var(--lime)" data-w="75"></i></div>
+    </div>
+  </div>
+</section>
+</div>
+<script>
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+document.querySelectorAll('[data-n]').forEach(el=>{const n=+el.dataset.n;if(reduce){el.textContent=n.toLocaleString();return}
+const t0=performance.now(),d=1100;(function f(t){const p=Math.min(1,(t-t0)/d),e=1-Math.pow(1-p,3);el.textContent=Math.round(n*e).toLocaleString();if(p<1)requestAnimationFrame(f)})(t0)});
+requestAnimationFrame(()=>setTimeout(()=>document.querySelectorAll('[data-w]').forEach(b=>b.style.width=b.dataset.w+'%'),150));
+
+const spotCards=[...document.querySelectorAll('.C .glass')];
+spotCards.forEach(c=>c.insertAdjacentHTML('afterbegin','<span class="spot spot-halo" aria-hidden="true"></span><span class="spot spot-fill" aria-hidden="true"></span><span class="spot spot-ring" aria-hidden="true"></span>'));
+let spotRaf=0,px=-9999,py=-9999;
+document.addEventListener('pointermove',e=>{px=e.clientX;py=e.clientY;if(!spotRaf)spotRaf=requestAnimationFrame(()=>{spotRaf=0;
+spotCards.forEach(c=>{const r=c.getBoundingClientRect();c.style.setProperty('--mx',(px-r.left).toFixed(1)+'px');c.style.setProperty('--my',(py-r.top).toFixed(1)+'px')})})},{passive:true});
+document.addEventListener('pointerleave',()=>spotCards.forEach(c=>{c.style.setProperty('--mx','-999px');c.style.setProperty('--my','-999px')}));
+</script>
+</body></html>
