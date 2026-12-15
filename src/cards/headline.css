@@ -1,25 +1,85 @@
-/* This week: four stat tiles on strong glass, sitting directly over the figure. */
+/* This week: four stat tiles of glass (tokens.css .glass, spotlight border from spot.js), directly over the figure. */
 .hl,.hl:hover{padding:0;background:transparent;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;animation:none}
+.hl::before,.hl::after{content:none}
 .hl h2{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .hl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 @media(min-width:720px){.hl-grid{gap:12px}}
-.hl-cell{position:relative;background-color:var(--panel);background-image:var(--glass-sheen);border:1px solid var(--glass-line);border-radius:20px;
-  padding:16px 16px 12px;min-height:104px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;
-  box-shadow:var(--glass-edge),var(--glass-shadow)}
-@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
-  .hl-cell{background-color:var(--glass-strong);-webkit-backdrop-filter:var(--glass-filter);backdrop-filter:var(--glass-filter)}
-}
-.hl-lab{font-size:var(--fs-small);color:var(--ink-2);line-height:1.2}
-.hl-val{display:flex;align-items:baseline;gap:4px;flex-wrap:wrap}
-.hl-val .num{font-size:var(--fs-big)}
-.hl-unit{font:500 15px/1 var(--text);color:var(--ink-2)}
-.hl-note{font-size:var(--fs-meta);color:var(--ink-3);line-height:1.2;min-height:1.2em}
-.hl-note.up{color:var(--lime)}
+.hl-cell{container-type:inline-size;min-height:132px;display:flex;flex-direction:column;justify-content:flex-start;gap:6px;outline:none}
+.hl-cell:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.hl-lab{margin:0;font:700 13.5px/1.25 var(--font);text-transform:uppercase;letter-spacing:var(--ls-label,.06em);color:var(--ink)}
+.hl-val{display:flex;align-items:baseline;gap:4px;flex-wrap:wrap;margin-top:auto}
+/* Big figure; long numbers (5+ digits) shrink to fit a ~160px tile instead of pushing it wider. */
+.hl-big{font-size:min(clamp(44px,8vw,60px),calc(100cqi / var(--len,3) / .62));letter-spacing:-.03em;line-height:.95}
+.hl-unit{font:700 17px/1 var(--font);color:var(--ink-2)}
+.hl-note{font-size:var(--fs-meta);color:var(--ink-3);line-height:1.2}
+.hl-note.up{color:var(--ink-2)}
 .hl-note.down{color:var(--ink-2)}
-/* Freshness: the signature live dot. Lime only when the data is live. */
+
+/* Chart tiles: a small bar-chart cue; the chart covers the whole tile when open (hover, focus, tap). */
+.hl-chart{cursor:default;z-index:2}
+.hl-chart.open{z-index:30}
+.hl-cue{position:absolute;top:16px;right:16px;width:15px;height:15px;fill:rgba(var(--aqua-rgb),.55);transition:fill var(--dur-fade) var(--ease)}
+.hl-chart.open .hl-cue,.hl-chart:hover .hl-cue{fill:var(--aqua)}
+.hl-chart>.hl-lab{padding-right:22px}
+.hl-pop{position:absolute;inset:0;z-index:4;padding:14px 14px 10px;border-radius:inherit;background:#0a110f;display:flex;flex-direction:column;
+  opacity:0;visibility:hidden;transform:scale(.97);pointer-events:none;
+  transition:opacity .2s var(--ease),transform .35s var(--ease-pop),visibility 0s .2s}
+.hl-chart.open .hl-pop{opacity:1;visibility:visible;transform:none;pointer-events:auto;transition:opacity .2s var(--ease),transform .35s var(--ease-pop)}
+.hl-pop-t{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 8px;margin:0 0 8px;
+  font:700 13px/1.1 var(--font);letter-spacing:.08em;text-transform:uppercase;color:rgba(244,242,255,.7)}
+.hl-avgk{font-weight:400;letter-spacing:.02em;text-transform:none;color:rgba(244,242,255,.6);white-space:nowrap}
+.hl-avgk::before{content:"";display:inline-block;width:14px;border-top:1px dashed rgba(244,242,255,.5);vertical-align:middle;margin-right:6px}
+.hl-plot{position:relative;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;align-items:end;flex:1;min-height:0}
+.hl-col{all:unset;box-sizing:border-box;cursor:pointer;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-height:44px;gap:4px}
+.hl-col:hover,.hl-col:active{background:transparent;border-color:transparent;transform:none}
+.hl-col:focus-visible{outline:2px solid var(--aqua);outline-offset:2px}
+.hl-bv{font:700 13px/1 var(--font);color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;transition:transform .3s var(--ease-pop),color .2s}
+.hl-bar{display:block;width:100%;max-width:26px;height:0;border-radius:6px 6px 3px 3px;background:linear-gradient(rgba(var(--aqua-rgb),.55),rgba(var(--aqua-rgb),.22));
+  transition:height .55s var(--ease-pop),background .2s,box-shadow .2s}
+.hl-bl{display:flex;flex-direction:column;align-items:center;gap:1px;font:400 13px/1 var(--font);color:rgba(244,242,255,.55);white-space:nowrap}
+.hl-col:hover .hl-bar{background:linear-gradient(rgba(var(--aqua-rgb),.8),rgba(var(--aqua-rgb),.35))}
+.hl-col.sel .hl-bar{background:linear-gradient(var(--aqua),rgba(var(--aqua-rgb),.6));box-shadow:0 0 14px rgba(var(--aqua-rgb),.45)}
+.hl-col.sel .hl-bv{color:var(--aqua);transform:translateY(-2px) scale(1.15)}
+.hl-col.sel .hl-bl{color:var(--aqua);font-weight:700}
+.hl-avg{position:absolute;left:0;right:0;border-top:1px dashed rgba(244,242,255,.35);pointer-events:none}
+.hl-cap{display:none;margin:6px 0 0;font:700 13px/1 var(--font);color:var(--aqua);text-align:right;font-variant-numeric:tabular-nums}
+/* Narrow tile (phones): eight labels and values cannot sit side by side, so only the selected week's value shows
+   over its bar and a caption names the week. */
+@container (max-width:300px){
+  .hl-plot{gap:4px}
+  .hl-bl{display:none}
+  .hl-col:not(.sel) .hl-bv{visibility:hidden}
+  .hl-cap{display:block}
+  .hl-pop{padding:12px 12px 10px}
+  .hl-pop-t{letter-spacing:.06em}
+}
+
+/* Avg session: label + Wk / Mo / Yr segmented control with a sliding aquamarine pill. Buttons are 44px tall;
+   the visible track is inset inside them. */
+.hl-lrow{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0 8px;margin:-10px 0 -10px}
+.hl-lrow .hl-lab{padding-block:10px}
+.hl-seg{position:relative;display:inline-grid;grid-template-columns:repeat(3,minmax(30px,auto));flex:none;padding:0 3px;isolation:isolate}
+.hl-seg::before{content:"";position:absolute;inset:10px 0;z-index:-1;border-radius:var(--r-pill);background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(var(--aqua-rgb),.25)}
+.hl-seg button{all:unset;box-sizing:border-box;position:relative;z-index:1;cursor:pointer;min-height:44px;min-width:30px;padding:0 8px;display:grid;place-items:center;
+  border-radius:var(--r-pill);font:700 13px/1 var(--font);letter-spacing:.04em;color:rgba(244,242,255,.6);transition:color .2s}
+.hl-seg button:hover,.hl-seg button:active{color:var(--ink);background:transparent;border-color:transparent;transform:none}
+.hl-seg button[aria-checked="true"]{color:var(--on-accent)}
+.hl-seg button:focus-visible{outline:none}
+.hl-seg button:focus-visible::after{content:"";position:absolute;inset:10px 0;border-radius:var(--r-pill);outline:2px solid var(--aqua);outline-offset:1px}
+.hl-seg-pill{position:absolute;top:13px;bottom:13px;left:3px;width:calc((100% - 6px)/3);border-radius:var(--r-pill);background:var(--aqua);
+  box-shadow:0 0 12px rgba(var(--aqua-rgb),.45);transition:transform .35s var(--ease-pop)}
+@container (max-width:200px){.hl-seg button{padding:0 6px;min-width:0}}
+
+/* Weekly streak: the minion agent draws into .hl-minion and owns the tile's click. */
+.hl-streak{overflow:visible}
+.hl-minion:empty{display:none}
+
+/* Freshness: the live dot. Lime only when the data is live. */
 .hl-fresh{display:inline-flex;margin:12px 0 0;padding:6px 12px 6px 10px;border-radius:var(--r-pill);font-size:var(--fs-meta);color:var(--ink-2);align-items:center;gap:8px;
   background-color:var(--glass-strong);border:1px solid var(--glass-line);box-shadow:var(--glass-edge)}
 @supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){.hl-fresh{-webkit-backdrop-filter:var(--glass-filter);backdrop-filter:var(--glass-filter)}}
 .hl-dot{width:8px;height:8px;border-radius:50%;background:var(--ink-3);flex:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
 .hl-fresh.live .hl-dot{background:var(--lime);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 0 0 3px var(--lime-ghost)}
 .hl-fresh.offline .hl-dot{background:var(--warn)}
+
+@media(prefers-reduced-motion:reduce){.hl-bar,.hl-pop,.hl-chart.open .hl-pop,.hl-seg-pill,.hl-bv{transition:none}}

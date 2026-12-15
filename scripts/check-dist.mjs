@@ -1,5 +1,5 @@
 // Guards on the built page: placeholders filled, every module present, no raw data embedded,
-// the only external hosts are the font CDN and jsDelivr for three.js (via the import map, pinned to one
+// the only external hosts are the font CDNs and jsDelivr for three.js (via the import map, pinned to one
 // exact version), and the hero figure ships next to the page within budget.
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ const problems = [];
 const must = (ok, msg) => { if (!ok) problems.push(msg); };
 
 must(!html.includes('/*CSS*/') && !html.includes('/*JS*/'), 'build left a /*CSS*/ or /*JS*/ placeholder');
-for (const f of ['model.js', 'glow.js', 'data.js', 'main.js', 'hero/hero.js', 'cards/headline.js', 'cards/pbs.js', 'cards/goals.js', 'cards/muscles.js', 'cards/history.js']) {
+for (const f of ['model.js', 'glow.js', 'data.js', 'spot.js', 'intro.js', 'minion/minion.js', 'main.js', 'hero/hero.js', 'cards/headline.js', 'cards/pbs.js', 'cards/goals.js', 'cards/muscles.js', 'cards/history.js']) {
   must(html.includes(`/* ${f} */`), `module missing from bundle: ${f}`);
 }
 must(/<meta charset="utf-8">/i.test(html.slice(0, 1024)), 'page must declare <meta charset="utf-8"> in its first 1024 bytes (otherwise · × → render as mojibake)');
@@ -18,7 +18,8 @@ must(!/<script[^>]+src=/i.test(html), 'external <script src> found; the page mus
 must(!/"exercise_template_id"\s*:\s*"[0-9A-F]{8}"/.test(html), 'raw Hevy workout data appears to be embedded in the page');
 
 const hosts = new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1].toLowerCase()));
-const allowed = new Set(['fonts.googleapis.com', 'fonts.gstatic.com', 'www.w3.org', 'cdn.jsdelivr.net']);
+// fonts.cdnfonts.com serves the Alte Haas Grotesk stylesheet (and its font files).
+const allowed = new Set(['fonts.googleapis.com', 'fonts.gstatic.com', 'fonts.cdnfonts.com', 'www.w3.org', 'cdn.jsdelivr.net']);
 for (const h of hosts) must(allowed.has(h), `unexpected external host in page: ${h}`);
 
 // three.js: one inline import map, before any other script, pinning three@0.187.0 exactly.
@@ -52,7 +53,8 @@ for (const [name, budget] of [['hero', 330], ['props', 120]]) {
 }
 
 const kb = html.length / 1024;
-must(kb < 250, `page is ${kb.toFixed(0)} KB; budget is 250 KB`);
+// 400 KB since the hybrid trial: the muscle-minion pixel art (~60 KB) and its page/rules (~55 KB) ship inline.
+must(kb < 400, `page is ${kb.toFixed(0)} KB; budget is 400 KB`);
 
 if (problems.length) {
   console.error(problems.map((p) => '✗ ' + p).join('\n'));

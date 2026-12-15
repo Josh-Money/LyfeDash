@@ -613,6 +613,12 @@
   }
 
   // ---------------------------------------------------------------- scroll
+  // Scroll measured from the top of the hero screen: the intro (LD.intro) sits above it, and while any of it is
+  // on screen the figure is not tappable (negative heroY).
+  function heroY() {
+    const off = window.LD && LD.intro && LD.intro.offset ? LD.intro.offset() : 0;
+    return window.scrollY - off;
+  }
   function onScroll() {
     if (S.scrollQueued) return;
     S.scrollQueued = true;
@@ -620,13 +626,14 @@
       S.scrollQueued = false;
       if (!S.stage) return;
       const vh = window.innerHeight || 1;
-      const p = Math.min(1, Math.max(0, window.scrollY / (vh * FADE_SCROLL)));
+      const y = heroY();
+      const p = Math.min(1, Math.max(0, y / (vh * FADE_SCROLL)));
       if (Math.abs(p - S.scrollP) > 0.002) {
         S.scrollP = p;
         S.stage.style.setProperty('--hero-p', p.toFixed(3));
         S.stage.classList.toggle('scrolled', p > 0.01);
       }
-      S.stage.classList.toggle('tappable', window.scrollY < vh * TAP_SCROLL && S.status === 'ready' && !S.staged);
+      S.stage.classList.toggle('tappable', y > -2 && y < vh * TAP_SCROLL && S.status === 'ready' && !S.staged);
     });
   }
 
@@ -710,7 +717,8 @@
     const swivelled = S.swivelled;
     S.swivelled = false;
     if (!d || swivelled || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10 || e.timeStamp - d.t > 600) return;
-    if (S.staged || window.scrollY >= window.innerHeight * TAP_SCROLL) return;
+    if (S.staged) return;
+    { const y = heroY(); if (y <= -2 || y >= window.innerHeight * TAP_SCROLL) return; }
     const r = pick(e.clientX, e.clientY, e.pointerType !== 'mouse');
     if (r) open(r, null);
   }

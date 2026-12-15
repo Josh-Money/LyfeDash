@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 const src = fileURLToPath(new URL('../src/', import.meta.url));
 const tokens = readFileSync(join(src, 'tokens.css'), 'utf8');
-const css = ['tokens.css', 'shell.css', ...readdirSync(join(src, 'cards')).filter((f) => f.endsWith('.css')).map((f) => 'cards/' + f), 'hero/hero.css']
+const css = ['tokens.css', 'shell.css', 'spot.css', ...readdirSync(join(src, 'cards')).filter((f) => f.endsWith('.css')).map((f) => 'cards/' + f), 'hero/hero.css']
   .filter((f) => existsSync(join(src, f)))
   .map((f) => [f, readFileSync(join(src, f), 'utf8')]);
 
@@ -27,7 +27,9 @@ function contrast(a, b) {
   return (x + 0.05) / (y + 0.05);
 }
 
-for (const ink of ['ink', 'ink-2', 'ink-3', 'lime', 'warn']) {
+// Text-bearing tokens: the three inks, the accents used as text (aqua links/selected states, purple-ink muscle
+// labels on the PB card, lime wins) and the warning colour.
+for (const ink of ['ink', 'ink-2', 'ink-3', 'aqua', 'purple-ink', 'lime', 'warn']) {
   for (const surface of ['bg', 'panel', 'panel-2']) {
     test(`--${ink} on --${surface} meets 4.5:1`, () => {
       const r = contrast(token(ink), token(surface));
@@ -36,8 +38,25 @@ for (const ink of ['ink', 'ink-2', 'ink-3', 'lime', 'warn']) {
   }
 }
 
-test('dark text on lime (badges, primary buttons) meets 4.5:1', () => {
+test('dark text on lime (PB badges, star) meets 4.5:1', () => {
   assert.ok(contrast(token('bg'), token('lime')) >= 4.5);
+  assert.ok(contrast(token('star-ink'), token('lime')) >= 4.5);
+});
+
+test('dark text on aquamarine (primary buttons, selected segments) meets 4.5:1', () => {
+  assert.ok(contrast(token('on-accent'), token('aqua')) >= 4.5);
+});
+
+test('the glass ground stays near-black green and the glow tokens are the approved pastels', () => {
+  assert.equal(token('bg').toLowerCase(), '#070a09');
+  assert.equal(token('glow-core').toUpperCase(), '#A9C8EC');
+  assert.equal(token('glow-mid').toUpperCase(), '#9CB59A');
+});
+
+test('per-pane accents are exposed as r,g,b triplets for the spotlight', () => {
+  for (const n of ['aqua-rgb', 'purple-rgb', 'lime-rgb']) {
+    assert.match(tokens, new RegExp('--' + n + ':\\s*\\d{1,3},\\d{1,3},\\d{1,3}[;}]'), `--${n} missing or not r,g,b`);
+  }
 });
 
 test('no literal font size below 13px in any stylesheet', () => {

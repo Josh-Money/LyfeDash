@@ -9,13 +9,13 @@ const read = (p) => readFileSync(src(p), 'utf8');
 const cardFiles = (ext) =>
   readdirSync(src('cards')).filter((f) => f.endsWith(ext)).sort().map((f) => 'cards/' + f);
 
-const css = ['tokens.css', 'shell.css', ...cardFiles('.css'), 'hero/hero.css', 'overlay/overlay.css'].filter((f) => existsSync(src(f))).map(read).join('\n');
+const css = ['tokens.css', 'shell.css', 'spot.css', 'intro.css', ...cardFiles('.css'), 'minion/minion.css', 'hero/hero.css', 'overlay/overlay.css'].filter((f) => existsSync(src(f))).map(read).join('\n');
 // assets/stage.json (patterns, props, cameras) is inlined as LD.stage ahead of the modules that read it.
 const stagePath = join(root, 'assets', 'stage.json');
 const stageJs = existsSync(stagePath)
   ? `/* assets/stage.json */\n(window.LD = window.LD || {}).stage = ${JSON.stringify(JSON.parse(readFileSync(stagePath, 'utf8')))};`
   : null;
-const modules = ['model.js', 'glow.js', 'anim.js', 'data.js', ...cardFiles('.js'), 'hero/hero.js', 'overlay/overlay.js', 'main.js']
+const modules = ['model.js', 'glow.js', 'anim.js', 'data.js', 'minion/sprites.js', 'minion/rules.js', 'minion/minion.js', ...cardFiles('.js'), 'hero/hero.js', 'overlay/overlay.js', 'spot.js', 'intro.js', 'main.js']
   .filter((f) => existsSync(src(f)))
   .map((f) => `/* ${f} */\n` + read(f));
 const js = [stageJs, ...modules]

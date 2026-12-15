@@ -186,6 +186,19 @@
       avgSessionMin: last10.length ? Math.round(last10.reduce(function (s, w) { return s + w.minutes; }, 0) / last10.length) : null
     };
 
+    // Weekly series for the headline charts: the last 8 Mon-Sun weeks, oldest first, the current (partial) week last.
+    var weeks = [];
+    for (var k = 7; k >= 0; k--) {
+      var wa = addDays(ws, -7 * k), wb = addDays(wa, 7);
+      var inWeek = past.filter(function (w) { var t = w.start.getTime(); return t >= wa.getTime() && t < wb.getTime(); });
+      weeks.push({ start: wa, sessions: inWeek.length, volume: sumVol(inWeek) });
+    }
+    function avgMin(list) { return list.length ? Math.round(list.reduce(function (s, w) { return s + w.minutes; }, 0) / list.length) : null; }
+    headline.weeks = weeks;
+    headline.avgSessionMinWeek = avgMin(thisWeek);
+    headline.avgSessionMinMonth = avgMin(past.filter(function (w) { return w.start >= monthStart; }));
+    headline.avgSessionMinYear = avgMin(past.filter(function (w) { return w.start >= new Date(now.getFullYear(), 0, 1); }));
+
     // ---------- muscles ----------
     function muscleSets(list) {
       var out = {};

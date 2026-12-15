@@ -44,9 +44,23 @@
     draw();
   }
 
-  function perHandOrKg(ex,v,ctx){return ex.perHand?ctx.fmt.perHand(v):ctx.fmt.kg(v);}
+  // The board shows plain kg (no per-hand note); dumbbell lifts still rank on total load below.
+  function kgOnly(v,ctx){return ctx.fmt.kg(v);}
+  var popped=false; // the PB star pops in once per page, not on every live redraw
 
-  function item(ex,isPb,ctx,group){
+  // Lime five-point star with "PB" inside. Colours come from pbs.css.
+  function star(pop){
+    var ns='http://www.w3.org/2000/svg';
+    var s=h('span','pbs-star'+(pop?' pop':''));s.setAttribute('role','img');s.setAttribute('aria-label','Personal best');
+    var svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 40 40');svg.setAttribute('aria-hidden','true');
+    var p=document.createElementNS(ns,'polygon');
+    p.setAttribute('points','20.0,1.0 26.2,11.5 38.1,14.1 30.0,23.2 31.2,35.4 20.0,30.5 8.8,35.4 10.0,23.2 1.9,14.1 13.8,11.5');
+    svg.appendChild(p);s.appendChild(svg);
+    var t=h('span',null,'PB');t.setAttribute('aria-hidden','true');s.appendChild(t);
+    return s;
+  }
+
+  function item(ex,isPb,ctx,group,pop){
     var s=split(ex.title);
     var li=h('article','pbs-item'+(isPb?' is-pb':''));li.setAttribute('role','listitem');
     var top=h('div','pbs-top'),tw=h('div');
@@ -54,18 +68,18 @@
     tw.appendChild(h('h3','pbs-title',s.name));
     if(s.tag)tw.appendChild(h('span','pbs-tag',s.tag));
     top.appendChild(tw);
-    if(isPb)top.appendChild(h('span','badge','PB'));
     li.appendChild(top);
+    if(isPb)li.appendChild(star(pop));
     var best=h('div','pbs-best'),big,unit;
     if(ex.best.unit==='reps'){big=num(ex.best.value);unit='reps';}
-    else{var f=perHandOrKg(ex,ex.best.value,ctx),i=f.indexOf(' ');big=i<0?f:f.slice(0,i);unit=i<0?'':f.slice(i+1);}
+    else{var f=kgOnly(ex.best.value,ctx),i=f.indexOf(' ');big=i<0?f:f.slice(0,i);unit=i<0?'':f.slice(i+1);}
     best.appendChild(h('span','num',big));best.appendChild(h('span','unit',unit));
     li.appendChild(best);
     li.appendChild(h('div','pbs-date',ctx.fmt.date(ex.best.date)));
     var sp=h('div','pbs-spark');li.appendChild(sp);
     var dl=h('dl','pbs-meta'),n=0;
     function row(k,v){var w=h('div');w.appendChild(h('dt',null,k));w.appendChild(h('dd',null,v));dl.appendChild(w);n++;}
-    if(ex.kind!=='bodyweight'&&ex.e1rm)row('e1RM',perHandOrKg(ex,ex.e1rm.value,ctx));
+    if(ex.kind!=='bodyweight'&&ex.e1rm)row('e1RM',kgOnly(ex.e1rm.value,ctx));
     if(ex.kind!=='bodyweight'&&ex.bestSetVolume){var b=ex.bestSetVolume;row('Best set',num(b.weight)+' × '+b.reps+' = '+num(b.value));}
     if(n)li.appendChild(dl);
     spark(sp,ex);
@@ -77,7 +91,7 @@
     mqs.forEach(function(q){q.mq.removeEventListener('change',q.fn);});mqs=[];
     el.textContent='';
     var exs=(model&&model.exercises)||[],id='pbs-h-'+(++uid);
-    var sec=h('section','card');sec.setAttribute('aria-labelledby',id);
+    var sec=h('section','card pbs-card');sec.setAttribute('aria-labelledby',id);
     // PB badge: PB set in the most recent session containing that exercise
     var pbIds={},seen={};
     (model.workouts||[]).forEach(function(w){(w.exercises||[]).forEach(function(e){if(!seen[e.templateId]){seen[e.templateId]=1;if(e.pb)pbIds[e.templateId]=1;}});});
@@ -87,12 +101,11 @@
     var title;
     if(!exs.length)title='No PBs yet';
     else if(pbMonth.length>=2)title=pbMonth.length+' PBs this month';
-    else{var hv=latest.best.unit==='reps'?num(latest.best.value)+' reps':perHandOrKg(latest,latest.best.value,ctx);title='Latest PB: '+split(latest.title).name+', '+hv;}
+    else{var hv=latest.best.unit==='reps'?num(latest.best.value)+' reps':kgOnly(latest.best.value,ctx);title='Latest PB: '+split(latest.title).name+', '+hv;}
     var head=h('div','pbs-head');
     var h2=h('h2',null,title);h2.id=id;head.appendChild(h2);
-    head.appendChild(h('p','sub',exs.length?'Heaviest lift for each muscle group.':'Log a few sessions and your best lifts land here.'));
     sec.appendChild(head);
-    if(!exs.length){sec.appendChild(h('div','empty','Nothing to show yet.'));el.appendChild(sec);return;}
+    if(!exs.length){sec.appendChild(h('div','empty','Log a few sessions and your best lifts land here.'));el.appendChild(sec);return;}
     // One card per muscle group: the heaviest weighted lift whose primary muscle is in that group.
     // Dumbbells compare on total load (per hand x 2) so they rank fairly against barbells and machines.
     var load=function(e){return e.best.value*(e.perHand?2:1);};
@@ -103,7 +116,8 @@
     var picks=GROUP_ORDER.filter(function(g){return top[g];});
     if(!picks.length){sec.appendChild(h('div','empty','No weighted lifts logged yet.'));el.appendChild(sec);return;}
     var row=h('div','pbs-row');row.setAttribute('role','list');
-    picks.forEach(function(g){row.appendChild(item(top[g],!!pbIds[top[g].templateId],ctx,GROUP_LABEL[g]));});
+    var pop=!popped;popped=true;
+    picks.forEach(function(g){row.appendChild(item(top[g],!!pbIds[top[g].templateId],ctx,GROUP_LABEL[g],pop));});
     sec.appendChild(row);
     el.appendChild(sec);
   }

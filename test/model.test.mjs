@@ -365,3 +365,44 @@ test('normal, dropset and failure sets all count; only warmup is excluded', () =
   assert.equal(w.sets, 3);
   assert.equal(w.volume, 500 + 640 + 540);
 });
+
+// ---------- headline charts: weekly series + average session by period ----------
+test('headline.weeks: last 8 Monday weeks oldest first, current week last, sessions and volume', () => {
+  const m = build([
+    W(L(2026, 12, 3), [ex(BENCH, [[100, 5]])]),            // this week (Mon 30 Nov)
+    W(L(2026, 12, 1), [ex(BENCH, [[100, 2]])]),            // this week
+    W(L(2026, 11, 29, 20), [ex(BENCH, [[50, 10]])]),       // Sunday: last week
+    W(L(2026, 10, 11), [ex(BENCH, [[40, 10]])]),           // Sun 11 Oct: before the oldest week, outside
+    W(L(2026, 10, 12), [ex(BENCH, [[40, 10]])]),           // Mon 12 Oct: oldest week shown
+    W(L(2026, 12, 5), [ex(BENCH, [[999, 1]])]),            // future (after now): ignored
+  ]);
+  const wk = m.headline.weeks;
+  assert.equal(wk.length, 8);
+  assert.deepEqual(wk[0].start, L(2026, 10, 12, 0));
+  assert.deepEqual(wk[7].start, L(2026, 11, 30, 0));
+  assert.deepEqual(wk.map((w) => w.sessions), [1, 0, 0, 0, 0, 0, 1, 2]);
+  assert.equal(wk[7].volume, 700);
+  assert.equal(wk[6].volume, 500);
+  assert.equal(wk[0].volume, 400);
+  assert.equal(wk[7].sessions, m.headline.sessionsThisWeek);
+  assert.equal(wk[7].volume, m.headline.volumeThisWeek);
+});
+
+test('avgSessionMin by week / month / year: calendar periods, rounded, null when empty', () => {
+  const m = build([
+    W(L(2026, 12, 2), [ex(BENCH, [[100, 5]])], { minutes: 50 }),   // this week + month + year
+    W(L(2026, 12, 3), [ex(BENCH, [[100, 5]])], { minutes: 55 }),   // this week + month + year
+    W(L(2026, 11, 20), [ex(BENCH, [[100, 5]])], { minutes: 70 }),  // year only
+    W(L(2025, 12, 20), [ex(BENCH, [[100, 5]])], { minutes: 200 }), // last year: never counted
+  ]);
+  const h = m.headline;
+  assert.equal(h.avgSessionMinWeek, 53); // 52.5 rounds up
+  assert.equal(h.avgSessionMinMonth, 53);
+  assert.equal(h.avgSessionMinYear, Math.round((50 + 55 + 70) / 3));
+  const e = M.build([], {}, { now: NOW });
+  assert.equal(e.headline.avgSessionMinWeek, null);
+  assert.equal(e.headline.avgSessionMinMonth, null);
+  assert.equal(e.headline.avgSessionMinYear, null);
+  assert.equal(e.headline.weeks.length, 8);
+  assert.ok(e.headline.weeks.every((w) => w.sessions === 0 && w.volume === 0));
+});
