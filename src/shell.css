@@ -1,8 +1,15 @@
-.top{padding-block:14px 0}
-.top-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.brand{font:700 22px/1 var(--display);letter-spacing:.06em;margin:0}
-.brand b{color:var(--lime)}
-.status{font-size:var(--fs-small)}
+/* Header: a floating glass capsule holding the wordmark and the data status. */
+.top{padding-block:16px 0}
+.top-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:6px 6px 6px 20px;min-height:56px;border-radius:var(--r-lg);border:1px solid var(--glass-border);
+  background-color:var(--panel);background-image:var(--glass-sheen);box-shadow:var(--glass-edge),var(--glass-shadow)}
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+  .top-row{background-color:var(--glass);-webkit-backdrop-filter:var(--glass-filter);backdrop-filter:var(--glass-filter)}
+}
+.brand{font:700 19px/1 var(--font);letter-spacing:-.02em;margin:0}
+.brand b{font-weight:700;color:var(--lime)}
+.status{font-size:var(--fs-small);padding-right:12px}
+.status:empty{display:none}
 .status button{min-height:44px;margin-left:8px;font-size:13px}
-.hero{padding-block:12px 4px}
+.hero{padding-block:84px 4px} /* room under the docked logo once the intro has scrolled away */
 .card-error{color:var(--warn);font-size:var(--fs-small)}

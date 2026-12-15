@@ -1,25 +1,31 @@
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>LyfeDash</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<script type="importmap">
-{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}
-</script>
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..600&display=swap" rel="stylesheet">
+<link href="https://fonts.cdnfonts.com/css/alte-haas-grotesk" rel="stylesheet">
 <style>
 /*CSS*/
 </style>
-<div id="hero-stage"></div>
-<header class="band top">
-  <div class="wrap top-row">
-    <h1 class="brand">LYFE<b>DASH</b></h1>
-    <span id="status" class="status faint" role="status" aria-live="polite"></span>
-  </div>
+<header class="ld-top">
+  <h1 class="ld-brand"><a class="ld-logo" href="#top" aria-label="LyfeDash, back to top"><span class="ld-logo-in" aria-hidden="true">
+<svg width="0" height="0" style="position:absolute"><defs>
+<filter id="ld-inner-shadow" x="-50%" y="-50%" width="200%" height="200%"><feComponentTransfer in="SourceAlpha"><feFuncA type="table" tableValues="1 0"/></feComponentTransfer><feGaussianBlur stdDeviation="3"/><feOffset dy="2" result="o"/><feFlood flood-color="rgba(127,255,212,.22)"/><feComposite in2="o" operator="in"/><feComposite in2="SourceAlpha" operator="in"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode/></feMerge></filter>
+<filter id="ld-diamond-glow" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur in="SourceGraphic" stdDeviation="1.5" result="b"/><feFlood flood-color="#d4ff4a" flood-opacity=".35"/><feComposite in2="b" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<linearGradient id="ld-dg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e2ff6a"/><stop offset=".4" stop-color="#d4ff4a"/><stop offset=".6" stop-color="#c4f934"/><stop offset="1" stop-color="#b8ed28"/></linearGradient>
+<linearGradient id="ld-ds" x1="0" y1="0" x2=".5" y2=".5"><stop offset="0" stop-color="rgba(255,255,255,.6)"/><stop offset="1" stop-color="rgba(255,255,255,0)"/></linearGradient>
+<radialGradient id="ld-og" cx=".3" cy=".3" r=".7"><stop offset="0" stop-color="#1d2a26"/><stop offset="1" stop-color="#0a100e"/></radialGradient>
+</defs></svg>
+<span class="ld-w1">Lyfe</span><span class="ld-w2">D<span class="ld-emblem"><svg viewBox="0 0 100 100" class="ld-scallop"><path d="M50 0 C55 15,65 15,75 10 C70 25,75 35,90 35 C80 45,80 55,90 65 C75 65,70 75,75 90 C65 85,55 85,50 100 C45 85,35 85,25 90 C30 75,25 65,10 65 C20 55,20 45,10 35 C25 35,30 25,25 10 C35 15,45 15,50 0Z" fill="url(#ld-og)" filter="url(#ld-inner-shadow)"/><path d="M50 0 C55 15,65 15,75 10 C70 25,75 35,90 35 C80 45,80 55,90 65 C75 65,70 75,75 90 C65 85,55 85,50 100 C45 85,35 85,25 90 C30 75,25 65,10 65 C20 55,20 45,10 35 C25 35,30 25,25 10 C35 15,45 15,50 0Z" fill="none" stroke="rgba(127,255,212,.35)" stroke-width="1.2"/></svg><span class="ld-gem"><svg viewBox="0 0 100 100" filter="url(#ld-diamond-glow)"><path d="M50 8L92 50 50 92 8 50Z" fill="url(#ld-dg)"/><path d="M50 8L8 50H50Z" fill="url(#ld-ds)"/><path d="M50 18L82 50 50 82 18 50Z" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="1.5"/></svg></span></span>sh</span>
+</span></a></h1>
+  <span id="status" class="status faint" role="status" aria-live="polite"></span>
 </header>
+<div class="ld-intro" id="top"><p class="ld-tagline">Your training, at a glance</p><span class="ld-cue" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+<div class="ld-scrim" aria-hidden="true"></div>
 <section id="hero" class="band hero" aria-label="This week">
-  <div class="wrap"><div id="hero-ui"></div><div id="card-headline"></div></div>
+  <div class="wrap"><div id="card-headline"></div></div>
 </section>
 <main class="band">
   <div class="wrap grid">

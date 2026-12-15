@@ -1,30 +1,47 @@
-/* PB board card. Tokens only. */
-.pbs-head .sub{margin:0 0 12px}
-.pbs-row{display:flex;gap:var(--gap);overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;margin-inline:-16px;padding:2px 16px 8px;scroll-padding-inline:16px;scrollbar-width:none}
+/* PB board card. Purple pane (edge, spotlight, heading dot); tiles are borderless glass fills with the nested
+   radius (outer radius - padding). The PB marker is a lime star: the one win colour on this card. Tokens only. */
+.pbs-card{--spot-rgb:var(--purple-rgb);--accent:var(--purple);border-radius:var(--r-card);padding:var(--pad-card);border-color:rgba(var(--purple-rgb),.5)}
+.pbs-row{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;
+  margin-inline:calc(-1 * var(--pad-card));padding:14px var(--pad-card) 8px;margin-top:-14px;scroll-padding-inline:var(--pad-card);scrollbar-width:none}
 .pbs-row::-webkit-scrollbar{display:none}
-.pbs-item{flex:0 0 82%;scroll-snap-align:start;background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:10px}
+.pbs-item{position:relative;flex:0 0 62%;scroll-snap-align:start;background:var(--glass-fill);border:0;border-radius:var(--r-inner);padding:12px;
+  display:flex;flex-direction:column;gap:10px;transition:background-color var(--dur-fade) var(--ease)}
+.pbs-item:hover{background-color:var(--glass-fill-hi)}
 .pbs-item[hidden]{display:none}
-.pbs-item.is-pb{border-color:var(--lime-dim)}
 .pbs-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
-.pbs-title{font:700 18px/1.15 var(--display);letter-spacing:.01em;margin:0}
-.pbs-tag{display:block;font-size:var(--fs-meta);color:var(--ink-3);margin-top:3px;font-family:var(--text);font-weight:400}
-.pbs-best{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.is-pb .pbs-top{padding-right:28px}
+.pbs-group{font:700 13px/1.2 var(--font);text-transform:uppercase;letter-spacing:.04em;color:var(--purple-ink);margin-bottom:6px}
+.pbs-title{font:700 15px/1.25 var(--font);margin:0}
+.pbs-tag{display:block;font:400 var(--fs-meta)/1.3 var(--font);color:var(--ink-3);margin-top:2px}
+.pbs-best{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
 .pbs-best .num{font-size:var(--fs-big)}
-.pbs-best .unit{font:600 16px/1 var(--display);color:var(--ink-2);letter-spacing:.02em}
-.is-pb .pbs-best .num{color:var(--lime)}
-.pbs-date{color:var(--ink-3);font-size:var(--fs-meta);margin-top:-6px}
+.pbs-best .unit{font:400 15px/1 var(--font);color:var(--ink-2)}
+.pbs-date{color:var(--ink-3);font-size:var(--fs-meta);margin-top:-4px}
 .pbs-spark{height:44px;width:100%}
 .pbs-spark svg{display:block}
-.pbs-spark .spark-line{fill:none;stroke:var(--ink-3);stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.pbs-spark .spark-line{fill:none;stroke:var(--purple-ink);stroke-opacity:.7;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
 .pbs-spark .spark-pb{fill:var(--lime)}
 .pbs-spark .spark-last{fill:var(--ink)}
-.pbs-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;margin:0;font-size:var(--fs-small)}
+.pbs-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;margin:0;font-size:var(--fs-small);padding-top:10px;border-top:1px solid var(--glass-line)}
 .pbs-meta dt{color:var(--ink-3);font-size:var(--fs-meta)}
 .pbs-meta dd{margin:0;color:var(--ink);font-variant-numeric:tabular-nums}
 @media(min-width:720px){
-  .pbs-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));overflow:visible;margin-inline:0;padding:0;scroll-snap-type:none}
+  .pbs-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));overflow:visible;margin:0;padding:0;scroll-snap-type:none}
   .pbs-item{flex:none}
 }
-.pbs-group{font-size:var(--fs-small);color:var(--ink-3);font-weight:600;margin-bottom:2px}
-.pbs-item{flex-basis:62%}
-@media(min-width:720px){.pbs-item{flex-basis:auto}}
+
+/* PB star: lime, dark outline, slight tilt. Pops in once; rises 5px with a brighter glow on hover. */
+.pbs-star{position:absolute;top:-14px;right:-10px;z-index:1;width:50px;height:50px;display:grid;place-items:center;transform:rotate(-8deg);
+  filter:drop-shadow(0 3px 6px rgba(0,0,0,.45)) drop-shadow(0 0 10px rgba(var(--lime-rgb),.35));
+  transition:transform var(--dur-move) var(--ease-pop),filter var(--dur-fade) var(--ease)}
+.pbs-star svg{position:absolute;inset:0;width:100%;height:100%}
+.pbs-star polygon{fill:var(--lime);stroke:var(--star-ink);stroke-width:1.6;stroke-linejoin:round}
+.pbs-star span{position:relative;margin-top:3px;font:700 13px/1 var(--font);letter-spacing:.01em;color:var(--star-ink)}
+.pbs-star.pop{animation:pbs-pop 700ms var(--ease-pop) 400ms backwards}
+@keyframes pbs-pop{from{transform:rotate(-60deg) scale(0)}to{transform:rotate(-8deg) scale(1)}}
+.pbs-item:hover .pbs-star{transform:translateY(-5px) rotate(-8deg);
+  filter:drop-shadow(0 9px 10px rgba(0,0,0,.5)) drop-shadow(0 0 14px rgba(var(--lime-rgb),.55))}
+@media(prefers-reduced-motion:reduce){
+  .pbs-star.pop{animation:none}
+  .pbs-item:hover .pbs-star{transform:rotate(-8deg)}
+}

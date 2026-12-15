@@ -93,7 +93,6 @@
     lastSig = sig;
     lastModel = model;
     for (const name of CARDS) drawCard(name, model, ctx);
-    updateHero(model, ctx);
     updateOverlay();
     renderStatus();
   }
@@ -113,15 +112,6 @@
     }
   }
 
-  // The figure is optional: no LD.glow / LD.hero (or a failure inside them) never touches the cards.
-  function updateHero(model, ctx) {
-    if (!LD.hero || !LD.hero.update || !LD.glow || !LD.glow.compute) return;
-    try {
-      LD.hero.update(LD.glow.compute(state.workouts, state.templates, new Date()), model, ctx);
-    } catch (e) {
-      console.error('hero', e);
-    }
-  }
   function schedule() {
     if (!queued) { queued = true; requestAnimationFrame(render); }
   }
@@ -143,9 +133,6 @@
   }
 
   function boot() {
-    if (LD.hero && LD.hero.mount) {
-      try { LD.hero.mount(document.getElementById('hero-stage')); } catch (e) { console.info('LyfeDash hero: not mounted', e); }
-    }
     if (LD.overlay && LD.overlay.mount) {
       try { LD.overlay.mount(document.getElementById('overlay')); } catch (e) { console.error('overlay: not mounted', e); }
     }
@@ -164,11 +151,6 @@
       onOverrides(map) { state.overrides = map || {}; updateOverlay(); },
     });
     setInterval(renderStatus, 60000);
-    // Glow fades with time (72 h), not only with new data: recompute it every 10 min while the page stays open.
-    setInterval(() => {
-      if (document.hidden || !lastModel) return;
-      updateHero(lastModel, makeCtx());
-    }, 600000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

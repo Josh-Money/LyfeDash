@@ -1,0 +1,37 @@
+/* Intro + logo. The wordmark "LyfeD◆sh" is ported from 21st.dev AnimatedLetterText: the "a" is a scalloped dark
+   badge with an aquamarine edge and a slowly turning lime diamond. intro.js scales it from the centre of the first
+   screen into the top-left corner as the page scrolls. */
+.ld-top{display:contents}
+.ld-brand{margin:0;font-size:inherit;font-weight:inherit;line-height:1}
+.ld-logo{position:fixed;z-index:20;top:max(14px,env(safe-area-inset-top,0px));left:max(5vw,16px,env(safe-area-inset-left,0px));
+  display:inline-flex;align-items:center;min-height:44px;color:var(--ink);text-decoration:none;transform-origin:0 0}
+.ld-logo:focus-visible{outline:2px solid var(--aqua);outline-offset:6px;border-radius:8px}
+.ld-logo-in{display:inline-flex;align-items:center;font:700 30px/1 var(--font);letter-spacing:-.03em;white-space:nowrap}
+.ld-w2{display:inline-flex;align-items:center;color:var(--lime)}
+.ld-emblem{position:relative;display:inline-flex;align-items:center;justify-content:center;margin:0 -.02em;
+  filter:drop-shadow(0 4px 8px rgba(0,0,0,.45)) drop-shadow(0 2px 4px rgba(0,0,0,.3))}
+.ld-scallop{width:.78em;height:.78em}
+.ld-gem{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.ld-gem svg{width:.34em;height:.34em;overflow:visible;animation:ld-gem 6s linear infinite}
+@keyframes ld-gem{to{transform:rotate(360deg)}}
+
+/* Data status (offline note, "Allow Hevy") rides in the top-right corner, level with the docked logo. */
+.ld-top .status{position:fixed;z-index:21;top:max(14px,env(safe-area-inset-top,0px));right:max(5vw,16px,env(safe-area-inset-right,0px));
+  max-width:calc(100vw - 200px);display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:4px;min-height:44px;padding:0 4px 0 14px;
+  border-radius:var(--r-pill);border:1px solid var(--glass-border);background-color:var(--panel-glass);box-shadow:var(--glass-edge)}
+.ld-top .status:empty{display:none}
+
+/* The first screen: tagline and a bouncing chevron near the bottom; the logo sits above them (fixed). */
+.ld-intro{position:relative;z-index:1;height:100vh;height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
+  padding:0 16px 9vh;pointer-events:none;text-align:center}
+.ld-tagline{margin:0 0 28px;font:400 16px/1.4 var(--font);letter-spacing:.14em;text-transform:uppercase;color:rgba(244,242,255,.62)}
+/* The bounce sits on the svg so intro.js can fade the wrapper (an animated opacity would override it). */
+.ld-cue{display:block;color:var(--aqua)}
+.ld-cue svg{display:block;animation:ld-cue 1.8s ease-in-out infinite}
+@keyframes ld-cue{50%{transform:translateY(6px);opacity:.55}}
+
+/* Behind the docked logo: page content fades out under a short scrim instead of running into the wordmark. */
+.ld-scrim{position:fixed;inset:0 0 auto 0;z-index:15;height:96px;pointer-events:none;opacity:0;background:linear-gradient(var(--bg) 35%,rgba(7,10,9,0))}
+
+.ld-intro-past .ld-cue svg{animation:none}
+@media(prefers-reduced-motion:reduce){.ld-gem svg,.ld-cue svg{animation:none}}

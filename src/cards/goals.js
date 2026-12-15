@@ -52,7 +52,9 @@
       ? (pinned.filter(function (p) { return p.done; }).length + ' of ' + pinned.length + ' goals hit')
       : 'Set a goal to chase';
     var hid = 'goals-h';
-    var root = h('section', { cls: 'card', 'aria-labelledby': hid });
+    var root = h('section', { cls: 'card goals-card', 'aria-labelledby': hid });
+    // The body scrolls inside the pane when it is capped beside another card (the pane's edge light stays put).
+    var body = h('div', { cls: 'goals-body' });
     var head = h('div', { cls: 'goals-head' }, [h('h2', { id: hid, text: heading })]);
     if (canEdit) {
       var tog = h('button', { type: 'button', id: 'goal-toggle', cls: 'goal-create', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'goal-form', text: open ? 'Cancel' : '+ Create your own' });
@@ -60,7 +62,7 @@
       head.appendChild(tog);
     }
     root.appendChild(head);
-    root.appendChild(h('p', { cls: 'sub', text: canEdit ? 'Pinned targets and what to chase next.' : 'Goals can’t be saved here, so editing is off.' }));
+    root.appendChild(body);
 
     if (pinned.length) {
       var ul = h('ul', { cls: 'goals-list' });
@@ -74,7 +76,7 @@
         var i = h('i'); i.style.width = Math.round(Math.max(0, Math.min(1, p.pct)) * 100) + '%'; bar.appendChild(i);
         li.appendChild(bar);
         var meta = h('div', { cls: 'goal-meta' });
-        if (p.done) meta.appendChild(h('span', { cls: 'badge', text: 'DONE' }));
+        if (p.done) meta.appendChild(h('span', { cls: 'badge', text: 'Done' }));
         else meta.appendChild(h('span', { text: Math.round(p.pct * 100) + '% · ' + (p.projected ? 'on pace for ' + shortDate(p.projected) : 'no pace yet') }));
         li.appendChild(meta);
 
@@ -107,11 +109,11 @@
         }
         ul.appendChild(li);
       });
-      root.appendChild(ul);
+      body.appendChild(ul);
     }
 
     if (picks.length && !open) {
-      root.appendChild(h('h3', { cls: 'goals-h3', text: 'Suggested next' }));
+      body.appendChild(h('h3', { cls: 'goals-h3', text: 'Suggested next' }));
       picks.forEach(function (s) {
         var x = exById[s.templateId], unit = s.unit === 'kg' && x && x.perHand ? 'kg/hand' : s.unit;
         var title = s.title.replace(/\s*\((?!Assisted|Weighted)[^)]*\)/g, '').trim();
@@ -125,14 +127,14 @@
           });
           row.appendChild(b);
         }
-        root.appendChild(row);
+        body.appendChild(row);
       });
     }
 
     if (canEdit) {
-      root.appendChild(buildForm(open));
+      body.appendChild(buildForm(open));
     } else {
-      root.appendChild(h('p', { cls: 'goals-note', text: 'Goals can’t be saved here.' }));
+      body.appendChild(h('p', { cls: 'goals-note', text: 'Goals can’t be saved here, so editing is off.' }));
     }
     el.replaceChildren(root);
 
