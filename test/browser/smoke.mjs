@@ -139,7 +139,8 @@ async function introChecks(page, problems, { motion }) {
 
   await page.evaluate(() => scrollTo(0, LD.intro.offset())); await settle();
   const small = await look();
-  if (!(small.h < big.h / 2)) problems.push(`logo did not shrink after scrolling (${Math.round(big.h)}px -> ${Math.round(small.h)}px)`);
+  // On narrow phones the intro logo is capped by width (80%), so with a wide fallback font it is only ~2x its docked size.
+  if (!(small.h < big.h * 0.6)) problems.push(`logo did not shrink after scrolling (${Math.round(big.h)}px -> ${Math.round(small.h)}px)`);
   if (small.x > Math.max(40, small.vw * 0.05 + 4) || small.y > 40) problems.push(`docked logo is not in the top-left corner (${Math.round(small.x)}, ${Math.round(small.y)})`);
   if (small.tag > 0.05 || small.cue > 0.05) problems.push('tagline / chevron still visible after scrolling past the intro');
   if (small.scrim < 0.95) problems.push(`top scrim behind the docked logo is at ${small.scrim}`);
