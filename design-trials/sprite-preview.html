@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Minion sprite preview</title>
+<style>
+  body { background: #070a09; color: #cfe; font: 13px/1.4 system-ui, sans-serif; margin: 16px; }
+  h2 { font-size: 14px; margin: 18px 0 6px; color: #7fffd4; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+  figure { margin: 0; text-align: center; }
+  figcaption { font-size: 10px; opacity: .7; }
+  canvas { display: block; image-rendering: pixelated; }
+  .stage { position: relative; display: inline-block; }
+  .stage canvas.m { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); }
+</style>
+</head>
+<body>
+<div id="grid"></div>
+<h2>All-accessories kits on every type's swole and legend (kit A happy / kit B tired)</h2>
+<div class="row" id="accAll"></div>
+<h2>Each accessory alone (arms swole)</h2>
+<div class="row" id="acc"></div>
+<h2>Scale 2 (64px)</h2>
+<div class="row" id="small"></div>
+<h2>Gym backdrop + icons</h2>
+<div class="row" id="gym"></div>
+<script src="minion-sprites.js"></script>
+<script>
+  var M = window.MinionSprites;
+  function fig(parent, label, draw) {
+    var f = document.createElement('figure'), c = document.createElement('canvas');
+    draw(c); f.appendChild(c);
+    var cap = document.createElement('figcaption'); cap.textContent = label; f.appendChild(cap);
+    document.getElementById(parent).appendChild(f); return c;
+  }
+  var anim = [];
+  M.types.forEach(function (t) {
+    var h = document.createElement('h2'); h.textContent = M.meta[t].name + ' (' + t + ') - every form x mood x frame';
+    var row = document.createElement('div'); row.className = 'row'; row.id = 'g-' + t;
+    document.getElementById('grid').appendChild(h); document.getElementById('grid').appendChild(row);
+    M.forms.forEach(function (form) {
+      ['happy', 'tired'].forEach(function (mood) {
+        [0, 1].forEach(function (frame) {
+          fig('g-' + t, form + ' ' + mood[0] + frame, function (c) { M.render(c, { type: t, form: form, mood: mood, frame: frame, scale: 3 }); });
+        });
+      });
+    });
+  });
+  var full1 = { head: 'snapback', face: 'shades', neck: 'chain', hands: 'dumbbell', back: 'cape' };
+  var full2 = { head: 'sweatband', face: 'moustache', neck: 'towel', hands: 'shaker', back: 'backpack' };
+  M.types.forEach(function (t) {
+    ['swole', 'legend'].forEach(function (form) {
+      fig('accAll', t + ' ' + form + ' A', function (c) { M.render(c, { type: t, form: form, equipped: full1 }); });
+      fig('accAll', t + ' ' + form + ' B', function (c) { M.render(c, { type: t, form: form, equipped: full2, mood: 'tired' }); });
+    });
+  });
+  M.accessories.forEach(function (a) {
+    var eq = {}; eq[a.slot] = a.id;
+    fig('acc', a.name + ' (' + a.price + ')', function (c) { M.render(c, { type: 'arms', form: 'swole', equipped: eq }); });
+  });
+  M.forms.forEach(function (form) {
+    var c = fig('small', form, function (c) { M.render(c, { type: 'arms', form: form, scale: 2 }); });
+    anim.push([c, { type: 'arms', form: form, scale: 2 }]);
+  });
+  M.types.forEach(function (t) {
+    if (t === 'arms') return;
+    M.forms.forEach(function (form) {
+      var c = fig('small', t + ' ' + form, function (c) { M.render(c, { type: t, form: form, scale: 2 }); });
+      anim.push([c, { type: t, form: form, scale: 2 }]);
+    });
+  });
+  // gym with minion standing in front
+  var wrap = document.createElement('div'); wrap.className = 'stage';
+  var g = document.createElement('canvas'); M.renderGym(g, { width: 64, height: 40, scale: 4 }); wrap.appendChild(g);
+  var mc = document.createElement('canvas'); mc.className = 'm'; mc.style.bottom = '8px';
+  M.render(mc, { type: 'arms', form: 'legend', scale: 4, equipped: { back: 'cape' } }); wrap.appendChild(mc);
+  document.getElementById('gym').appendChild(wrap);
+  anim.push([mc, { type: 'arms', form: 'legend', scale: 4, equipped: { back: 'cape' } }]);
+  fig('gym', 'gym 48x30 s3', function (c) { M.renderGym(c, { width: 48, height: 30, scale: 3 }); });
+  ['gains', 'lock', 'trophy'].forEach(function (n) {
+    fig('gym', n + ' x4', function (c) { M.renderIcon(c, n, 4); });
+    fig('gym', n + ' x2', function (c) { M.renderIcon(c, n, 2); });
+  });
+  var f = 0;
+  setInterval(function () { f ^= 1; anim.forEach(function (a) { a[1].frame = f; M.render(a[0], a[1]); }); }, 500);
+</script>
+</body>
+</html>
