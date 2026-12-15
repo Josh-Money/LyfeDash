@@ -8,7 +8,7 @@ const problems = [];
 const must = (ok, msg) => { if (!ok) problems.push(msg); };
 
 must(!html.includes('/*CSS*/') && !html.includes('/*JS*/'), 'build left a /*CSS*/ or /*JS*/ placeholder');
-for (const f of ['model.js', 'glow.js', 'data.js', 'spot.js', 'intro.js', 'minion/sprites.js', 'minion/rules.js', 'minion/minion.js', 'main.js', 'cards/headline.js', 'cards/pbs.js', 'cards/goals.js', 'cards/muscles.js', 'cards/history.js']) {
+for (const f of ['model.js', 'data.js', 'spot.js', 'intro.js', 'minion/sprites.js', 'minion/rules.js', 'minion/minion.js', 'main.js', 'cards/headline.js', 'cards/pbs.js', 'cards/goals.js', 'cards/muscles.js', 'cards/history.js']) {
   must(html.includes(`/* ${f} */`), `module missing from bundle: ${f}`);
 }
 must(/<meta charset="utf-8">/i.test(html.slice(0, 1024)), 'page must declare <meta charset="utf-8"> in its first 1024 bytes (otherwise · × → render as mojibake)');

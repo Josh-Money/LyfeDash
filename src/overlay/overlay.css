@@ -1,6 +1,4 @@
-/* New-workout overlay: a full-screen replay over the hero's stage. The dialog itself is clear when the
-   figure performs (the hero dims its own backdrop), so the figure shows in the upper part of the screen
-   and the words sit on dark glass below it. Without a figure the dialog is solid near-black and the
+/* New-workout overlay: a full-screen text replay. The dialog is solid near-black and the
    panel centres. Aquamarine glass edges; lime only for the PB badge, PB values and goal progress. */
 
 /* The dashboard steps back while the replay runs, then fades in again. */
@@ -12,18 +10,13 @@ html.ov-open .top,html.ov-open .hero,html.ov-open main{opacity:0;visibility:hidd
   color:var(--ink);background-color:var(--bg);background-image:var(--ambient);overflow:hidden;transition:background-color 500ms var(--ease);
   touch-action:pan-y;-webkit-user-select:none;user-select:none}
 .ov::backdrop{background:transparent}
-.ov.ov--clear{background:transparent}
 .ov:focus{outline:none}
 .ov ::selection{background:var(--aqua-ghost);color:var(--ink)}
 
 .ov-frame{position:relative;display:flex;flex-direction:column;height:100%;
   padding:max(10px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));
   animation:ov-enter 420ms var(--ease) both}
-/* Scrims keep the header and panel legible over a bright figure without hiding it. */
-.ov--clear .ov-frame{background:
-  linear-gradient(to bottom,rgba(7,10,9,.72) 0,rgba(7,10,9,0) 150px),
-  linear-gradient(to top,rgba(7,10,9,.82) 0,rgba(7,10,9,.35) 38%,rgba(7,10,9,0) 62%)}
-.ov--text .ov-frame::after{content:"";flex:1 1 0}
+.ov-frame::after{content:"";flex:1 1 0}
 .ov--out .ov-frame{opacity:0;transition:opacity 300ms var(--ease)}
 @keyframes ov-enter{from{opacity:0}to{opacity:1}}
 
@@ -58,19 +51,14 @@ html.ov-open .top,html.ov-open .hero,html.ov-open main{opacity:0;visibility:hidd
 .ov-icon:disabled:hover{border-color:var(--glass-line);background-color:var(--panel-glass)}
 .ov-icon:disabled:active{transform:none}
 
-/* ---------- the figure's space; taps here advance ---------- */
-.ov-stage{flex:1 1 auto;min-height:0;cursor:pointer}
-.ov--text .ov-stage{flex:1 1 0}
+/* ---------- empty space above the panel; taps here advance ---------- */
+.ov-stage{flex:1 1 0;min-height:0;cursor:pointer}
 
 /* ---------- panel ---------- */
-.ov-panel{flex:none;width:100%;max-width:560px;margin:0 auto;max-height:min(56svh,520px);overflow:auto;overscroll-behavior:contain;
+.ov-panel{flex:none;width:100%;max-width:560px;margin:0 auto;max-height:min(74svh,680px);overflow:auto;overscroll-behavior:contain;
   background-color:var(--panel-glass);background-image:var(--glass-sheen);-webkit-backdrop-filter:var(--glass-filter);backdrop-filter:var(--glass-filter);
   border:1px solid var(--glass-border);border-radius:var(--r-lg);box-shadow:var(--glass-edge),var(--glass-shadow);
   scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
-.ov--text .ov-panel,.ov--summary .ov-panel{max-height:min(74svh,680px)}
-@media(min-width:900px) and (min-aspect-ratio:1/1){
-  .ov--clear .ov-panel{margin:0 auto 0 max(calc((100% - 1240px)/2),2vw);max-width:480px}
-}
 
 .ov-card{padding:24px 24px 8px;transition:opacity 300ms var(--ease),transform var(--dur-move) var(--ease-spring)}
 .ov-card.ov-in{opacity:0;transform:translateX(20px)}
