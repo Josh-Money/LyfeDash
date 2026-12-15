@@ -16,11 +16,8 @@ src/
   cards/muscles.js    weekly sets per muscle group
   cards/history.js    calendar heatmap + recent sessions
   main.js             boot: wires data -> model -> cards (owner: shell)
-  glow.js             muscle recency glow: workouts -> per-region level + detail (owner: glow, Phase 2)
-  hero/hero.js        3D figure behind the first screen, three.js via import map (owner: hero, Phase 2)
-  hero/hero.css       hero stage, region list and panel styles (owner: hero, Phase 2)
 build.mjs             concatenates src into dist/index.html (single file; no external scripts besides CDN)
-assets/hero.glb       figure built by blender/build_hero.py; build wraps it as base64 in dist/hero.json
+assets/stage.json     exercise patterns for the replay's move label; build inlines it as LD.stage
 test/*.test.mjs       node:test unit tests (node 22, no deps)
 data/                 raw Hevy snapshot, gitignored, NEVER embedded in the page
 ```
@@ -113,98 +110,27 @@ LD.data.goals  // { add, update, remove } persisted to db per user
 
 ---
 
-# Phase 2 — hero figure (3D) contract
+# Phase 3 — new-workout overlay contract
 
-Pipeline: **Blender authors, three.js renders.** `blender/build_hero.py` is run headless
-(`blender -b --factory-startup --python blender/build_hero.py -- --out assets/hero.glb`) and builds the
-figure procedurally (no downloaded meshes), then exports `assets/hero.glb`. The `.glb` is committed so CI
-does not need Blender. The artifact host does not serve `.glb`, so `node build.mjs` writes it as
-`dist/hero.json` = `{ "format": "glb-base64", "glb": "<base64>" }`; the artifact is published from files
-(`dist/index.html` + `dist/hero.json`) and the page fetches `hero.json` by relative path, decodes it and
-hands the bytes to `GLTFLoader.parseAsync`.
-
-## The .glb (owner: blender)
-
-- glTF 2.0 binary, Y-up, metres, figure ~1.80 m tall, feet on y=0, centred on x=z=0, **facing +Z**.
-- Style: faceted low-poly muscular mannequin, faceless. Flat-shaded (export split normals per face so it
-  stays faceted). Target ≤ 6k triangles total, file ≤ 300 KB, no textures.
-- **Every muscle region is its own mesh object** named `m__<region>__<side>` where side is `L`, `R` or `C`
-  (centre). A region may have several pieces: `m__abdominals__C`, `m__abdominals__C2`… (anything after the
-  second `__` is free). Regions (exact spelling):
-  `chest, front_delts, side_delts, rear_delts, biceps, triceps, forearms, traps, upper_back, lats,
-   lower_back, abdominals, glutes, quadriceps, hamstrings, adductors, abductors, calves, neck`
-- Everything else (head, hands, feet, pelvis, joints, torso filler) is named `b__<part>__<side>`.
-- Materials: one `skin` material shared by `b__` meshes; muscle meshes use material `muscle` (same base
-  colour). The page replaces materials at runtime, so colours in the file only matter for previews.
-- Armature `rig` with bones: `hips, spine, chest, neck, head, shoulder.L/R, upper_arm.L/R, forearm.L/R,
-  hand.L/R, thigh.L/R, shin.L/R, foot.L/R` (three.js strips the `.`, so names arrive as `shoulderL` etc.).
-  Meshes are **rigidly bone-parented** (no skin weights) so the export stays simple and posable.
-- Animations (glTF actions): `Idle` — 6 s seamless loop: breathing (chest/spine), small weight shift,
-  subtle arm sway. Exercise actions are added in Phase 3 (below) on the same rig.
-
-## Glow (owner: glow) — `src/glow.js`, `LD.glow`
-
-`LD.glow.compute(rawWorkouts, templates, now) -> { level: {region: 0..1}, detail: {region: Detail} }`
-- Per working set: primary muscle credit 1.0, each secondary 0.5, times recency `max(0, 1 - ageHours/72)`.
-- Hevy muscle -> regions: `shoulders` split by `deltSplit(title)` (front/side/rear weights summing to 1,
-  regex on exercise title: overhead/shoulder press/front raise -> front; lateral raise/upright row -> side;
-  reverse fly/face pull/rear delt -> rear; press/fly/dip/push-up -> front; row/pulldown/pull-up -> rear;
-  otherwise front .4 side .4 rear .2). `upper_back -> upper_back`, `lats -> lats`, `traps -> traps`,
-  `lower_back -> lower_back`, `full_body` -> nothing, `cardio/other` -> nothing; the rest 1:1.
-- `level = min(1, credit / 6)` (6 fresh sets = full glow).
-- `Detail = { setsWeek /* this Mon-start week, credit-weighted, 1 dp */, lastTrained: Date|null,
-  top: [{ title, best /* display string */ }] /* up to 3 exercises hitting it, most recent first */ }`.
-- Pure, no DOM; node-testable like model.js.
-
-## Hero (owner: hero) — `src/hero/hero.js` + `src/hero/hero.css`, `LD.hero`
-
-- `LD.hero.mount(el)` once; `LD.hero.update(glow, model, ctx)` on every data change (idempotent).
-- Loads three **0.187.0** from `https://cdn.jsdelivr.net/npm/three@0.187.0/` via an inline import map
-  (`three`, `three/addons/`), with dynamic `import()` so a failed load never breaks the cards.
-- Renders into a fixed full-viewport layer behind the page (`#hero-stage`). First screen = figure,
-  headline 2×2 over its lower edge. On scroll: figure stays fixed, fades to ~30% opacity and blurs.
-- Look: near-black ground, pale bone figure, flat shading, lime rim light; muscles glow lime by
-  `glow.level` (emissive intensity), smooth 400 ms transitions.
-- Idle: plays `Idle`, slow turn between front and back (yaw oscillates ±180° over ~24 s with eased holds).
-- Tap/click a muscle (only while the hero is in its first-screen state) -> panel with region name,
-  sets this week, last trained, top lifts. Keyboard: a visually hidden list of region buttons does the same.
-- Pause rendering when off-screen or `document.hidden`; under `prefers-reduced-motion` render one static
-  front pose (no idle, no turn), glow still applies.
-- Must render nothing broken with no WebGL, no network, or no .glb: the page simply has no figure.
-
----
-
-# Phase 3 — new-workout overlay + exercise animations contract
-
-Read `SPEC.md` → "New-workout overlay" and "Exercise animations" first. Phase 3 reuses the Phase 2 figure,
-rig and renderer: the overlay asks the hero to **perform**. It never builds a second three.js scene.
+Read `SPEC.md` → "New-workout overlay" first. The 3D figure was removed: the replay is text-only.
 
 ## Files added or changed
 
 ```
-assets/stage.json        patterns, variants, prop placement, cameras: the single source both Blender
-                         and the page read (owner: anim)
-blender/build_hero.py    + exercise actions and grip empties in assets/hero.glb (owner: blender)
-blender/build_props.py   new: builds assets/props.glb (owner: blender)
-assets/props.glb         equipment props; build wraps it as base64 in dist/props.json
+assets/stage.json        patterns and variants (owner: anim)
 src/anim.js              LD.anim: exercise -> pattern/variant matching, rep timing (owner: anim)
-src/glow.js              + LD.glow.regionsFor (owner: glow)
-src/hero/hero.js         + stage mode, perform(), props loading (owner: hero)
 src/overlay/overlay.js   LD.overlay: the full-screen replay (owner: overlay)
 src/overlay/overlay.css
 src/data.js              + seen and overrides callbacks, overrides persistence (owner: data)
 src/cards/history.js     + Replay button per recent session (owner: cards)
-src/main.js, build.mjs, scripts/check-dist.mjs   wiring, props.json, stage inline (owner: shell)
+src/main.js, build.mjs, scripts/check-dist.mjs   wiring, stage inline (owner: shell)
 test/anim.test.mjs       matching table below + timing curves
 ```
 
-Build order: `stage.json` first (it is the seam). Then blender, anim, glow, data in parallel. Then hero and
-overlay. Then shell wiring and the browser smoke test.
-
 ## Patterns (`assets/stage.json`)
 
-Each pattern is one Blender action of the same name. **Variants only change props, never the body**;
-an exercise that needs a different body position falls back to the closest pattern (accepted limitation).
+Each pattern names a move shown in the replay and the override picker. The props and cameras below are
+leftovers from the removed figure; only `label` and variant keys are read now.
 
 | Pattern (action) | Body | Fixed props | Variants (`hold` / cable) — **default first** | Camera |
 |---|---|---|---|---|
@@ -254,46 +180,6 @@ Schema:
 - `cable`: name of a pulley empty on `cable_stack` (`pulley_high | pulley_mid | pulley_low`). The page
   draws one thin line per hand (one line from the hold's centre for two-hand holds) from each stack's
   pulley to the hand. With two stacks, the left hand goes to the stack with `at[0] > 0`.
-- Placements are authored together with the poses: Blender reads `stage.json` to put the props in its
-  scene, so hands meet bars and the body meets benches. Change a placement → re-pose and rebuild.
-
-## Actions in `assets/hero.glb` (owner: blender)
-
-- One action per pattern, named exactly as the table. `Idle` is unchanged.
-- **2.0 s, three keys, LINEAR interpolation**: `t=0` = *contracted* pose (end of the lift, where the
-  lowering starts: lockout for presses, curled for curls, chin over bar for pull-ups, hands together for
-  flys); `t=1` = *stretched* pose (other end of the range); `t=2` = copy of `t=0`.
-  So `0→1` is always the eccentric and `1→2` the concentric. The page does the easing (below); do not
-  bake extra keys.
-- **Every bone is keyed in every key** (rotation), so switching actions never inherits a stale pose.
-  `hips` may also key location (and rotation) to lie down, sit, hang or plank; other bones rotation only.
-  Feet/seat/hands must meet the props at both keys within ~1 cm.
-- Grip empties: `x__grip__L` and `x__grip__R`, parented to `hand.L/R`, at the centre of the closed palm,
-  local +X along the grip axis (pointing out of the thumb side). Hands are modelled closed enough to hold a bar.
-- Budget: hero.glb **≤ 330 KB** (raised from 300 KB for the actions) and still ≤ 6k triangles. Each action
-  costs ~3.7 KB, mostly the JSON for its 20 channels (19 bone rotations + hips translation); the file is
-  near the limit, so new actions need space found elsewhere first. Samplers omit `interpolation`
-  (LINEAR is the glTF default).
-- Preview: `--preview-action <Name>` renders the `t=0` and `t=1` poses from the pattern's camera with its
-  default-variant props loaded from `assets/props.glb`, so contact can be checked by eye.
-
-## `assets/props.glb` (owner: blender) — `blender/build_props.py`
-
-- Same rules as the figure: glTF binary, Y-up, metres, flat-shaded faceted low-poly, no textures,
-  **≤ 3k triangles, ≤ 120 KB**. Material `prop` (the page recolours it).
-- One root object per prop, named `p__<prop>`: `bench_flat, bench_incline, bench_seat, bench_seat_low,
-  cable_stack, dip_bars, pullup_bar, barbell, dumbbell, handle, handle_v, bar_short, bar_long, rope`.
-- Fixed props: origin on the floor at the point `stage.json`'s `at` refers to, facing +Z like the figure.
-  `cable_stack` has child empties `x__pulley_high`, `x__pulley_mid`, `x__pulley_low` at the pulley exits.
-- Held props: origin at the grip centre, grip axis along local X. Two-hand props: origin at the bar's
-  centre, bar along X (the page places it at the midpoint of the two grip empties, X along L→R).
-  The other two axes: one-hand props take the grip empty's full orientation; two-hand props keep local +Y
-  as close as possible to the forearms' average "up" (the hand bones' +Y) after aligning X. Cable clips on
-  held props point local +Y (bars, rope) or +Z (handle, handle_v); they are decoration, the cable line is
-  drawn to the prop origin.
-- Fixed-prop origins (where `at` points) are recorded in each prop's `axis` note in `stage.json`.
-- `node build.mjs` writes `dist/props.json` = `{ "format": "glb-base64", "glb": "<base64>" }`, exactly like
-  `hero.json`; `check-dist` checks it byte for byte. The page fetches it lazily the first time the stage opens.
 
 ## `LD.anim` (owner: anim) — `src/anim.js`
 
@@ -374,42 +260,13 @@ ease-in-out cubic. `t mod 2.0 < 1.2` → `actionTime = ease(u/1.2)`; else `actio
 `pulse` = 0 at the stretched pose rising to 1 at the end of the concentric:
 `pulse = u < 1.2 ? 1 - ease(u/1.2) : ease((u-1.2)/0.8)`.
 
-## Glow addition (owner: glow)
-
-`LD.glow.regionsFor(template /* or null */, title) -> { region: weight }`: primary 1.0, each secondary 0.5,
-shoulders split by `deltSplit(title)`, clamped to 1, same mapping as `compute`. `compute` uses it internally
-so the two never drift. No template → `{}`.
-
-## Hero additions (owner: hero)
-
-```js
-LD.hero.stage(on: boolean) -> Promise<boolean>
-  // true: figure "steps forward": blur and fade go away, backdrop dims to near-black, figure moves
-  //   toward the camera over 600 ms, idle turn stops, rest glow hidden, region tap disabled.
-  // false: reverse over 600 ms, back to the scroll-driven hero state, Idle + turn resume.
-  // Resolves false (and does nothing) when there is no figure: the overlay then runs text-only.
-LD.hero.perform(spec | null) -> Promise<void>
-  // spec = { pattern, variant, regions: { region: weight } }. null = stand in Idle on the stage, no props.
-  // Swap: figure + props fade out 200 ms, swap action/props/camera, fade in 300 ms. No pose blending.
-```
-
-- Props load on the first `stage(true)` (fetch `props.json`, decode, `GLTFLoader.parseAsync`); while they
-  load, or if they fail, `perform` plays the action without props.
-- Camera presets frame the union of the figure's bounds at both keys plus the props, with 10% margin.
-  front = figure yaw 0, side = 90° (viewer sees the figure's left), three_quarter = 35°, back = 180°.
-- During a rep: drive the action with `mixer.setTime(LD.anim.rep(clock).actionTime)` (no `update`).
-  Each region in `regions` glows at `weight × (0.35 + 0.65 × pulse)`; other regions 0.
-- Reduced motion: `stage(on)` is instant both ways (no move toward the camera, no fade or blur transition;
-  backdrop dims at once); no rep loop; hold the `t=0` pose; glow steady at `0.8 × weight`; swaps are instant.
-- Same pause rules as Phase 2 (off-screen, `document.hidden`).
-
 ## Overlay (owner: overlay) — `src/overlay/overlay.js` + `overlay.css`, `LD.overlay`
 
 ```js
 LD.overlay.mount(el)
 LD.overlay.update(model, { seen: string[] | null, overrides, templates }, ctx)   // every data change, idempotent
   // templates: the same map LD.data hands to onWorkouts ({ [templateId]: { title, primary, secondary, equipment } });
-  // the overlay looks up templates[exercise.templateId] for LD.anim.match and LD.glow.regionsFor (missing -> null)
+  // the overlay looks up templates[exercise.templateId] for LD.anim.match (missing -> null)
 LD.overlay.play(workoutId, { replay: boolean })                     // replay: from History, ignores seen
 ```
 
@@ -423,8 +280,7 @@ Replay never calls `markSeen`.
 **Screens.**
 1. Header (all screens): `TITLE · Tue 1 Dec · 45 min` (`title` upper-cased, `ctx.fmt.date`, `ctx.fmt.min`).
 2. One screen per exercise in workout order: name, working sets as `12 × 40 kg/hand` (per-hand via
-   `ctx.fmt`, bodyweight shows reps only), lime **PB** badge if `exercise.pb`. Calls `LD.hero.perform` with
-   `LD.anim.match(...)` and `LD.glow.regionsFor(...)`; `pattern: null` → `perform(null)`.
+   `ctx.fmt`, bodyweight shows reps only), lime **PB** badge if `exercise.pb`, and the move label from `LD.anim.match(...)`.
 3. Summary: total volume (`ctx.fmt.kg(workout.volume)`), new PBs (exercises with `pb`, headline value from
    `model.exercises`), pinned goals with progress bars (`model.goals.pinned`), and `+N more sessions since you
    last checked` when `N > 0` (not on replay). Closes itself after 6 s or on tap; the dashboard fades back in.
@@ -435,13 +291,11 @@ override picker pauses too. Keyboard: → / Space next, ← previous, Esc = Skip
 
 **Override picker.** Small text button "Wrong move?" on exercise screens opens a list of
 `LD.anim.patterns()` labels plus "Automatic". Choosing one calls `LD.data.overrides.set(templateId,
-pattern | null)` and re-performs immediately. Keyed by `templateId`, so it applies to every session.
+pattern | null)` and updates the move label immediately. Keyed by `templateId`, so it applies to every session.
 
 **Rules.** Full-screen `<dialog>` (`showModal`, focus starts on Skip, focus returns to the opener on close),
-exercise changes announced with `aria-live="polite"`. Overlay panels sit over the stage on dark translucent
-panels; the figure stays visible above them in the upper part of the screen. Lime only for the PB badge,
-goal progress and muscle glow. All data via `textContent`. Works at 360 px wide. Works with no figure
-(text-only screens, same timing).
+exercise changes announced with `aria-live="polite"`. Text on a dark glass panel over a near-black screen. Lime only
+for the PB badge and goal progress. All data via `textContent`. Works at 360 px wide.
 
 ## Data additions (owner: data)
 

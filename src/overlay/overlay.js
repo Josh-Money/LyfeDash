@@ -1,8 +1,6 @@
-/* LyfeDash new-workout overlay: a full-screen replay of one session, performed by the hero figure.
+/* LyfeDash new-workout overlay: a full-screen, text-only replay of one session.
  * Plain browser script. Exposes LD.overlay = { mount, update, play } (+ pure helpers for node tests).
- * The figure lives in the hero's fixed layer behind everything; this dialog is transparent over it
- * and carries the words on dark panels in the lower part of the screen. Every call into LD.hero,
- * LD.anim, LD.glow and LD.data is guarded: a missing or failing module leaves a text-only replay. */
+ * Every call into LD.anim and LD.data is guarded: a missing or failing module leaves the replay working. */
 (function () {
   'use strict';
   var root = typeof window !== 'undefined' ? window : {};
@@ -11,7 +9,6 @@
   var STEP_MS = 4000;       // exercise screens
   var SUMMARY_MS = 6000;    // summary closes itself
   var UNSEEN_DAYS = 14;
-  var HERO_WAIT_MS = 5000;  // how long an auto-play waits for the figure to finish loading
   var EXIT_MS = 320;
 
   /* ---------------- pure helpers (node-tested) ---------------- */
@@ -105,7 +102,7 @@
     el: null, dlg: null,
     model: null, seen: null, overrides: {}, templates: {}, ctx: null,
     handled: {},          // workout ids auto-played or dismissed this page load
-    pending: false,       // an auto-play is waiting (hero loading / tab hidden)
+    pending: false,       // an auto-play is waiting (short delay / tab hidden)
     open: false, run: null
   };
   var reduced = root.matchMedia ? root.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
@@ -113,7 +110,7 @@
   function stateOf() {
     var r = S.run;
     return { open: S.open, workoutId: r ? r.w.id : null, screen: r ? r.i : -1, screens: r ? r.n + 1 : 0,
-      paused: r ? r.paused : false, figure: r ? r.figure : false, picker: !!(r && r.picker), handled: Object.keys(S.handled) };
+      paused: r ? r.paused : false, picker: !!(r && r.picker), handled: Object.keys(S.handled) };
   }
 
   function safe(fn, fallback) {
@@ -206,24 +203,14 @@
     if (!p) return;
     if (document.hidden) { S.pending = true; return; }
     S.pending = true;
-    whenHeroSettled(function () {
+    setTimeout(function () {
       S.pending = false;
       if (S.open) return;
       var again = pick(S.model && S.model.workouts, S.seen, (S.model && S.model.now) || new Date(), S.handled);
       if (!again) return;
       again.unseen.forEach(function (id) { S.handled[id] = true; });
       start(again.id, { replay: false, unseen: again.unseen, more: again.more });
-    });
-  }
-
-  // Give the figure a moment to finish loading so the first replay is performed, not text-only.
-  function whenHeroSettled(cb) {
-    var t0 = Date.now();
-    (function poll() {
-      var st = has(LD, ['hero', 'state']) ? safe(function () { return LD.hero.state(); }, null) : null;
-      if (!st || st.status !== 'loading' || Date.now() - t0 > HERO_WAIT_MS) setTimeout(cb, 600);
-      else setTimeout(poll, 150);
-    })();
+    }, 600);
   }
 
   function play(workoutId, opts) {
@@ -249,7 +236,7 @@
     var r = S.run = {
       w: w, fmt: fmt, stats: stats, replay: o.replay, unseen: o.unseen, more: o.more,
       n: (w.exercises || []).length, i: -1, paused: false, picker: false,
-      timer: null, due: 0, left: 0, figure: false, staging: true,
+      timer: null, due: 0, left: 0,
       opener: document.activeElement, done: null
     };
     var promise = new Promise(function (res) { r.done = res; });
@@ -265,35 +252,13 @@
     d.querySelector('.ov-screen').replaceChildren();
     d.querySelector('.ov-live').textContent = '';
     setPauseUi(false);
-    // Optimistic: with a figure on the page the dialog starts clear so its step forward is visible.
-    var heroOn = document.documentElement.classList.contains('hero-on') && has(LD, ['hero', 'stage']);
-    d.classList.toggle('ov--clear', heroOn);
-    d.classList.toggle('ov--text', !heroOn);
     d.classList.remove('ov--out');
     document.documentElement.classList.add('ov-open');
     try { d.showModal(); } catch (e) { d.setAttribute('open', ''); }
     d.querySelector('.ov-skip').focus();
 
-    var staged = heroOn ? Promise.resolve(safe(function () { return LD.hero.stage(true); }, false)).catch(function () { return false; })
-      : Promise.resolve(false);
-    staged.then(function (ok) {
-      if (S.run !== r) return;
-      r.figure = !!ok;
-      r.staging = false;
-      d.classList.toggle('ov--clear', r.figure);
-      d.classList.toggle('ov--text', !r.figure);
-      go(0);
-    });
+    go(0);
     return promise;
-  }
-
-  function perform(spec) {
-    var r = S.run;
-    if (!r || !r.figure || !has(LD, ['hero', 'perform'])) return;
-    safe(function () {
-      var p = LD.hero.perform(spec);
-      if (p && p.catch) p.catch(function (e) { console.warn('LyfeDash overlay: perform', e); });
-    });
   }
 
   function matchFor(ex) {
@@ -302,17 +267,9 @@
     return { tpl: tpl, m: m || { pattern: null, variant: null, source: 'none' } };
   }
 
-  function performExercise(ex) {
-    var mt = matchFor(ex);
-    if (!mt.m.pattern) { perform(null); return mt.m; }
-    var regions = has(LD, ['glow', 'regionsFor']) ? safe(function () { return LD.glow.regionsFor(mt.tpl, ex.title); }, {}) : {};
-    perform({ pattern: mt.m.pattern, variant: mt.m.variant, regions: regions || {} });
-    return mt.m;
-  }
-
   function go(i) {
     var r = S.run;
-    if (!r || r.staging) return;
+    if (!r) return;
     if (i < 0) i = 0;
     if (i > r.n) { finish('done'); return; }
     if (r.picker) closePicker(false);
@@ -333,7 +290,6 @@
     var live = S.dlg.querySelector('.ov-live');
     live.textContent = i < r.n ? liveText(r.w.exercises[i], i, r.n, !!(r.stats[r.w.exercises[i].templateId] || {}).perHand, r.fmt)
       : 'Summary. ' + S.dlg.querySelector('#ov-screen-h').textContent + '.';
-    if (i < r.n) performExercise(r.w.exercises[i]); else perform(null);
     arm(i < r.n ? STEP_MS : SUMMARY_MS);
     paintSteps();
   }
@@ -365,7 +321,7 @@
     if (want === r.paused) return;
     r.paused = want;
     if (want) { clearTimeout(r.timer); r.left = Math.max(0, r.due - Date.now()); }
-    else if (!r.staging) {
+    else {
       r.due = Date.now() + r.left;
       r.timer = setTimeout(function () { if (S.run === r && !r.paused) go(r.i + 1); }, r.left);
     }
@@ -407,9 +363,6 @@
         var p = LD.data.markSeen(r.unseen.slice());
         if (p && p.catch) p.catch(function (e) { console.warn('LyfeDash overlay: markSeen', e); });
       });
-    }
-    if (r.figure && has(LD, ['hero', 'stage'])) {
-      safe(function () { var p = LD.hero.stage(false); if (p && p.catch) p.catch(function () {}); });
     }
     var d = S.dlg;
     d.classList.add('ov--out');
@@ -571,7 +524,7 @@
   function choose(ex, pattern) {
     var r = S.run;
     if (!r) return;
-    // Apply locally at once so the figure re-performs now; the data layer's onOverrides confirms later.
+    // Apply locally at once; the data layer's onOverrides confirms later.
     var next = Object.assign({}, S.overrides || {});
     if (pattern) next[ex.templateId] = pattern; else delete next[ex.templateId];
     S.overrides = next;
@@ -581,7 +534,7 @@
         if (p && p.catch) p.catch(function (e) { console.warn('LyfeDash overlay: override', e); });
       });
     }
-    var m = performExercise(ex);
+    var m = matchFor(ex).m;
     var moveEl = S.dlg.querySelector('.ov-card .ov-move');
     if (moveEl) moveEl.textContent = m.pattern ? moveLabel(m.pattern) : 'No move for this one yet';
     renderPickerList();
