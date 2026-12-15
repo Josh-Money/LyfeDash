@@ -1,4 +1,5 @@
-/* This week: four stat tiles of glass (tokens.css .glass, spotlight border from spot.js), directly over the figure. */
+/* This week: four stat tiles of glass (tokens.css .glass, spotlight border from spot.js). The Weekly streak tile is
+   the featured one: it carries the muscle minion, full width on phones and the wide first tile on desktop. */
 .hl,.hl:hover{padding:0;background:transparent;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;animation:none}
 .hl::before,.hl::after{content:none}
 .hl h2{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -70,9 +71,28 @@
   box-shadow:0 0 12px rgba(var(--aqua-rgb),.45);transition:transform .35s var(--ease-pop)}
 @container (max-width:200px){.hl-seg button{padding:0 6px;min-width:0}}
 
-/* Weekly streak: the minion agent draws into .hl-minion and owns the tile's click. */
-.hl-streak{overflow:visible}
+/* Weekly streak = the minion's tile. The minion agent draws into .hl-minion (sprite + LV bar + Gains) and owns
+   the tile's click. Featured: first, wider, label and streak on the left, a big sprite on the right. */
+.hl-streak{overflow:visible;order:-1;grid-column:1/-1;min-height:184px;display:grid;grid-template-columns:minmax(0,1fr) auto;
+  grid-template-rows:auto 1fr;column-gap:12px;align-items:end;
+  background-image:radial-gradient(120% 90% at 85% 100%,rgba(var(--aqua-rgb),.10),transparent 60%)}
+.hl-streak>.hl-lab{grid-column:1;grid-row:1;align-self:start}
+.hl-streak>.hl-val{grid-column:1;grid-row:2}
+.hl-streak .hl-big{font-size:clamp(64px,16vw,96px)}
+.hl-streak>.hl-minion{grid-column:2;grid-row:1/3;align-self:stretch}
 .hl-minion:empty{display:none}
+.hl-streak .mn-slot{height:100%;flex-direction:column;align-items:center;justify-content:flex-end;gap:8px}
+.hl-streak .mn-mini{width:120px;height:120px}
+.hl-streak .mn-mini.is-egg canvas{width:84px;height:84px;margin:24px auto 0}
+.hl-streak .mn-foot{flex:none;width:156px;align-items:stretch;padding-bottom:0}
+.hl-streak .mn-cta{text-align:center}
+@media(max-width:600px){.hl-streak .mn-mini{width:104px;height:104px}.hl-streak .mn-mini.is-egg canvas{width:72px;height:72px;margin-top:20px}
+  .hl-streak .mn-foot{width:146px}}
+/* The other three tiles: two up on phones with Avg session full width; one row of three from 600px;
+   from 1000px the minion takes the first, wider column of a single row. */
+.hl-cell[data-tile="avg"]{grid-column:1/-1}
+@media(min-width:600px){.hl-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.hl-cell[data-tile="avg"]{grid-column:auto}}
+@media(min-width:1000px){.hl-grid{grid-template-columns:minmax(0,1.7fr) repeat(3,minmax(0,1fr))}.hl-streak{grid-column:auto}}
 
 /* Freshness: the live dot. Lime only when the data is live. */
 .hl-fresh{display:inline-flex;margin:12px 0 0;padding:6px 12px 6px 10px;border-radius:var(--r-pill);font-size:var(--fs-meta);color:var(--ink-2);align-items:center;gap:8px;

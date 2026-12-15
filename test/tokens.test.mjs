@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 const src = fileURLToPath(new URL('../src/', import.meta.url));
 const tokens = readFileSync(join(src, 'tokens.css'), 'utf8');
-const css = ['tokens.css', 'shell.css', 'spot.css', ...readdirSync(join(src, 'cards')).filter((f) => f.endsWith('.css')).map((f) => 'cards/' + f), 'hero/hero.css']
+const css = ['tokens.css', 'shell.css', 'spot.css', ...readdirSync(join(src, 'cards')).filter((f) => f.endsWith('.css')).map((f) => 'cards/' + f)]
   .filter((f) => existsSync(join(src, f)))
   .map((f) => [f, readFileSync(join(src, f), 'utf8')]);
 

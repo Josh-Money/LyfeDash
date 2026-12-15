@@ -33,9 +33,5 @@
 /* Behind the docked logo: page content fades out under a short scrim instead of running into the wordmark. */
 .ld-scrim{position:fixed;inset:0 0 auto 0;z-index:15;height:96px;pointer-events:none;opacity:0;background:linear-gradient(var(--bg) 35%,rgba(7,10,9,0))}
 
-/* The figure's fixed stage rides up with the hero screen while the intro is still on screen, then stays put.
-   (translate is a separate property from hero.css's opacity/filter; the staged overlay always sits in place.) */
-.hero-on #hero-stage:not(.staged){translate:0 var(--ld-hero-shift,0px)}
-
 .ld-intro-past .ld-cue svg{animation:none}
 @media(prefers-reduced-motion:reduce){.ld-gem svg,.ld-cue svg{animation:none}}

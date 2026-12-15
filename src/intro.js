@@ -1,8 +1,6 @@
 // LD.intro: the opening screen. The logo (h1 .ld-logo, fixed) starts centred and large over an empty first
 // screen with the tagline and a chevron; scrolling through that screen shrinks it into the top-left corner at
 // its normal size, fades the tagline and chevron, and fades in a scrim behind the docked logo. Reversible.
-// The figure's stage (#hero-stage, fixed) is shifted down by the part of the intro still on screen, so the
-// figure rises with the hero screen and then stays fixed (CSS var --ld-hero-shift, read in intro.css).
 (function () {
   const LD = (window.LD = window.LD || {});
   const DOCK = 0.75; // the logo is docked after 75% of the intro's height of scroll
@@ -34,7 +32,6 @@
     const y = window.scrollY;
     const h = offset();
     const p = clamp01(y / Math.max(1, h * DOCK));
-    document.documentElement.style.setProperty('--ld-hero-shift', Math.max(0, h - y).toFixed(1) + 'px');
     if (Math.abs(p - S.p) < 0.0005) return;
     S.p = p;
     const k = Math.pow(1 - p, 3); // 1 - easeOutCubic(p)

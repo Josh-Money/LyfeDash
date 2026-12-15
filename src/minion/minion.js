@@ -137,7 +137,7 @@
     slot.classList.add('mn-slot');
     var a = d.active, mini = document.createElement('span'), cv = document.createElement('canvas'), foot = document.createElement('span');
     mini.className = 'mn-mini' + (a ? '' : ' is-egg'); mini.setAttribute('aria-hidden', 'true');
-    cv.className = 'mn-px'; cv.setAttribute('data-size', '72'); mini.appendChild(cv);
+    cv.className = 'mn-px'; cv.setAttribute('data-size', '128'); mini.appendChild(cv);
     foot.className = 'mn-foot'; foot.setAttribute('aria-hidden', 'true');
     if (a) {
       foot.innerHTML = '<span class="mn-lv">LV ' + a.level + ' · ' + esc(a.form.toUpperCase()) + '</span>' +
