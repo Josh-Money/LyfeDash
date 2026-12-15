@@ -1,68 +1,113 @@
-# LyfeDash — Workout Dashboard Spec
+# LyfeDash: Hevy Labs Entry Spec
 
-Agreed 2026-12-01 (grilling session).
+Agreed 2026-12-15 in a grilling session. This replaces the 2026-12-01 dashboard spec, which is in git history. The title is not decided yet: "Pixl Gains" was rejected and "Plus One" proposed. The working name stays LyfeDash.
 
-## Delivery
-- **Form:** private claude.ai Artifact; source files kept in `LyfeDash/`.
-- **Data:** snapshot baked in at publish (instant first paint) **+ live refresh** via the Hevy connector (`mcp` capability, server `"Hevy"`, tool `get_user_workouts`) on open and every few minutes while open.
-  - Cache full history; on load fetch only the newest page(s).
-  - Must degrade gracefully if the connector is denied/slow — snapshot still renders.
-- **Persistence:** artifact `db`, per-user (`data/users/<id>/...`) — pinned goals, seen-workout ids, exercise→animation overrides.
-- **Hevy Pro:** user is *not* Pro, so the official REST API/webhooks are out; the connector route doesn't need it.
+## Pitch
+A Hevy add-on that writes your next target into your Hevy routines. Hitting targets levels up six pixel creatures, the Gainlings ("the Swole Six").
+- **Competition:** Hevy Labs, **Utility** category. Submissions close 2027-01-16.
+- **Core:** the progressive-overload engine. The Gainlings are its scoreboard.
+- **What's different:** apps that suggest your next set and apps that give XP per muscle already exist (NextSet, GymLevels). This entry is different because it works *inside Hevy*: it writes targets into the user's existing routines and replays their real Hevy history.
 
-## PBs (per exercise)
-- **Headline:** heaviest weight.
-- **Bodyweight moves** (Pull Up, Push Up, etc.): most reps.
-- **Secondary:** estimated 1RM (Epley) and best set volume (weight × reps).
-- **Not tracked:** rep PBs at a given weight.
-- Warm-up sets excluded from PBs.
-- **Dumbbell exercises** (`(Dumbbell)` in title): Hevy data is the combined weight → display **per dumbbell** (÷2), e.g. "40 kg/hand".
+## Platform
+- **Front end:** the static `dist/` from `node build.mjs`, hosted on a static host (Cloudflare Pages, Netlify or Vercel). Not a claude.ai artifact.
+- **Back end:** Supabase.
+  - **Edge functions:** OAuth code exchange and token refresh, the `workout.created` webhook, and routine writes.
+  - **Postgres:** per-user tokens, XP, Gains, cosmetics and other Gainling state, rep-range confirmations, the change log for undo, and pending prompts.
+- **Hevy OAuth app:**
+  - **Scopes:** `read-workout`, `read-routine`, `modify-routine`, `read-exercise`.
+  - **Before review:** it works for 10 accounts. It is submitted for review once the app is built.
+  - **Open question for Hevy:** how long review takes, and whether judges count toward the 10 accounts.
+- **OAuth details:**
+  - The client secret stays server-side only.
+  - Store `user_id` with the tokens. Access tokens last 1 hour. Refresh tokens are single-use: save the new one before using the new access token.
+- **Webhook:**
+  - Verify `Hevy-Signature` (HMAC-SHA256 of the raw body, keyed with the client secret).
+  - Reply `200` within 5 s.
+  - Deduplicate on `workoutId`, because Hevy retries.
+- **Rate limits:**
+  - 1,000 requests per 5 min per IP, shared by every user on our server.
+  - `PUT /v1/routines/{routineId}`: 20 per 5 min per account.
+  - Scheduled syncs run at a random minute, not on the hour.
+- **Incremental sync:** use `GET /v1/workouts/events` after the first full fetch.
+- **The existing artifact is frozen** as the owner's private version. `dist/seed.json` is demo data. It backs the screenshots and a demo mode (`?demo`), so visitors can look around before connecting Hevy.
 
-## Goals
-- **Pinned goals** set and edited by the user on the page (e.g. "Bench 120 kg", "15 pull-ups", "4 sessions/week"), with progress bars.
-- **Auto-suggested next target** for every other exercise (next sensible increment / round number), with projected date at current pace.
+## Overload engine
+- **Rule:** double progression within the exercise's rep range (Hevy routine set `rep_range` `{start, end}`).
+  - All working sets reached `end` at the current weight → next target: add weight, reps at `start`.
+  - Otherwise → next target: same weight, +1 rep on the lowest set.
+- **Working sets:** only `normal` and `failure` sets. `warmup` and `dropset` are ignored.
+- **Weight jumps:**
+  - Barbell: +2.5 kg.
+  - Dumbbell: +1 kg per hand (Hevy stores the combined weight, so +2 kg in data).
+  - Machine and cable: +2.5 kg.
+  - Every exercise has an override.
+- **Stall:** 3 sessions *on that exercise* with no added rep or weight. A stall triggers a prompt with three choices: deload (about 10%, pre-selected), hold, or change the rep range. Nothing is written until the user chooses.
+- **Writes:**
+  - After each workout (from the webhook), write the next targets into the routine. Opt-in per routine.
+  - Re-read the routine immediately before every `PUT`, so edits made in Hevy are never overwritten. Notes, supersets and rest times must survive the round trip.
+  - Every write is logged as a change ("Bench 80 → 82.5 kg, you hit 3×8") with an undo.
+- **Workouts not done from a routine:** they earn XP but get no written targets.
 
-## Layout (phone-first, scales to 2–3 cols on desktop)
-1. New-workout overlay (see below)
-2. Headline numbers (2×2): sessions this week/month, weekly streak, weekly volume vs last week, avg session length
-3. PB board: card per exercise — heaviest weight headline, e1RM + best set volume, date, sparkline; swipeable on phone
-4. Goals: pinned, then suggested
-5. Weekly sets per muscle group (chest, back, shoulders, biceps, triceps, legs)
-6. History: calendar heatmap + expandable recent sessions (with Replay)
-- Out of scope for now: RPE trends, bodyweight, cardio.
+## Rep-range setup
+- It happens **after** the history replay, never before the user has seen something.
+- There is one card per routine with every exercise's range inferred from recent history. A single **"Looks right"** confirms the whole routine; tapping a row edits just that exercise.
+  - Confirmed ranges are written back into the routine's `rep_range`.
+  - A routine that is skipped stays off.
+- Exercises that already have a `rep_range` in Hevy are never asked about.
+- **New exercise added to a routine:** on the next visit, a card in the Next session section asks for only that exercise's range. It never blocks the page.
+  - It is detected by comparing the routine with the last version LyfeDash saw.
+  - With no history the suggestion is 8–12.
+  - Until it is answered, that exercise gets no target.
 
-## Hero figure (background "animatronic" human)
-- **Real-time 3D** (three.js / WebGL), flat-shaded **faceted low-poly mannequin**: faceless, pale tones, muscular, dynamic — style reference: user's inspiration images (faceted mannequin, rim light, floating gym props). Colours still follow the dashboard scheme (near-black + lime).
-- Source: **CC0, rigged** human base model, split into muscle regions. Fallback if none suitable: hand-drawn 2D low-poly SVG figure (front/back).
-- Idle: breathing, weight shifts, slow turn between front and back.
-- **Muscle glow (lime):** brightness = recency × volume, fading over **72 h**.
-  - Credit per set: primary muscle 1.0, each secondary 0.5 (Hevy's `primary_muscle_group` / `secondary_muscle_groups`).
-  - Regions follow Hevy's muscle list, except **shoulders split into front / side / rear delts** via a manual mapping of the user's exercises.
-- Tap a muscle (hero state only) → sets this week, last trained, top lifts/PBs for it.
-- **Layout:** first screen = full-height figure with the 2×2 headline numbers over its lower edge. On scroll the figure stays fixed, fades to ~30% and blurs; cards slide over on dark translucent panels.
-- Pause rendering when off-screen / tab hidden; static figure under `prefers-reduced-motion`.
+## Gainlings (the Swole Six)
+- **The six** are all owned from the start:
 
-## New-workout overlay
-- Full-screen; header "PULL A · Tue 1 Dec · 45 min".
-- **Performed by the same 3D figure** (it steps forward from the backdrop), with low-poly faceted equipment props; animations keyframed on the rig (2–3 key poses per exercise, eased). Replaces the 2D silhouettes.
-- One exercise at a time: animated figure, name, sets, PB badge if any.
-- Auto-advance ~4 s; tap/swipe to advance; Skip closes.
-- Ends on summary card: total volume, new PBs, goal progress → fades into dashboard.
-- Multiple unseen workouts: play **only the latest**; summary notes "+N more sessions since you last checked".
-- Marked seen on finish or skip. Replay available from history.
+  | Gainling | Muscle group |
+  |---|---|
+  | Chesty | Chest |
+  | Wingman | Back |
+  | Boulder | Shoulders |
+  | Guns | Arms |
+  | Quadzilla | Legs |
+  | Abby | Abs |
 
-## Exercise animations
-- Equipment props: bench, barbell, dumbbells, cable stack, pull-up bar, dip bars, pec deck.
-- Working muscles glow lime during the rep; ~2 s rep cycle, eased (slow eccentric, faster concentric).
-- ~10 base movement patterns with equipment variants: flat/incline press, overhead press, fly, pushdown/extension, lateral raise, dip, row, pulldown/pull-up, curl, shrug (+ reverse fly, push-up).
-- Unmatched exercises fall back to closest pattern; user can override mapping on the page.
+- **Naming:** the UI never says "minion". The code may keep `minion` internally.
+- **Mapping Hevy muscle groups:**
+  - Arms = biceps, triceps, forearms.
+  - Back = lats, upper back, lower back, traps.
+  - Legs = quads, hamstrings, glutes, calves, adductors, abductors.
+  - Abs = abdominals.
+  - Shoulders and chest map directly.
+  - Neck and cardio earn nothing.
+- **XP:**
+  - A target hit (+1 rep or added weight compared with the last session on that exercise) earns 1.0 for the exercise's `primary_muscle_group` and 0.5 for each of its `secondary_muscle_groups`.
+  - A new all-time PB gives a bonus to that exercise's group.
+  - Hitting the weekly session goal gives a bonus to all six.
+  - **XP is never lost.** Deloads, stalls and missed weeks don't remove it.
+- **Mood:** a Gainling is **tired** when its muscle group wasn't trained this week. That is the neglect signal.
+- **Kept from the current build:** Gains (the currency), cosmetics, the legend shelf and the weekly goal setting (2–7 sessions, Monday to Sunday).
+- **First connection:** the full history is replayed, so all six level up on screen in about 15 s.
+- **Detail view (tap a Gainling):** level, XP, sets this week compared with last week, and top lifts for its muscle group.
+
+## Home screen (top to bottom)
+1. **Swole Six**: all six with level and mood, and a single stats line underneath (streak, sessions this week, volume).
+2. **Next session**: the routine expected next, with its targets. Stall and new-exercise prompts appear here as cards.
+3. **Recent changes**: the log of routine writes, each with an undo.
+4. **PB board**:
+   - The headline is the heaviest weight. Bodyweight moves use most reps instead.
+   - Secondary figures are e1RM (Epley) and best set volume.
+   - Warm-ups are excluded.
+   - Dumbbell exercises show weight per hand (÷2).
+   - The board must be generic for any user. The hardcoded `PB_FIXED` / `PB_ALLOW` picks go.
+5. **Recent sessions**.
+
+**Cut:** the 3D figure and exercise animations (already removed), the goals card, the calendar heatmap, the headline numbers card (the Swole Six stats line replaces it), and the sets-per-muscle card (folded into the Gainling detail view).
 
 ## Visual style
-- Dark, high-contrast; near-black background.
-- Single accent: **electric lime** — reserved for PBs, muscle glow, goal progress.
-- Condensed athletic display face for big numbers; neutral readable sans for body.
-- Build with the impeccable / ui-ux-pro-max design skills.
+- Dark, high contrast, near-black background. Electric lime is the accent.
+- The Gainlings are pixel sprites (`src/minion/sprites.js`), one colour each.
+- Phone-first, scaling up to 2–3 columns on desktop. Respect `prefers-reduced-motion`.
 
-## Observed data notes
-- Split: Push A/B, Pull A/B; ~40 workouts total (4 pages × 10); no recent leg work.
-- Units: kg, km.
+## Submission (by 2027-01-16)
+- Live link, public repo, three screenshots, and the intake form at developers.hevy.com/labs.
+- One category: Utility. Staff favorite and Community choice need no separate entry.

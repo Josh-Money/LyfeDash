@@ -1,0 +1,92 @@
+[
+  {
+    "id": "r-push",
+    "title": "Push A",
+    "folder_id": null,
+    "updated_at": "2026-11-20T10:00:00Z",
+    "created_at": "2026-10-01T10:00:00Z",
+    "exercises": [
+      {
+        "index": 0, "title": "Bench Press (Barbell)", "exercise_template_id": "T-BENCH", "superset_id": null, "rest_seconds": 120,
+        "notes": "Pause on the chest.",
+        "pinned_notes": [{ "id": "11111111-1111-4111-8111-111111111111", "content": "Pause on the chest.", "created_at": "2026-10-01T10:00:00Z" }],
+        "sets": [
+          { "index": 0, "type": "warmup", "weight_kg": 40, "reps": 10, "rep_range": null, "distance_meters": null, "duration_seconds": null, "custom_metric": null },
+          { "index": 1, "type": "normal", "weight_kg": 80, "reps": 8, "rep_range": { "start": 6, "end": 8 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null },
+          { "index": 2, "type": "normal", "weight_kg": 80, "reps": 8, "rep_range": { "start": 6, "end": 8 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null },
+          { "index": 3, "type": "normal", "weight_kg": 80, "reps": 8, "rep_range": { "start": 6, "end": 8 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null }
+        ]
+      },
+      {
+        "index": 1, "title": "Incline Bench Press (Dumbbell)", "exercise_template_id": "T-INCDB", "superset_id": 0, "rest_seconds": 90,
+        "notes": null, "pinned_notes": [],
+        "sets": [
+          { "index": 0, "type": "normal", "weight_kg": 48, "reps": 10, "rep_range": null, "distance_meters": null, "duration_seconds": null, "custom_metric": null },
+          { "index": 1, "type": "normal", "weight_kg": 48, "reps": 10, "rep_range": null, "distance_meters": null, "duration_seconds": null, "custom_metric": null },
+          { "index": 2, "type": "normal", "weight_kg": 48, "reps": 10, "rep_range": null, "distance_meters": null, "duration_seconds": null, "custom_metric": null }
+        ]
+      },
+      {
+        "index": 2, "title": "Assisted Dip (Machine)", "exercise_template_id": "T-ADIP", "superset_id": 0, "rest_seconds": 90,
+        "notes": null, "pinned_notes": [],
+        "sets": [
+          { "index": 0, "type": "normal", "weight_kg": 20, "reps": 8, "rep_range": { "start": 8, "end": 12 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null },
+          { "index": 1, "type": "normal", "weight_kg": 20, "reps": 8, "rep_range": { "start": 8, "end": 12 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null },
+          { "index": 2, "type": "normal", "weight_kg": 20, "reps": 8, "rep_range": { "start": 8, "end": 12 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null }
+        ]
+      },
+      {
+        "index": 3, "title": "Plank", "exercise_template_id": "T-PLANK", "superset_id": null, "rest_seconds": 60,
+        "notes": null, "pinned_notes": [],
+        "sets": [
+          { "index": 0, "type": "normal", "weight_kg": null, "reps": null, "rep_range": null, "distance_meters": null, "duration_seconds": 60, "custom_metric": null }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "r-legs",
+    "title": "Legs & Pull",
+    "folder_id": 7,
+    "updated_at": "2026-11-21T10:00:00Z",
+    "created_at": "2026-10-01T10:00:00Z",
+    "exercises": [
+      {
+        "index": 0, "title": "Squat (Barbell)", "exercise_template_id": "T-SQUAT", "superset_id": null, "rest_seconds": 180,
+        "notes": null, "pinned_notes": [],
+        "sets": [
+          { "index": 0, "type": "normal", "weight_kg": 100, "reps": 5, "rep_range": { "start": 3, "end": 5 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null },
+          { "index": 1, "type": "normal", "weight_kg": 100, "reps": 5, "rep_range": { "start": 3, "end": 5 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null },
+          { "index": 2, "type": "normal", "weight_kg": 100, "reps": 5, "rep_range": { "start": 3, "end": 5 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null }
+        ]
+      },
+      {
+        "index": 1, "title": "Bicep Curl (Dumbbell)", "exercise_template_id": "T-CURLDB", "superset_id": null, "rest_seconds": 60,
+        "notes": null,
+        "pinned_notes": [{ "id": "22222222-2222-4222-8222-222222222222", "content": "No swinging.", "created_at": "2026-10-01T10:00:00Z" }],
+        "sets": [
+          { "index": 0, "type": "normal", "weight_kg": 24, "reps": 10, "rep_range": { "start": 10, "end": 12 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null },
+          { "index": 1, "type": "normal", "weight_kg": 24, "reps": 10, "rep_range": { "start": 10, "end": 12 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null },
+          { "index": 2, "type": "normal", "weight_kg": 24, "reps": 10, "rep_range": { "start": 10, "end": 12 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null }
+        ]
+      },
+      {
+        "index": 2, "title": "Pull Up", "exercise_template_id": "T-PULLUP", "superset_id": null, "rest_seconds": 120,
+        "notes": null, "pinned_notes": [],
+        "sets": [
+          { "index": 0, "type": "normal", "weight_kg": null, "reps": 8, "rep_range": { "start": 6, "end": 10 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null },
+          { "index": 1, "type": "normal", "weight_kg": null, "reps": 8, "rep_range": { "start": 6, "end": 10 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null },
+          { "index": 2, "type": "normal", "weight_kg": null, "reps": 8, "rep_range": { "start": 6, "end": 10 }, "distance_meters": null, "duration_seconds": null, "custom_metric": null }
+        ]
+      },
+      {
+        "index": 3, "title": "Lateral Raise (Dumbbell)", "exercise_template_id": "T-LATRAISE", "superset_id": null, "rest_seconds": 60,
+        "notes": null, "pinned_notes": [],
+        "sets": [
+          { "index": 0, "type": "normal", "weight_kg": 16, "reps": 12, "rep_range": null, "distance_meters": null, "duration_seconds": null, "custom_metric": null },
+          { "index": 1, "type": "normal", "weight_kg": 16, "reps": 12, "rep_range": null, "distance_meters": null, "duration_seconds": null, "custom_metric": null }
+        ]
+      }
+    ]
+  }
+]

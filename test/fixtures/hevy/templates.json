@@ -1,0 +1,10 @@
+[
+  { "id": "T-BENCH", "title": "Bench Press (Barbell)", "type": "weight_reps", "primary_muscle_group": "chest", "secondary_muscle_groups": ["triceps", "shoulders"], "equipment": "barbell", "is_custom": false },
+  { "id": "T-INCDB", "title": "Incline Bench Press (Dumbbell)", "type": "weight_reps", "primary_muscle_group": "chest", "secondary_muscle_groups": ["shoulders", "triceps"], "equipment": "dumbbell", "is_custom": false },
+  { "id": "T-ADIP", "title": "Assisted Dip (Machine)", "type": "bodyweight_assisted_reps", "primary_muscle_group": "triceps", "secondary_muscle_groups": ["chest", "shoulders"], "equipment": "machine", "is_custom": false },
+  { "id": "T-PLANK", "title": "Plank", "type": "duration", "primary_muscle_group": "abdominals", "secondary_muscle_groups": [], "equipment": "none", "is_custom": false },
+  { "id": "T-SQUAT", "title": "Squat (Barbell)", "type": "weight_reps", "primary_muscle_group": "quadriceps", "secondary_muscle_groups": ["glutes", "hamstrings"], "equipment": "barbell", "is_custom": false },
+  { "id": "T-CURLDB", "title": "Bicep Curl (Dumbbell)", "type": "weight_reps", "primary_muscle_group": "biceps", "secondary_muscle_groups": ["forearms"], "equipment": "dumbbell", "is_custom": false },
+  { "id": "T-PULLUP", "title": "Pull Up", "type": "bodyweight_reps", "primary_muscle_group": "lats", "secondary_muscle_groups": ["upper_back", "biceps", "forearms"], "equipment": "none", "is_custom": false },
+  { "id": "T-LATRAISE", "title": "Lateral Raise (Dumbbell)", "type": "weight_reps", "primary_muscle_group": "shoulders", "secondary_muscle_groups": [], "equipment": "dumbbell", "is_custom": false }
+]
