@@ -639,8 +639,9 @@ Wave 5 puts the app on real infrastructure and runs it against a real Hevy accou
 **5b live check** (`deno run -A --env-file=.env scripts/live-check.ts <hevy_user_id>`):
 - Needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` of the hosted project in the local `.env`. It uses `hevy(uid)` from `_shared/hevy.ts`, so it goes through the same token refresh and rate limits as the functions.
 - It only touches a routine titled exactly `LyfeDash test`, which the human makes in the Hevy app first, with a routine note, one exercise note, a superset pair and a non-default rest time. If there is none, or more than one, it stops.
-- Steps: GET the routine and save it to `scratch/live-check-before.json`; PUT `toPutBody(get)` unchanged; GET again; compare. It prints one line per field that changed. It checks routine `notes`, exercise `notes`, `superset_id`, `rest_seconds`, `rep_range` and every set.
-- Result `PASS` when nothing changed. Otherwise `FAIL` with the diff, and it restores the routine with a PUT built from the saved GET plus its `notes`.
+- Steps: GET the routine and save it to `scratch/live-check-before.json`; PUT `toPutBody(get)` unchanged; GET again; compare. It prints one line per field that changed. It compares exercise `pinned_notes` by content (ids change on every update), `notes`, `superset_id`, `rest_seconds`, `exercise_template_id`, and every set field including `rep_range`.
+- Result `PASS` when nothing changed. Otherwise `FAIL` with the diff, and it restores the exercises with a PUT built from the saved GET.
+- GET has no routine-level notes, so the script cannot see them. It ends by printing: "Open LyfeDash test in the Hevy app. Is the routine note still there?" The human answers in chat.
 - The pure compare lives in an exported `diffRoutines(before, after) -> string[]`, tested in `livecheck_test.ts` with fixture routines. No network in the test.
 - If routine notes are lost, the fix (Wave 5 follow-up) is to send `notes` in every PUT. `toPutBody` cannot read them from GET, so the pipeline must keep the last-known notes; that design is decided after the result.
 
