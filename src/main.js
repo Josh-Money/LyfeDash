@@ -27,19 +27,18 @@
   };
   LD.fmt = fmt;
 
-  // seen stays null until LD.data has loaded it: the overlay never auto-plays before that.
-  const state = { workouts: [], templates: {}, goals: [], seen: null, overrides: {}, stale: { storedAt: null, state: 'snapshot' } };
-  const CARDS = ['headline', 'pbs', 'goals', 'muscles', 'history'];
+  const state = { workouts: [], templates: {}, stale: { storedAt: null, state: 'snapshot' } };
+  const CARDS = ['pbs', 'history'];
   let queued = false;
   let lastSig = null;
   let lastModel = null;
 
-  // What the data cards depend on. Freshness (stale) only touches the headline, so it is left out.
+  // What the data cards depend on.
   // The hour is in so week rollover and the "last week so far" comparison still move on a quiet day.
   function signature() {
     const now = new Date();
     const ws = state.workouts.map((w) => w.id + '@' + (w.updated_at || '')).sort().join('|');
-    return [ws, Object.keys(state.templates).length, JSON.stringify(state.goals),
+    return [ws, Object.keys(state.templates).length,
       now.getFullYear(), now.getMonth(), now.getDate(), now.getHours()].join('#');
   }
 
@@ -78,14 +77,13 @@
     const ctx = makeCtx();
     const sig = signature();
     if (sig === lastSig && lastModel) {
-      // Same data: only the freshness line in the headline can have changed.
-      drawCard('headline', lastModel, ctx);
+      // Same data: only the header status line can have changed.
       renderStatus();
       return;
     }
     let model;
     try {
-      model = LD.model.build(state.workouts, state.templates, { now: new Date(), goals: state.goals });
+      model = LD.model.build(state.workouts, state.templates, { now: new Date() });
     } catch (e) {
       console.error('model', e);
       return;
@@ -93,23 +91,11 @@
     lastSig = sig;
     lastModel = model;
     for (const name of CARDS) drawCard(name, model, ctx);
-    updateOverlay();
     renderStatus();
   }
 
   function makeCtx() {
-    const replay = LD.overlay && LD.overlay.play ? (id) => LD.overlay.play(id, { replay: true }) : undefined;
-    return { fmt, goals: LD.data && LD.data.goals ? LD.data.goals : null, stale: state.stale, replay };
-  }
-
-  // Called after every redraw and straight from onSeen / onOverrides, which the redraw signature leaves out.
-  function updateOverlay() {
-    if (!LD.overlay || !LD.overlay.update || !lastModel) return;
-    try {
-      LD.overlay.update(lastModel, { seen: state.seen, overrides: state.overrides, templates: state.templates }, makeCtx());
-    } catch (e) {
-      console.error('overlay', e);
-    }
+    return { fmt, stale: state.stale };
   }
 
   function schedule() {
@@ -121,7 +107,7 @@
     if (!el) return;
     const s = state.stale;
     el.textContent = '';
-    // Freshness lives in the headline card; the header only carries problems and the approval action.
+    // The header only carries problems and the approval action.
     if (s.state === 'offline' && s.message) el.append(s.message);
     if (s.needsApproval && LD.data && LD.data.approve) {
       const b = document.createElement('button');
@@ -133,9 +119,6 @@
   }
 
   function boot() {
-    if (LD.overlay && LD.overlay.mount) {
-      try { LD.overlay.mount(document.getElementById('overlay')); } catch (e) { console.error('overlay: not mounted', e); }
-    }
     render();
     if (!LD.data || !LD.data.start) return;
     LD.data.start({
@@ -145,10 +128,7 @@
         if (stale) state.stale = stale;
         schedule();
       },
-      onGoals(goals) { state.goals = goals || []; schedule(); },
       onStatus(stale) { state.stale = stale; schedule(); },
-      onSeen(ids) { state.seen = ids || []; updateOverlay(); },
-      onOverrides(map) { state.overrides = map || {}; updateOverlay(); },
     });
     setInterval(renderStatus, 60000);
   }

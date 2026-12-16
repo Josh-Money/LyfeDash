@@ -10,7 +10,6 @@
 .pbs-item[hidden]{display:none}
 .pbs-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
 .is-pb .pbs-top{padding-right:28px}
-.pbs-group{font:700 13px/1.2 var(--font);text-transform:uppercase;letter-spacing:.04em;color:var(--purple-ink);margin-bottom:6px}
 .pbs-title{font:700 15px/1.25 var(--font);margin:0}
 .pbs-tag{display:block;font:400 var(--fs-meta)/1.3 var(--font);color:var(--ink-3);margin-top:2px}
 .pbs-best{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}

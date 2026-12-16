@@ -1,0 +1,187 @@
+// Progressive-overload engine. Pure: no clock, network or randomness.
+import {
+  WORKING_TYPES, workingSets, isDumbbell, isAssisted, isWeighted, isRepsOnly,
+  isSupported, progressed, sessionsFor, round2, fmtKg,
+} from './common.mjs'
+
+const EPS = 0.01
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n))
+
+export const JUMP_KG = { barbell: 2.5, dumbbell: 2, machine: 2.5, plate: 2.5, kettlebell: 4 } // combined kg
+
+// Combined kg per jump. Assisted is negative. 0 = no weight progression.
+export function jumpFor(template, override) {
+  if (!template || !isSupported(template) || isRepsOnly(template)) return 0
+  let j
+  if (override && override.jump_kg !== null && override.jump_kg !== undefined) {
+    j = Number(override.jump_kg)
+  } else if (isAssisted(template)) {
+    j = 2.5
+  } else if (isDumbbell(template)) {
+    j = JUMP_KG.dumbbell
+  } else {
+    j = JUMP_KG[template.equipment] ?? 0
+  }
+  if (!Number.isFinite(j) || j === 0) return 0
+  return isAssisted(template) ? -Math.abs(j) : Math.abs(j)
+}
+
+// Consecutive non-progressed sessions from newest. Only sessions after sinceISO count; the
+// predecessor used for comparison may be older than the cutoff.
+export function stallCount(sessions, template, sinceISO) {
+  const since = sinceISO ? Date.parse(sinceISO) : null
+  let count = 0
+  for (let i = 0; i < sessions.length - 1; i++) {
+    if (since !== null && !(Date.parse(sessions[i].start) > since)) break
+    if (progressed(sessions[i + 1].sets, sessions[i].sets, template)) break
+    count++
+  }
+  return count
+}
+
+const workingRoutineSets = (routineExercise) =>
+  (routineExercise.sets || []).filter((s) => WORKING_TYPES.includes(s.type))
+
+const fullRange = (s) => s.rep_range && Number.isFinite(s.rep_range.start) && Number.isFinite(s.rep_range.end)
+
+// -> { range: {start,end} } | { reason: 'no_range' | 'mixed_ranges' }
+function rangeOf(routineExercise) {
+  const R = workingRoutineSets(routineExercise)
+  const withRange = R.filter(fullRange)
+  if (!withRange.length) return { reason: 'no_range' }
+  const { start, end } = withRange[0].rep_range
+  if (withRange.length !== R.length || withRange.some((s) => s.rep_range.start !== start || s.rep_range.end !== end)) {
+    return { reason: 'mixed_ranges' }
+  }
+  return { range: { start, end } }
+}
+
+// Best weight of a list of kg values (min for assisted).
+const topW = (ws, template) => (isAssisted(template) ? Math.min(...ws) : Math.max(...ws))
+
+const perHand = (kg, template) => (isDumbbell(template) ? kg / 2 : kg)
+const unitOf = (template) => (isDumbbell(template) ? 'kg/hand' : 'kg')
+
+export function deloadSets(routineExercise, template, override, performedSets) {
+  const jump = jumpFor(template, override)
+  if (jump === 0) return null
+  const step = Math.abs(jump)
+  const rr = rangeOf(routineExercise)
+  const first = workingRoutineSets(routineExercise).find(fullRange)
+  const start = rr.range ? rr.range.start : first ? first.rep_range.start : null
+  return workingRoutineSets(routineExercise).map((s, i) => {
+    let w = null
+    const bw = s.weight_kg ?? performedSets?.[i]?.weight_kg ?? null
+    if (bw !== null) {
+      w = isAssisted(template)
+        ? Math.ceil((bw * 1.1) / step - 1e-9) * step
+        : Math.floor((bw * 0.9) / step + 1e-9) * step
+      w = round2(w)
+    }
+    return { setIndex: s.index, weight_kg: w, reps: start }
+  })
+}
+
+const skip = (exerciseIndex, templateId, reason) =>
+  ({ exerciseIndex, templateId, status: 'skip', reason, targets: [], summary: null })
+
+export function planExercise({ routineExercise, exerciseIndex, template, sessions, override, stallResetAt, workoutId, seenBefore, openPrompt }) {
+  const templateId = routineExercise.exercise_template_id
+  if (seenBefore) return skip(exerciseIndex, templateId, 'duplicate')
+  if (!isSupported(template)) return skip(exerciseIndex, templateId, 'unsupported_type')
+  const newest = sessions && sessions[0]
+  if (!newest || newest.workoutId !== workoutId || !workingSets(newest.sets).length) {
+    return skip(exerciseIndex, templateId, 'not_in_workout')
+  }
+  if (openPrompt) return skip(exerciseIndex, templateId, 'open_prompt')
+
+  const rr = rangeOf(routineExercise)
+  if (!rr.range) return skip(exerciseIndex, templateId, rr.reason)
+  const { start, end } = rr.range
+
+  const count = stallCount(sessions, template, stallResetAt ?? null)
+  if (count >= 3) {
+    return {
+      exerciseIndex, templateId, status: 'stall', targets: [], summary: null,
+      stall: { count, deload: deloadSets(routineExercise, template, override, workingSets(newest.sets)) },
+    }
+  }
+
+  const P = workingSets(newest.sets)
+  const R = workingRoutineSets(routineExercise)
+  const weighted = isWeighted(template)
+  const base = R.map((r, i) => r.weight_kg ?? P[i]?.weight_kg ?? null)
+  if (weighted && base.some((b) => b === null || b === undefined)) return skip(exerciseIndex, templateId, 'no_weight')
+
+  const reps = R.map((_, i) => P[i]?.reps ?? 0)
+  const jump = jumpFor(template, override)
+  const title = template.title
+  const assisted = isAssisted(template)
+
+  const allTop = reps.every((r) => r >= end) && (!weighted || R.every((_, i) => {
+    const w = P[i]?.weight_kg ?? 0
+    return assisted ? w <= base[i] + EPS : w >= base[i] - EPS
+  }))
+
+  if (allTop) {
+    if (jump === 0) return { exerciseIndex, templateId, status: 'at_top', targets: [], summary: null }
+    const targets = R.map((r, i) => ({ setIndex: r.index, weight_kg: round2(base[i] + jump), reps: start }))
+    const before = fmtKg(perHand(topW(base, template), template))
+    const after = fmtKg(perHand(topW(targets.map((t) => t.weight_kg), template), template))
+    return {
+      exerciseIndex, templateId, status: 'add_weight', targets,
+      summary: `${title} ${before} → ${after} ${unitOf(template)}, you hit ${R.length}×${end}`,
+    }
+  }
+
+  const next = reps.map((r) => clamp(r, start, end))
+  let low = 0
+  for (let i = 1; i < reps.length; i++) if (reps[i] < reps[low]) low = i
+  next[low] = clamp(reps[low] + 1, start, end)
+  const targets = R.map((r, i) => ({ setIndex: r.index, weight_kg: weighted ? base[i] : (r.weight_kg ?? null), reps: next[i] }))
+  const cur = R.map((r) => (r.reps === null || r.reps === undefined ? '?' : r.reps)).join(', ')
+  const to = next.join(', ')
+  const lead = weighted
+    ? `${title} ${fmtKg(perHand(topW(base, template), template))} ${unitOf(template)}:`
+    : `${title}:`
+  return { exerciseIndex, templateId, status: 'progress', targets, summary: `${lead} ${cur} → ${to} reps` }
+}
+
+// routineExercise's current top weight -> deload targets, as a change-log line.
+export function deloadSummary(routineExercise, template, targets) {
+  const before = workingRoutineSets(routineExercise).map((s) => s.weight_kg).filter((w) => w !== null && w !== undefined)
+  const after = (targets || []).map((t) => t.weight_kg).filter((w) => w !== null && w !== undefined)
+  const b = fmtKg(perHand(topW(before, template), template))
+  const a = fmtKg(perHand(topW(after, template), template))
+  return `${template.title} deload ${b} → ${a} ${unitOf(template)}, reps back to ${targets[0].reps}`
+}
+
+export function rangeSummary(template, range) {
+  return `${template.title} rep range set to ${range.start}–${range.end}`
+}
+
+export function planRoutine({ routine, workout, workouts, templates, exerciseSettings, openPromptTemplateIds }) {
+  const cutoff = Date.parse(workout.start_time)
+  const pool = (workouts || []).filter((w) => Date.parse(w.start_time) <= cutoff)
+  if (!pool.some((w) => w.id === workout.id)) pool.push(workout)
+  const open = new Set(openPromptTemplateIds || [])
+  const seen = new Set()
+  const plans = routine.exercises.map((e, i) => {
+    const id = e.exercise_template_id
+    const dup = seen.has(id)
+    seen.add(id)
+    const st = (exerciseSettings && exerciseSettings[id]) || null
+    return planExercise({
+      routineExercise: e,
+      exerciseIndex: e.index ?? i,
+      template: templates[id],
+      sessions: sessionsFor(pool, id),
+      override: st,
+      stallResetAt: st ? st.stall_reset_at ?? null : null,
+      workoutId: workout.id,
+      seenBefore: dup,
+      openPrompt: open.has(id),
+    })
+  })
+  return { routineId: routine.id, workoutId: workout.id, plans }
+}

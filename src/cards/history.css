@@ -1,17 +1,3 @@
-.heat-months{display:grid;grid-template-columns:repeat(26,minmax(6px,1fr));gap:3px;font-size:var(--fs-meta);line-height:16px;color:var(--ink-3);margin-bottom:4px}
-.heat-months span{white-space:nowrap;overflow:visible}
-.heat{display:grid;grid-template-columns:repeat(26,minmax(6px,1fr));grid-template-rows:repeat(7,auto);grid-auto-flow:column;gap:3px}
-.heat i{display:block;aspect-ratio:1;border-radius:3px;background:var(--glass-fill-hi)}
-.heat i.l1{background:var(--aqua-ghost)}
-.heat i.l2{background:var(--aqua-dim)}
-.heat i.l3{background:var(--aqua);opacity:.7}
-.heat i.l4{background:var(--aqua);box-shadow:var(--spec-hi),0 0 6px rgba(var(--aqua-rgb),.45)}
-.heat i.today{outline:1.5px solid var(--ink);outline-offset:1px}
-.heat i.pad{background:transparent}
-.heat-legend{display:flex;align-items:center;gap:4px;justify-content:flex-end;margin:8px 0 0;font-size:var(--fs-meta);color:var(--ink-3)}
-.heat-legend i{width:10px;height:10px;border-radius:3px;background:var(--glass-fill-hi);display:block}
-.heat-legend i.l1{background:var(--aqua-ghost)}.heat-legend i.l2{background:var(--aqua-dim)}
-.heat-legend i.l3{background:var(--aqua);opacity:.7}.heat-legend i.l4{background:var(--aqua)}
 .sess-h{font:700 13px/1.2 var(--font);text-transform:uppercase;letter-spacing:var(--ls-label);color:var(--ink-2);margin:24px 0 8px}
 .sess{border-top:1px solid var(--glass-line)}
 .sess summary{list-style:none;cursor:pointer;min-height:56px;display:flex;align-items:center;gap:12px;padding:8px 12px;margin:0 -12px;border-radius:var(--r-sm);
@@ -28,6 +14,3 @@
 .sess-body{padding:0 0 16px;display:grid;gap:12px}
 .sess-ex-t{font-weight:700;font-size:var(--fs-small);display:flex;gap:8px;align-items:center}
 .sess-sets{margin:2px 0 0;font-size:var(--fs-small);color:var(--ink-2);font-variant-numeric:tabular-nums}
-.heat,.heat-months,.heat-legend{max-width:620px}
-.sess-replay{justify-self:start;min-height:44px;padding:0 20px;font:700 14px/1 var(--font)}
-.sess-replay:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
