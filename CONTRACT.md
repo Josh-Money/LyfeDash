@@ -545,3 +545,67 @@ Expected XP events (`eventsFor` over all fixture workouts, `tz` `UTC`, empty `go
 | `w-legs-4` | Curl hit (36 > 34): arms 1.0. Pull Up hit (29 > 28): back 1.0, arms 0.5. No PB (10 = 10). Squat nothing (12 < 13) |
 | `w-adhoc-1` | Bench hit: chest 1.0, arms 0.5, shoulders 0.5. `pb:w-adhoc-1:T-BENCH`: chest 2.0, 10 Gains. Week `2026-12-07` reaches 3 here: goal events as above |
 | (all) | No milestone is reached (8 sessions). These rows are the complete list of events |
+
+## Wave 4 seams (front end)
+
+Wave 4 builds the browser side of Phase 4. Four pieces run in parallel, each on its own files. Nobody edits a file owned by another piece; if a piece needs something from another, it builds against the seam below.
+
+| Piece | Owns |
+|---|---|
+| **4a** data | `src/data.js` (rewrite), `src/config.js` (generated), `build.mjs`, `scripts/seed.mjs` (new, writes `dist/seed.json`), `test/data.test.mjs` |
+| **4b** shell (absorbs 4e) | `src/shell.html`, `src/shell.css`, `src/main.js`, `src/settings.js` + `src/settings.css` (new), `src/tokens.css` (additions only), `test/browser/smoke.mjs`, `scripts/check-dist.mjs` |
+| **4c/4d** cards | `src/cards/next.js` + `.css` (Next session, prompt cards, range setup cards), `src/cards/changes.js` + `.css` (Recent changes), `test/cards.test.mjs` (new) |
+| **4f** Gainlings | `src/minion/*`, `test/minion.test.mjs` |
+
+`pbs.js`, `history.js`, `model.js`, `intro.js` and `spot.js` stay as they are.
+
+**Load order** (`build.mjs`): `config.js`, `model.js`, `data.js`, `minion/sprites.js`, `minion/rules.js` (if it still exists), `minion/minion.js`, every `cards/*.js`, `settings.js`, `spot.js`, `intro.js`, `main.js`. CSS adds `settings.css` after `shell.css`. `config.js` is gitignored.
+
+**Seed** (`dist/seed.json`): `scripts/seed.mjs` runs on every `npm run build`. It builds a `State` from synthetic workouts (never real data) using the engine (`eventsFor`, `summarize`, `setupCard`). It contains: `firstSyncAt` set, about 12 weeks of Push/Pull/Legs workouts, three routines (two enabled, one with an open `range_setup` prompt), one open `stall` prompt with a deload, one open `new_exercise` prompt, about 6 `changes` (one undone), and some owned and equipped cosmetics.
+
+**`LD.data`** additions to the Front end section:
+- `LD.data.demo`: `true` once `start` has decided on demo mode.
+- In demo mode every action rejects with `{ status: 0, error: 'demo', message: 'Demo: connect Hevy to use this' }`.
+- Other rejections are `{ status, error, message, conflicts? }`. `message` is a short sentence for the user: 409 undo "Nothing to undo: the routine changed in Hevy", 503 "Hevy is busy. Try again in a moment", 429 "Hevy is rate limiting us. Try again in a few minutes", network "You are offline".
+- A `401` anywhere clears `localStorage['ld.session']` and calls `onStatus({ state: 'signed_out' })`.
+- No session and not demo → `onStatus({ state: 'signed_out' })`. An `#auth_error=<code>` fragment is removed and reported as `{ state: 'signed_out', message: 'Hevy sign-in was cancelled' }` (`access_denied`) or `'Hevy sign-in failed. Try again'`.
+- Polling: every 3 s while `firstSyncAt` is null (up to 2 min, then status `offline` with a retry message), every 5 s while `sync.running`, and once on `visibilitychange` to visible if the last fetch is over 60 s old. Status is `syncing` while either poll runs, otherwise `live` (or `demo`).
+- `onState` is called only when the new State differs from the last one (compare the JSON string).
+- After the first live State, if `State.user.tz` differs from the browser zone, `start` calls `setTz` once on its own and ignores a failure.
+
+**`ctx`** (built by main.js for every card):
+```js
+ctx = { fmt, state /* State */, status, data /* LD.data */, demo: bool,
+        showSetup: bool,                    // false until the first-connect replay has finished
+        act(promise) }                      // resolves { ok: true, state } or { ok: false, error }
+```
+- `act` awaits an `LD.data` action. On success main stores the new State and re-renders. On failure main shows `error.message` in the header status for 6 s, unless the card passes `{ quiet: true }` as the second argument (the card then shows the error itself).
+- Cards keep transient choices (picked stall option, edited ranges, an open editor) in a module-level map keyed by prompt or change id, so a re-render from polling does not lose them.
+- Main re-renders every card when `onState` fires. Model cards (`pbs`, `history`) get the model built from `state.workouts` and `state.templates` mapped to the model shape. `next`, `changes` and `six` use `ctx.state`; their `model` argument is the same model.
+
+**Home mounts** (`shell.html`, top to bottom): `#card-six`, `#card-next`, `#card-changes`, `#card-pbs`, `#card-history`. Phone: one column. From 900 px: two columns with `six` and `next` across the top; from 1280 px: three columns. Cards: `LD.cards.six` (4f, defined in `minion/minion.js`), `LD.cards.next` and `LD.cards.changes` (4c/4d).
+
+**Signed out:** main shows a connect panel instead of the home mounts: one line on what the app does, a "Connect Hevy" link to `LD.data.connectUrl`, a "Look around first" link to `?demo`, and `status.message` if any.
+
+**Demo:** the header shows a small "Demo" badge with a "Connect Hevy" link. Writes show the demo message through `act`.
+
+**Settings** (4b, `LD.settings.open(ctx)`, a `<dialog>` opened from a header button): username, "Sync now", per-exercise weight jump overrides (every template in an enabled routine; a number input in kg per hand for dumbbells, sent as combined kg, blank = default), "Log out", and "Delete my data" with a confirm step that also says: Disconnect LyfeDash in Hevy: Profile settings > Apps and AI plugins. The weekly goal is set in the Gainlings view (4f), not here.
+
+**First connect (4e, built by 4b in main.js):**
+- While `firstSyncAt` is null, `six` shows all six at level 1 with "Reading your Hevy history…", and `next` shows nothing but that line.
+- When a State first arrives with `firstSyncAt` set and `localStorage['ld.replayed.' + user.id]` unset (demo uses `ld.replayed.demo`), main calls `LD.minion.replay(state.xpEvents)` with `ctx.showSetup = false`. When the promise resolves, main sets the flag, sets `showSetup = true` and re-renders.
+- With the flag already set, `showSetup` is `true` from the start. `?replay` in the URL ignores the flag (for demos).
+
+**`LD.minion`** (4f):
+- `LD.cards.six.render(el, model, ctx)`: the Swole Six from `ctx.state.gainlings` (sprite, name, level, mood, XP bar) and the stats line (streak, sessions this week, volume this week). Tapping one opens its detail view: level, XP, sets this week vs last week, top lifts, equipped items.
+- The Gainlings view (shop, equip, legend shelf, milestones, weekly goal 2–7) uses `ctx.act(ctx.data.buy|equip|setGoal(...))`. Nothing is calculated in the browser.
+- `LD.minion.replay(xpEvents) -> Promise`: plays the events into the six on screen over about 15 s (level-ups, ending at the State's levels), then resolves. With `prefers-reduced-motion` it resolves at once. A `render` call during the replay is held until the replay ends.
+
+**Next session** (`LD.cards.next`, 4c), top to bottom:
+1. Open `stall` and `new_exercise` prompt cards (oldest first).
+2. If `ctx.showSetup`, one `range_setup` card per open prompt (rules in the api section: rows, "Looks right", "Not now", row edit, "Ranges already set" + "Turn on").
+3. The routine expected next (rule in Front end) with each exercise's working sets as targets: weight (per hand for dumbbells, via `isDumbbell` rules: `equipment === 'dumbbell'` or `(Dumbbell)` in the title), reps and range. Warm-ups are shown faint. With no enabled routine, a line pointing at the setup cards.
+- Stall card: the title states the finding ("Squat has stalled for 3 sessions"). Choices as in the Stall prompt rules; "change range" opens start/end number inputs. One "Confirm" button sends `answerPrompt`.
+- New-exercise card: "New in <routine>: <exercise>. Rep range?" with the suggested start–end editable and one "Save" button (`choice: 'range'`).
+
+**Recent changes** (`LD.cards.changes`, 4d): `state.changes` newest first, at most 10 shown with "Show all" for the rest. Each row: summary, routine title, relative time, kind tag for `deload`/`hold`/`range`/`undo`. Rows with `undone_at` show "Undone" faint. Other rows (not `undo`, not `hold`) have an "Undo" button sending `ctx.data.undo(id)`; on a 409 the row shows the message inline. Row `conflicts` non-empty shows "Some sets were skipped: edited in Hevy". Empty: "No changes yet. After your next workout, new targets show up here."
