@@ -92,3 +92,8 @@ test('rangeTargets: every working-type set, no warm-ups', () => {
   assert.deepEqual(targets.map((t) => t.setIndex), working.map((s) => s.index))
   for (const t of targets) assert.deepEqual(t.rep_range, { start: 6, end: 8 })
 })
+
+test('rangeTargets: no working sets or missing sets gives empty list', () => {
+  assert.deepEqual(rangeTargets({ sets: [{ index: 0, type: 'warmup' }] }, { start: 6, end: 8 }), [])
+  assert.deepEqual(rangeTargets({}, { start: 6, end: 8 }), [])
+})
