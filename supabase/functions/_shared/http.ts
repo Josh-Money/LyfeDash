@@ -2,7 +2,7 @@ export function cors(): Record<string, string> {
   return {
     'Access-Control-Allow-Origin': Deno.env.get('LD_APP_ORIGIN') ?? '',
     'Access-Control-Allow-Headers': 'content-type, x-ld-session',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
   };
 }
 
