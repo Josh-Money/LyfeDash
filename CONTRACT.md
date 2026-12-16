@@ -308,6 +308,7 @@ All `hevy_user_id` columns reference `users on delete cascade`.
   - Keys: `ip` (max **900** per 300 s, which leaves headroom under 1,000) and `put:<hevy_user_id>` (max **18** per 300 s, headroom under Hevy's 20 because other apps share it). **(Claude decision: both headroom numbers)**
 - `claim_refresh(uid text, lease_s int) returns boolean` sets `refreshing_until = now() + lease` only if it is null or in the past.
 - `claim_routine(uid text, routine_id text, lease_s int) returns boolean` does the same with `routines.writing_until`. `release_routine(uid, routine_id)` clears it.
+- `forget_user(p_uid text) returns void` runs in one transaction: deletes the `users` row (cascading) plus the user's `rate_windows` keys `put:<uid>` and `sync:<uid>`.
 
 **Routine writes are serialized.** Every routine write (pipeline, setup, prompt choice, undo) runs the same steps: claim the routine with `claim_routine(..., 30)`, GET, build changes, `applyChanges`, PUT, insert `changes`, then release (also on error). If the claim is refused, the writer retries every 1 s for up to 5 s. After that, the pipeline queues a `pending_writes` row, and an `api` route returns `503 {error:'busy'}` for the UI to retry. Two writers can never build full-replace bodies from the same read.
 
@@ -331,7 +332,7 @@ All `hevy_user_id` columns reference `users on delete cascade`.
   3. **Saves the new refresh + access token, then** uses them.
 - A 401 triggers one refresh and one retry.
 - A 429 throws `RateLimited`.
-- A refresh rejected with 400/401 marks the user signed out (tokens deleted) and throws `Reauth`.
+- A refresh rejected with 400/401 deletes all the user's data (the `users` row, which cascades, plus their `rate_windows` keys; shared as `_shared/forget.ts` `forgetUser`) and throws `Reauth`. Callers treat `Reauth` as "user gone": cron skips the user, the webhook returns 200 and records nothing.
 
 **`oauth`:**
 - `GET /oauth/start` stores a random `state` and returns a 302 to the authorize URL.
@@ -353,6 +354,7 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 **`pipeline.processWorkout(uid, workoutId)`:**
 1. Fetch the workout and upsert it into `workouts`. Fetch any missing templates. Insert `eventsFor({ workouts: all stored, workoutIds: [workoutId], ... })` into `xp_events`. This runs before the routine check, so ad-hoc workouts earn XP too.
 2. If `routine_id` is null, or the routine is not `enabled`, stop.
+   - If the routine is not in `routines` at all (created in Hevy after the last sync), GET it, save it off, open its `range_setup` card and stop (same as on first connect).
 3. Claim the routine (see "Routine writes are serialized"), then **re-read it** (GET) and save it to `routines`.
 4. Run `planRoutine`. For each `stall` plan, open a `stall` prompt with `payload = { count, deload, range:{start, end}, title }`.
 5. Build changes for each `add_weight`/`progress` plan, then `applyChanges(forward)` on the fresh GET.
@@ -369,6 +371,7 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 - **Incremental sync:** `/v1/workouts/events?since=events_since` pages; then `/v1/routines` (to spot new exercises and Hevy-side edits). For `updated` events it upserts the workout and inserts `eventsFor` limited to those ids. For `deleted` events it deletes the workout row; its XP rows stay.
 - Every sync, for each enabled routine, runs `newExercises` against `seen_template_ids`. It opens a `new_exercise` prompt for each new template, with payload `{ suggestion: inferRange(...), title }`. It sets `seen_template_ids` to the routine's current list.
 - After the first full sync, it opens one `range_setup` prompt for **every** routine, with payload = `setupCard(...)` (its `rows` may be empty), and sets `seen_template_ids`. All routines start off.
+- Once `first_sync_at` is set, a routine listed by `/v1/routines` that is not yet in `routines` gets the same `range_setup` card, saved off, with `seen_template_ids` set. A routine already known (e.g. via the webhook) opens none.
 
 **`api` routes** (function `api`; JSON in and out):
 | Route | Does |
@@ -384,6 +387,7 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 | `PUT /api/profile` `{ tz }` | Sets `users.tz`; must be a zone `Intl` accepts |
 | `POST /api/sync` | Incremental sync now. At most once per 60 s per user; otherwise `429` |
 | `POST /api/logout` | Deletes the session |
+| `DELETE /api/account` | Erases all the user's data (`users` row, cascading, plus their `rate_windows` keys). `200 { ok: true, hevyDisconnect: 'Disconnect LyfeDash in Hevy: Profile settings > Apps and AI plugins' }`; Hevy has no revoke endpoint. The session dies with the data, so later calls get `401` |
 
 The routine setup card offers "Looks right", which sends `enabled: true` with the shown ranges. Tapping a row edits just that exercise's range before confirming. It also offers "Not now", which sends `enabled: false`. With no rows, the card reads "Ranges already set" and has one "Turn on" button.
 
@@ -413,10 +417,11 @@ State = {
 LD.data.start({ onState(state, status), onStatus(status) })   // status: { state: 'signed_out'|'loading'|'syncing'|'live'|'demo'|'offline', message? }
 LD.data.connectUrl              // apiBase + '/oauth/start'
 LD.data.setupRoutine(id, body), LD.data.answerPrompt(id, body), LD.data.undo(changeId),
-LD.data.setJump(templateId, kg), LD.data.setGoal(n), LD.data.buy(id), LD.data.equip(gainlingId, slot, id), LD.data.setTz(tz), LD.data.syncNow(), LD.data.logout()
+LD.data.setJump(templateId, kg), LD.data.setGoal(n), LD.data.buy(id), LD.data.equip(gainlingId, slot, id), LD.data.setTz(tz), LD.data.syncNow(), LD.data.logout(), LD.data.deleteAccount()
 // every action resolves to the new State (it re-fetches /api/state) or rejects with { status, error }
 ```
 - On load, a `#s=<token>` fragment is moved to `localStorage['ld.session']` and removed with `history.replaceState`.
+- The settings screen offers "Delete my data" with a confirm step, and tells the user to also disconnect LyfeDash in Hevy under Apps and AI plugins.
 - While `sync.firstSyncAt` is null, the page polls `/api/state` every 3 s for up to 2 min.
 - The browser maps raw templates to the model shape (`{ title, primary, secondary, equipment, type }`), then runs `LD.model.build` as before.
 

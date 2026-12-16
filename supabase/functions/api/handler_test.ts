@@ -1,0 +1,199 @@
+import { assert, assertEquals } from 'jsr:@std/assert';
+import { makeHandler } from './index.ts';
+import { Busy } from '../_shared/routine_write.ts';
+import { sha256hex } from '../_shared/session.ts';
+import { fakeDb } from '../_shared/fake_db.ts';
+
+const NOW = new Date('2026-12-16T12:00:00Z'); // a Wednesday
+const routine = { id: 'R1', title: 'Push', exercises: [{ exercise_template_id: 'T1', title: 'Bench', sets: [{ index: 0, type: 'normal', weight_kg: 80, reps: 8, rep_range: { start: 6, end: 8 } }] }] };
+
+async function setup(extra: Record<string, any[]> = {}, o: { rate?: boolean; write?: any; sync?: any } = {}) {
+  const tables: Record<string, any[]> = {
+    sessions: [{ token_hash: await sha256hex('tok'), hevy_user_id: 'u1', expires_at: '2027-01-01T00:00:00Z' }],
+    users: [{ hevy_user_id: 'u1', username: 'jo', profile_pic: null, tz: 'UTC', goal_history: [], cosmetics: { owned: [], equipped: {} }, first_sync_at: 'x', last_sync_at: null, sync_started_at: '2026-12-16T11:58:00Z' }],
+    templates: [{ hevy_user_id: 'u1', id: 'T1', data: { id: 'T1', title: 'Bench', type: 'weight_reps', equipment: 'barbell', primary_muscle_group: 'chest', secondary_muscle_groups: [] } }],
+    routines: [{ hevy_user_id: 'u1', id: 'R1', data: routine, enabled: false }],
+    workouts: [
+      { hevy_user_id: 'u1', id: 'w1', routine_id: 'R1', start_time: '2026-12-01T10:00:00Z', data: { id: 'w1', start_time: '2026-12-01T10:00:00Z', exercises: [] } },
+      { hevy_user_id: 'u1', id: 'w2', routine_id: 'R1', start_time: '2026-12-10T10:00:00Z', data: { id: 'w2', start_time: '2026-12-10T10:00:00Z', exercises: [] } },
+    ],
+    xp_events: [
+      { hevy_user_id: 'u1', key: 'b', kind: 'goal', gainling_id: null, xp: 0, gains: 50, at: '2026-12-09T00:00:00Z' },
+      { hevy_user_id: 'u1', key: 'a', kind: 'pb', gainling_id: 'chest', xp: 2, gains: 10, at: '2026-12-02T00:00:00Z' },
+    ],
+    ...extra,
+  };
+  const db = fakeDb(tables, { rpc: { take_rate: () => o.rate ?? true } });
+  const calls: any[] = [];
+  const writeRoutine = o.write ?? (async (_d: any, _h: any, _u: string, rid: string, build: any, opts: any) => {
+    const groups = await build(routine);
+    calls.push({ rid, groups, opts });
+    return { routine, rows: [], applied: groups.flatMap((g: any) => g.changes), conflicts: [] };
+  });
+  const handler = makeHandler({ db, hevy: () => ({}) as any, writeRoutine, incrementalSync: o.sync ?? (async () => {}), now: () => NOW });
+  const call = (method: string, path: string, body?: unknown, token = 'tok') =>
+    handler(new Request('http://x/functions/v1/api' + path, { method, headers: { 'x-ld-session': token }, body: body === undefined ? undefined : JSON.stringify(body) }));
+  return { tables: db.tables, calls, call };
+}
+
+Deno.test('401 without a valid session', async () => {
+  const { call } = await setup();
+  const r = await call('GET', '/state', undefined, 'nope');
+  assertEquals(r.status, 401);
+  assertEquals(await r.json(), { error: 'signed_out' });
+});
+
+Deno.test('GET /state shape and ordering', async () => {
+  const { call } = await setup();
+  const s = await (await call('GET', '/state')).json();
+  assertEquals(s.user, { id: 'u1', username: 'jo', profile_pic: null, tz: 'UTC' });
+  assertEquals(s.sync.running, true);
+  assertEquals(s.xpEvents.map((e: any) => e.at), ['2026-12-02T00:00:00Z', '2026-12-09T00:00:00Z']);
+  assertEquals(s.workouts.map((w: any) => w.id), ['w2', 'w1']);
+  assertEquals(s.routines[0].lastPerformed, '2026-12-10T10:00:00Z');
+  assertEquals(s.gainlings.gains.balance, 60);
+});
+
+Deno.test('goal validates and stores next Monday', async () => {
+  const { call, tables } = await setup();
+  assertEquals((await call('PUT', '/goal', { goal: 8 })).status, 400);
+  assertEquals((await call('PUT', '/goal', { goal: 4 })).status, 200);
+  assertEquals(tables.users[0].goal_history, [{ goal: 4, fromWeek: '2026-12-21' }]);
+});
+
+Deno.test('profile tz and jump validation', async () => {
+  const { call, tables } = await setup();
+  assertEquals((await call('PUT', '/profile', { tz: 'Mars/Base' })).status, 400);
+  assertEquals((await call('PUT', '/profile', { tz: 'Europe/London' })).status, 200);
+  assertEquals(tables.users[0].tz, 'Europe/London');
+  assertEquals((await call('POST', '/exercises/T1', { jump_kg: 0 })).status, 400);
+  assertEquals((await call('POST', '/exercises/T1', { jump_kg: 5 })).status, 200);
+  assertEquals((await call('POST', '/exercises/T1', { jump_kg: null })).status, 200);
+  assertEquals(tables.exercise_settings[0].jump_kg, null);
+});
+
+Deno.test('shop buy and equip', async () => {
+  const { call, tables } = await setup();
+  assertEquals((await call('POST', '/shop/buy', { id: 'cape' })).status, 409); // 300 > 60
+  assertEquals((await call('POST', '/shop/buy', { id: 'nope' })).status, 400);
+  assertEquals((await call('POST', '/shop/buy', { id: 'sweatband' })).status, 200);
+  assertEquals((await call('POST', '/shop/buy', { id: 'sweatband' })).status, 409);
+  assertEquals((await call('POST', '/shop/equip', { gainlingId: 'chest', slot: 'face', id: 'sweatband' })).status, 400);
+  assertEquals((await call('POST', '/shop/equip', { gainlingId: 'chest', slot: 'head', id: 'snapback' })).status, 409);
+  assertEquals((await call('POST', '/shop/equip', { gainlingId: 'chest', slot: 'head', id: 'sweatband' })).status, 200);
+  assertEquals(tables.users[0].cosmetics.equipped, { chest: { head: 'sweatband' } });
+  await call('POST', '/shop/equip', { gainlingId: 'chest', slot: 'head', id: null });
+  assertEquals(tables.users[0].cosmetics.equipped, { chest: {} });
+});
+
+const stall = (payload: any) => ({ prompts: [{ hevy_user_id: 'u1', id: 'p1', kind: 'stall', routine_id: 'R1', template_id: 'T1', payload, resolved_at: null }] });
+
+Deno.test('stall: deload without targets is 400, hold resets stall and resolves', async () => {
+  const { call, tables, calls } = await setup(stall({ count: 3, deload: null, range: { start: 6, end: 8 }, title: 'Bench' }));
+  assertEquals((await call('POST', '/prompts/p1', { choice: 'deload' })).status, 400);
+  assertEquals((await call('POST', '/prompts/p1', { choice: 'hold' })).status, 200);
+  assertEquals(calls[0].groups, [{ kind: 'hold', summary: 'Bench held at current targets', changes: [] }]);
+  assert(tables.exercise_settings[0].stall_reset_at);
+  assert(tables.prompts[0].resolved_at);
+  assertEquals((await call('POST', '/prompts/p1', { choice: 'hold' })).status, 404); // already resolved
+});
+
+Deno.test('stall: deload and range build changes', async () => {
+  const deload = [{ setIndex: 0, weight_kg: 72.5, reps: 8 }];
+  let t = await setup(stall({ count: 3, deload, range: { start: 6, end: 8 }, title: 'Bench' }));
+  assertEquals((await t.call('POST', '/prompts/p1', { choice: 'deload' })).status, 200);
+  assertEquals(t.calls[0].groups[0].kind, 'deload');
+  assertEquals(t.calls[0].groups[0].changes[0].after.weight_kg, 72.5);
+  t = await setup(stall({ count: 3, deload, range: { start: 6, end: 8 }, title: 'Bench' }));
+  assertEquals((await t.call('POST', '/prompts/p1', { choice: 'range', range: { start: 9, end: 5 } })).status, 400);
+  assertEquals((await t.call('POST', '/prompts/p1', { choice: 'range', range: { start: 4, end: 6 } })).status, 200);
+  assertEquals(t.calls[0].groups[0].changes[0].after.rep_range, { start: 4, end: 6 });
+});
+
+Deno.test('new_exercise only accepts range', async () => {
+  const { call } = await setup({ prompts: [{ hevy_user_id: 'u1', id: 'p2', kind: 'new_exercise', routine_id: 'R1', template_id: 'T1', payload: { suggestion: { start: 8, end: 12 }, title: 'Bench' }, resolved_at: null }] });
+  assertEquals((await call('POST', '/prompts/p2', { choice: 'hold' })).status, 400);
+  assertEquals((await call('POST', '/prompts/p2', { choice: 'range', range: { start: 8, end: 12 } })).status, 200);
+});
+
+Deno.test('setup enables the routine and resolves the prompt', async () => {
+  const prompts = [{ hevy_user_id: 'u1', id: 'p3', kind: 'range_setup', routine_id: 'R1', template_id: null, payload: {}, resolved_at: null }];
+  const { call, tables, calls } = await setup({ prompts });
+  assertEquals((await call('POST', '/routines/R1/setup', { enabled: true, ranges: { 0: { start: 10, end: 5 } } })).status, 400);
+  assertEquals((await call('POST', '/routines/R1/setup', { enabled: true, ranges: { 0: { start: 8, end: 12 } } })).status, 200);
+  assertEquals(calls[0].groups[0].kind, 'range');
+  assertEquals(tables.routines[0].enabled, true);
+  assertEquals(tables.routines[0].seen_template_ids, ['T1']);
+  assert(tables.prompts[0].resolved_at);
+});
+
+Deno.test('setup disabled writes nothing', async () => {
+  const { call, tables, calls } = await setup();
+  assertEquals((await call('POST', '/routines/R1/setup', { enabled: false })).status, 200);
+  assertEquals(calls.length, 0);
+  assertEquals(tables.routines[0].enabled, false);
+});
+
+const chg = { hevy_user_id: 'u1', id: 'c1', routine_id: 'R1', kind: 'target', summary: 'Bench up', undone_at: null, diff: [{ exerciseIndex: 0, templateId: 'T1', setIndex: 0, before: { weight_kg: 77.5, reps: 8, rep_range: null }, after: { weight_kg: 80, reps: 8, rep_range: null } }] };
+
+Deno.test('undo: applied marks undone_at, nothing applied is 409 with conflicts', async () => {
+  const t = await setup({ changes: [{ ...chg }] });
+  assertEquals((await t.call('POST', '/changes/c1/undo')).status, 200);
+  assertEquals(t.calls[0].opts, { mode: 'undo' });
+  assertEquals(t.calls[0].groups[0].undoOf, 'c1');
+  assert(t.tables.changes[0].undone_at);
+  assertEquals((await t.call('POST', '/changes/c1/undo')).status, 409);
+
+  const conflicts = [chg.diff[0]];
+  const f = await setup({ changes: [{ ...chg }] }, { write: async () => ({ routine, rows: [], applied: [], conflicts }) });
+  const r = await f.call('POST', '/changes/c1/undo');
+  assertEquals(r.status, 409);
+  assertEquals((await r.json()).conflicts, conflicts);
+  assertEquals(f.tables.changes[0].undone_at, null);
+});
+
+Deno.test('Busy and RateLimited map to 503', async () => {
+  const { call } = await setup(stall({ deload: null }), { write: async () => { throw new Busy(); } });
+  const r = await call('POST', '/prompts/p1', { choice: 'hold' });
+  assertEquals(r.status, 503);
+  assertEquals(await r.json(), { error: 'busy' });
+});
+
+Deno.test('sync runs once per window, else 429', async () => {
+  let n = 0;
+  const ok = await setup({}, { sync: async () => { n++; } });
+  assertEquals((await ok.call('POST', '/sync')).status, 200);
+  assertEquals(n, 1);
+  const limited = await setup({}, { rate: false, sync: async () => { n++; } });
+  assertEquals((await limited.call('POST', '/sync')).status, 429);
+  assertEquals(n, 1);
+});
+
+Deno.test('logout deletes the session', async () => {
+  const { call, tables } = await setup();
+  assertEquals((await call('POST', '/logout')).status, 200);
+  assertEquals(tables.sessions.length, 0);
+});
+
+Deno.test('DELETE /account erases the user, their rows and rate windows; the session then 401s', async () => {
+  const { call, tables } = await setup({
+    users: [
+      { hevy_user_id: 'u1', username: 'jo', tz: 'UTC', goal_history: [], cosmetics: { owned: [], equipped: {} }, first_sync_at: 'x' },
+      { hevy_user_id: 'u2', username: 'al', tz: 'UTC' },
+    ],
+    prompts: [{ hevy_user_id: 'u1', id: 'p1' }, { hevy_user_id: 'u2', id: 'p2' }],
+    rate_windows: [{ key: 'put:u1' }, { key: 'sync:u1' }, { key: 'put:u2' }, { key: 'ip:1.2.3.4' }],
+  });
+  const r = await call('DELETE', '/account');
+  assertEquals(r.status, 200);
+  const body = await r.json();
+  assertEquals(body.ok, true);
+  assert(body.hevyDisconnect.includes('Apps and AI plugins'));
+  for (const t of ['users', 'templates', 'routines', 'workouts', 'xp_events', 'prompts', 'sessions']) {
+    assertEquals(tables[t].filter((x: any) => x.hevy_user_id === 'u1').length, 0, t);
+  }
+  assertEquals(tables.users.map((u: any) => u.hevy_user_id), ['u2']);
+  assertEquals(tables.prompts.length, 1);
+  assertEquals(tables.rate_windows.map((x: any) => x.key), ['put:u2', 'ip:1.2.3.4']);
+  assertEquals((await call('GET', '/state')).status, 401);
+});

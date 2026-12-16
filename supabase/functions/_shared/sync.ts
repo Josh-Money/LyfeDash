@@ -1,2 +1,170 @@
-// STUB: Wave 3c replaces this with the real sync.
-export async function fullSync(uid: string): Promise<void> { throw new Error('TODO Wave 3c: fullSync'); }
+// CONTRACT "sync (cron)". Deps are injectable for tests; the public signatures take only the uid.
+import type { Db } from './db.ts';
+import { hevy, Reauth } from './hevy.ts';
+import { ensureTemplates, insertXp, loadTemplates, loadWorkouts, openSetupForNewRoutines, saveRoutine, upsertWorkouts, type Hevy } from './store.ts';
+import { inferRange, newExercises, setupCard } from './engine/ranges.mjs';
+
+export type Deps = {
+  d?: Db;
+  hevy?: (uid: string) => Hevy;
+  now?: () => Date;
+  process?: (uid: string, workoutId: string) => Promise<void>;
+};
+
+const MAX_ATTEMPTS = 5;
+const CLAIM_MS = 2 * 60_000;
+
+const ok = <T>(r: { data: T; error: { message: string } | null }, what: string): T => {
+  if (r.error) throw new Error(`${what}: ${r.error.message}`);
+  return r.data;
+};
+
+async function ctx(deps: Deps, uid: string) {
+  return {
+    d: deps.d ?? (await import('./db.ts')).db(),
+    h: deps.hevy?.(uid) ?? hevy(uid),
+    now: deps.now ?? (() => new Date()),
+  };
+}
+
+async function pages(h: Hevy, path: string, key: string, query: Record<string, string | number> = {}): Promise<any[]> {
+  const out: any[] = [];
+  for (let page = 1;; page++) {
+    const r = await h.get(path, { ...query, page, pageSize: 10 });
+    out.push(...(r?.[key] ?? []));
+    if (page >= (r?.page_count ?? 1)) return out;
+  }
+}
+
+const templateIdsOf = (items: any[]) => [...new Set(items.flatMap((x) => (x.exercises ?? []).map((e: any) => e.exercise_template_id)))] as string[];
+
+// The partial unique index rejects a second open prompt of the same kind; that is the dedupe, so ignore it.
+async function openPrompt(d: Db, row: Record<string, unknown>): Promise<void> {
+  const { error } = await d.from('prompts').insert(row);
+  if (error && (error as { code?: string }).code !== '23505') throw new Error(`insert prompt: ${error.message}`);
+}
+
+const setUser = async (d: Db, uid: string, patch: Record<string, unknown>) =>
+  ok(await d.from('users').update(patch).eq('hevy_user_id', uid), 'update user');
+
+// First connect: every workout + routine page, templates, full XP replay, events_since, range_setup prompts.
+export async function fullSync(uid: string, deps: Deps = {}): Promise<void> {
+  const { d, h, now } = await ctx(deps, uid);
+  await setUser(d, uid, { sync_started_at: now().toISOString() });
+  const u = ok(await d.from('users').select('first_sync_at').eq('hevy_user_id', uid).maybeSingle(), 'read user') as any;
+  const workouts = await pages(h, '/v1/workouts', 'workouts');
+  const routines = await pages(h, '/v1/routines', 'routines');
+  await upsertWorkouts(d, uid, workouts);
+  for (const r of routines) await saveRoutine(d, uid, r);
+  await ensureTemplates(d, h, uid, templateIdsOf([...workouts, ...routines]));
+  await insertXp(d, uid, null); // full history replay
+  if (!u?.first_sync_at) { // a re-run must not re-open setup cards the user already answered
+    const all = await loadWorkouts(d, uid);
+    const templates = await loadTemplates(d, uid);
+    for (const r of routines) {
+      await openPrompt(d, { hevy_user_id: uid, kind: 'range_setup', routine_id: r.id, template_id: null, payload: setupCard(r, all, templates) });
+      ok(await d.from('routines').update({ seen_template_ids: templateIdsOf([r]) }).eq('hevy_user_id', uid).eq('id', r.id), 'set seen');
+    }
+  }
+  const t = now().toISOString();
+  const newest = workouts.map((w) => w.updated_at).sort().pop() ?? t;
+  await setUser(d, uid, { events_since: newest, first_sync_at: u?.first_sync_at ?? t, last_sync_at: t });
+}
+
+// Workout events since events_since, routines, new_exercise prompts. Sets sync_started_at / last_sync_at.
+export async function incrementalSync(uid: string, deps: Deps = {}): Promise<void> {
+  const { d, h, now } = await ctx(deps, uid);
+  const u = ok(await d.from('users').select('first_sync_at, events_since').eq('hevy_user_id', uid).maybeSingle(), 'read user') as any;
+  if (!u) return;
+  if (!u.first_sync_at) return fullSync(uid, deps); // the first sync failed or never ran: retry it
+  await setUser(d, uid, { sync_started_at: now().toISOString() });
+
+  const events = await pages(h, '/v1/workouts/events', 'events', { since: u.events_since ?? '1970-01-01T00:00:00Z' });
+  const updated = events.filter((e) => e.type === 'updated').map((e) => e.workout);
+  const deleted = events.filter((e) => e.type === 'deleted').map((e) => e.id);
+  if (deleted.length) ok(await d.from('workouts').delete().eq('hevy_user_id', uid).in('id', deleted), 'delete workouts'); // XP rows stay
+  const routines = await pages(h, '/v1/routines', 'routines');
+  await ensureTemplates(d, h, uid, templateIdsOf([...updated, ...routines]));
+  if (updated.length) {
+    await upsertWorkouts(d, uid, updated);
+    await insertXp(d, uid, updated.map((w) => w.id));
+  }
+  await openSetupForNewRoutines(d, h, uid, routines); // before the save loop: a stored row means "known"
+  for (const r of routines) await saveRoutine(d, uid, r);
+
+  const stored = ok(await d.from('routines').select('id, enabled, seen_template_ids').eq('hevy_user_id', uid), 'read routines') as any[];
+  const enabled = new Map(stored.filter((r) => r.enabled).map((r) => [r.id, r]));
+  const templates = await loadTemplates(d, uid);
+  let workouts: any[] | null = null;
+  for (const r of routines) {
+    const row = enabled.get(r.id);
+    if (!row) continue;
+    for (const id of newExercises(r, row.seen_template_ids, templates)) {
+      workouts ??= await loadWorkouts(d, uid);
+      await openPrompt(d, {
+        hevy_user_id: uid, kind: 'new_exercise', routine_id: r.id, template_id: id,
+        payload: { suggestion: inferRange(id, workouts), title: templates[id]?.title },
+      });
+    }
+    ok(await d.from('routines').update({ seen_template_ids: templateIdsOf([r]) }).eq('hevy_user_id', uid).eq('id', r.id), 'set seen');
+  }
+
+  const stamps = events.map((e) => e.type === 'updated' ? e.workout.updated_at : e.deleted_at).filter(Boolean).sort();
+  await setUser(d, uid, { last_sync_at: now().toISOString(), ...(stamps.length && { events_since: stamps.pop() }) });
+}
+
+const backoffMin = (attempts: number) => Math.min(5 * 2 ** attempts, 240);
+
+async function retryPending(d: Db, uid: string, now: () => Date, process: NonNullable<Deps['process']>) {
+  const due = ok(await d.from('pending_writes').select('id, workout_id, attempts').eq('hevy_user_id', uid).lte('next_try_at', now().toISOString()), 'read pending') as any[];
+  for (const p of due) {
+    try {
+      await process(uid, p.workout_id);
+      ok(await d.from('pending_writes').delete().eq('id', p.id), 'delete pending');
+    } catch (e) {
+      if (e instanceof Reauth) throw e; // user signed out or erased: their rows are gone
+      console.error('pending write failed', uid, (e as Error)?.message);
+      const next = new Date(now().getTime() + backoffMin(p.attempts) * 60_000).toISOString();
+      await d.from('pending_writes').update({ attempts: p.attempts + 1, next_try_at: next }).eq('id', p.id);
+    }
+  }
+}
+
+async function retryWebhooks(d: Db, uid: string, now: () => Date, process: NonNullable<Deps['process']>) {
+  const rows = ok(await d.from('webhook_events').select('workout_id, attempts, claimed_until').eq('hevy_user_id', uid).is('processed_at', null).lt('attempts', MAX_ATTEMPTS), 'read webhook_events') as any[];
+  for (const w of rows) {
+    if (w.claimed_until && new Date(w.claimed_until) > now()) continue;
+    // compare-and-set on claimed_until so a concurrent webhook retry cannot claim the same row
+    const q = d.from('webhook_events').update({ claimed_until: new Date(now().getTime() + CLAIM_MS).toISOString(), attempts: w.attempts + 1 }).eq('workout_id', w.workout_id).is('processed_at', null);
+    const won = ok(await (w.claimed_until ? q.eq('claimed_until', w.claimed_until) : q.is('claimed_until', null)).select(), 'claim webhook_event') as any[];
+    if (!won.length) continue;
+    try {
+      await process(uid, w.workout_id);
+      await d.from('webhook_events').update({ processed_at: now().toISOString(), error: null }).eq('workout_id', w.workout_id);
+    } catch (e) {
+      if (e instanceof Reauth) throw e; // user signed out or erased
+      await d.from('webhook_events').update({ error: String((e as Error)?.message ?? e).slice(0, 500), claimed_until: null }).eq('workout_id', w.workout_id);
+    }
+  }
+}
+
+// Cron body: for each user, incrementalSync, retry due pending_writes, re-run unprocessed webhook_events. Never throws.
+export async function runCron(deps: Deps = {}): Promise<void> {
+  try {
+    const d = deps.d ?? (await import('./db.ts')).db();
+    const now = deps.now ?? (() => new Date());
+    const process = deps.process ?? (await import('./pipeline.ts')).processWorkout;
+    const users = ok(await d.from('users').select('hevy_user_id'), 'list users') as any[];
+    for (const { hevy_user_id: uid } of users) {
+      try {
+        await incrementalSync(uid, { ...deps, d });
+        await retryPending(d, uid, now, process);
+        await retryWebhooks(d, uid, now, process);
+      } catch (e) {
+        if (!(e instanceof Reauth)) console.error('cron failed for a user', (e as Error)?.message); // Reauth: signed out, skip quietly
+      }
+    }
+  } catch (e) {
+    console.error('cron failed', (e as Error)?.message);
+  }
+}
