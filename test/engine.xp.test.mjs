@@ -94,7 +94,7 @@ test('goalFor: default 3, history, clamp', () => {
   assert.equal(goalFor([], '2026-12-07'), 3)
   assert.equal(goalFor(undefined, '2026-12-07'), 3)
   const h = [{ goal: 4, fromWeek: '2026-12-07' }, { goal: 5, fromWeek: '2026-12-21' }]
-  assert.equal(goalFor(h, '2026-11-30'), 4) // before the first entry uses the first
+  assert.equal(goalFor(h, '2026-11-30'), 3) // before the first entry: the default
   assert.equal(goalFor(h, '2026-12-14'), 4)
   assert.equal(goalFor(h, '2026-12-21'), 5)
   assert.equal(goalFor([{ goal: 1, fromWeek: '2026-01-05' }], '2026-12-07'), 2)

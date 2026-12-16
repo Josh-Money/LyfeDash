@@ -188,3 +188,13 @@ Deno.test('runCron: Reauth from process (user erased mid-run) skips the user, th
   await runCron(deps(db, mk, { process: (uid, wid) => { seen.push(wid); return uid === 'gone' ? Promise.reject(new Reauth('x')) : Promise.resolve(); } }));
   assertEquals(seen, ['g1', 'k1']); // g2 never attempted
 });
+
+Deno.test('a failed sync clears sync_started_at so State.sync.running goes false', async () => {
+  const db = fakeDb({ users: [{ ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z', last_sync_at: '2026-05-31T00:00:00Z' }] });
+  const { hevy } = fakeHevy({ '/v1/workouts/events': () => { throw new Error('hevy down'); } });
+  let threw = false;
+  try { await incrementalSync('u1', deps(db, hevy)); } catch { threw = true; }
+  assert(threw);
+  assertEquals(db.tables.users[0].sync_started_at, null);
+  assertEquals(db.tables.users[0].last_sync_at, '2026-05-31T00:00:00Z');
+});

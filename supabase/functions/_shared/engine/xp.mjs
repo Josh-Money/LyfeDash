@@ -78,7 +78,7 @@ function clampGoal(n) {
 // goalHistory: [{ goal, fromWeek }]. Last entry starting on or before `week`; weeks before the first use the first.
 export function goalFor(goalHistory, week) {
   const h = [...(goalHistory || [])].sort((a, b) => (a.fromWeek < b.fromWeek ? -1 : a.fromWeek > b.fromWeek ? 1 : 0))
-  let g = h.length ? h[0].goal : DEFAULT_GOAL
+  let g = DEFAULT_GOAL // weeks before the first change keep the default: a change never rewrites the past
   for (const e of h) if (e.fromWeek <= week) g = e.goal
   return clampGoal(g)
 }

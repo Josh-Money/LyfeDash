@@ -103,7 +103,7 @@ test/engine.*.test.mjs                node:test for the .mjs engine (owners: 1a/
 
 **Wave 1a owns `common.mjs`.** 1b and 1c build in parallel against the signatures below. If they need a helper before 1a lands, they write a local copy and mark it `// TODO: import from common.mjs`.
 
-**Tooling:** Deno and the Supabase CLI are not installed yet; the user is asked before installing them. Until then, Wave 2/3 code is written to the Supabase Edge Runtime APIs (`Deno.serve`, `EdgeRuntime.waitUntil`, `npm:@supabase/supabase-js@2`) and checked by review only.
+**Tooling:** Deno 2 and the Supabase CLI (`npx supabase`, a devDependency) are installed, with Docker. Edge code targets the Supabase Edge Runtime APIs (`Deno.serve`, `EdgeRuntime.waitUntil`, `npm:@supabase/supabase-js@2`). Checks: `deno check */index.ts _shared/*.ts` and `deno test -A .` in `supabase/functions`. Local stack: `npx supabase start`, then `npx supabase functions serve --env-file <file>`; on Windows the CLI needs `supabase/.temp/start-secrets/supabase_edge_runtime_LyfeDash/env/` to exist first. Build the page against it with `LD_API_BASE=http://127.0.0.1:54321/functions/v1` and `LD_APP_ORIGIN=http://localhost:5100`.
 
 ## Hevy API facts (what the code may rely on)
 
