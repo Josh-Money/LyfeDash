@@ -89,7 +89,9 @@ $$);
 
 ## 7. Run the live check
 
-In the Hevy app, make a routine titled exactly `LyfeDash test` with a routine note, one exercise note, a superset pair and a non-default rest time. Then run (the Hevy user id is yours):
+First open the app and press Connect Hevy, so the database holds your tokens. Leave every routine off: nothing is written until a routine is turned on.
+
+In the Hevy app, make a routine titled exactly `LyfeDash test` with a routine note, one exercise note, a superset pair and a non-default rest time. Then run it with your Hevy user id (the `hevy_user_id` column of the `users` table in the dashboard):
 
 ```powershell
 deno run -A --env-file=.env scripts/live-check.ts <hevy_user_id>
