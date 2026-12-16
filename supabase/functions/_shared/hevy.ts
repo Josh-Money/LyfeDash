@@ -1,4 +1,5 @@
 import type { Db } from './db.ts';
+import { forgetUser } from './forget.ts';
 
 export class RateLimited extends Error {}
 export class Reauth extends Error {}
@@ -9,7 +10,7 @@ export interface Store {
   claimRefresh(uid: string, leaseS: number): Promise<boolean>;
   readTokens(uid: string): Promise<Tokens | null>;
   saveTokens(uid: string, t: TokenResponse, now: Date): Promise<void>;
-  deleteTokens(uid: string): Promise<void>;
+  forgetUser(uid: string): Promise<void>; // refresh rejected: the connection is over, erase the user's data
 }
 
 const BASE = 'https://api.hevyapp.com';
@@ -47,9 +48,7 @@ export function dbStore(d: Db): Store {
         'save tokens',
       );
     },
-    async deleteTokens(uid) {
-      check(await d.from('tokens').delete().eq('hevy_user_id', uid), 'delete tokens');
-    },
+    forgetUser: (uid) => forgetUser(d, uid),
   };
 }
 
@@ -100,7 +99,7 @@ export function hevy(
     if (fresh(cur, stale)) return cur.access_token; // another worker refreshed just before our claim
     const r = await tokenPost({ grant_type: 'refresh_token', refresh_token: cur.refresh_token }, f);
     if (r.status === 400 || r.status === 401) {
-      await s.deleteTokens(uid);
+      await s.forgetUser(uid);
       throw new Reauth('refresh rejected');
     }
     if (!r.ok) throw new Error(`token refresh failed: ${r.status}`);

@@ -20,7 +20,7 @@ function setup(opts: { tokens?: Tokens | null; claim?: boolean; rateOk?: (k: str
       tokens = { access_token: t.access_token, refresh_token: t.refresh_token, access_expires_at: new Date(now.getTime() + t.expires_in * 1000).toISOString(), refreshing_until: null };
       return Promise.resolve();
     },
-    deleteTokens: () => (log.push('delete'), tokens = null, Promise.resolve()),
+    forgetUser: () => (log.push('forget'), tokens = null, Promise.resolve()),
   };
   const calls: { url: string; auth: string | null }[] = [];
   const fakeFetch = (handler: (url: string, n: number) => Response) => {
@@ -76,10 +76,10 @@ Deno.test('401 refreshes and retries once', async () => {
   assertEquals(s.log, ['rate:ip', 'api:Bearer A1', 'claim', 'post-token', 'save', 'rate:ip', 'api:Bearer A2']);
 });
 
-Deno.test('refresh 400 deletes tokens and throws Reauth', async () => {
+Deno.test('refresh 400 forgets the user and throws Reauth', async () => {
   const s = setup({ tokens: { access_token: 'A1', access_expires_at: at(10), refresh_token: 'R1', refreshing_until: null } });
   await assertRejects(() => s.mk(() => json({}, 400)).get('/v1/x'), Reauth);
-  assert(s.log.includes('delete'));
+  assert(s.log.includes('forget'));
 });
 
 Deno.test('429 throws RateLimited', async () => {
@@ -99,7 +99,7 @@ Deno.test('claim refused then another worker refreshed: uses theirs, no refresh 
           ? { access_token: 'A1', access_expires_at: at(10), refresh_token: 'R1', refreshing_until: at(30) }
           : { access_token: 'A9', access_expires_at: at(3600), refresh_token: 'R9', refreshing_until: null }),
         saveTokens: () => Promise.reject(new Error('should not save')),
-        deleteTokens: () => Promise.reject(new Error('should not delete')),
+        forgetUser: () => Promise.reject(new Error('should not forget')),
       } as Store;
     })(),
     fetch: ((url: string, init?: RequestInit) => {

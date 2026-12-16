@@ -1,0 +1,190 @@
+import { assert, assertEquals } from 'jsr:@std/assert';
+import { fakeDb } from './fake_db.ts';
+import { fullSync, incrementalSync, runCron, type Deps } from './sync.ts';
+import { Reauth } from './hevy.ts';
+
+const NOW = new Date('2026-06-01T12:00:00Z');
+const tpl = (id: string) => ({ id, title: 'T ' + id, type: 'weight_reps', primary_muscle_group: 'chest', secondary_muscle_groups: [], equipment: 'barbell', is_custom: false });
+const wk = (id: string, start: string, tid = 'T1', kg = 50) => ({
+  id, routine_id: 'r1', start_time: start, updated_at: start,
+  exercises: [{ index: 0, exercise_template_id: tid, sets: [{ index: 0, type: 'normal', weight_kg: kg, reps: 10 }] }],
+});
+const routine = (tids: string[]) => ({
+  id: 'r1', title: 'Push', updated_at: '2026-05-30T00:00:00Z',
+  exercises: tids.map((t, i) => ({ index: i, exercise_template_id: t, sets: [{ index: 0, type: 'normal', weight_kg: 50, reps: 10, rep_range: null }] })),
+});
+const user = { hevy_user_id: 'u1', goal_history: [], tz: 'UTC', first_sync_at: null, events_since: null };
+
+function fakeHevy(routes: Record<string, (q: any) => any>) {
+  const calls: string[] = [];
+  const hevy = () => ({
+    get: (p: string, q?: any) => {
+      calls.push(p);
+      const f = routes[p] ?? ((_: any) => { const m = p.match(/exercise_templates\/(.+)/); if (m) return tpl(m[1]); throw new Error('no route ' + p); });
+      return Promise.resolve(f(q));
+    },
+    put: () => Promise.reject(new Error('no puts in sync')),
+  }) as any;
+  return { hevy, calls };
+}
+const deps = (db: any, hevy: any, extra: Partial<Deps> = {}): Deps => ({ d: db, hevy, now: () => NOW, ...extra });
+
+Deno.test('fullSync: pages, templates, xp, events_since, one range_setup per routine, all off', async () => {
+  const db = fakeDb({ users: [user] });
+  const tables = db.tables;
+  const { hevy } = fakeHevy({
+    '/v1/workouts': (q) => ({ page_count: 2, workouts: q.page === 1 ? [wk('a', '2026-05-01T10:00:00Z')] : [wk('b', '2026-05-08T10:00:00Z', 'T1', 60)] }),
+    '/v1/routines': () => ({ page_count: 1, routines: [routine(['T1']), { ...routine(['T1']), id: 'r2' }] }),
+  });
+  await fullSync('u1', deps(db, hevy));
+  assertEquals(tables.workouts.length, 2);
+  assertEquals(tables.templates.length, 1);
+  assert(tables.xp_events.length > 0);
+  const u = tables.users[0];
+  assertEquals(u.events_since, '2026-05-08T10:00:00Z');
+  assertEquals(u.first_sync_at, NOW.toISOString());
+  assertEquals(u.last_sync_at, NOW.toISOString());
+  assertEquals(tables.prompts.map((p) => p.kind), ['range_setup', 'range_setup']);
+  assertEquals(tables.prompts[0].payload.routineId, 'r1');
+  assertEquals(tables.routines.every((r) => !r.enabled && r.seen_template_ids.length === 1), true);
+  await fullSync('u1', deps(db, hevy)); // a re-run does not re-open setup
+  assertEquals(tables.prompts.length, 2);
+});
+
+Deno.test('incrementalSync: updated upserts + xp, deleted drops row only, new_exercise prompt once', async () => {
+  const db = fakeDb({
+    users: [{ ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' }],
+    workouts: [
+      { hevy_user_id: 'u1', id: 'old', data: wk('old', '2026-04-01T10:00:00Z') },
+      { hevy_user_id: 'u1', id: 'gone', data: wk('gone', '2026-04-02T10:00:00Z') },
+    ],
+    templates: [{ hevy_user_id: 'u1', id: 'T1', data: tpl('T1') }],
+    xp_events: [{ hevy_user_id: 'u1', key: 'hit:gone:T1:x', kind: 'hit' }],
+    routines: [{ hevy_user_id: 'u1', id: 'r1', data: {}, enabled: true, seen_template_ids: ['T1'] }],
+  });
+  const tables = db.tables;
+  let seenSince = '';
+  const { hevy } = fakeHevy({
+    '/v1/workouts/events': (q) => { seenSince = q.since; return { page_count: 1, events: [{ type: 'updated', workout: wk('new', '2026-05-20T10:00:00Z') }, { type: 'deleted', id: 'gone', deleted_at: '2026-05-21T00:00:00Z' }] }; },
+    '/v1/routines': () => ({ page_count: 1, routines: [routine(['T1', 'T2'])] }),
+  });
+  await incrementalSync('u1', deps(db, hevy));
+  assertEquals(seenSince, '2026-05-01T00:00:00Z');
+  assertEquals(tables.workouts.map((w) => w.id).sort(), ['new', 'old']);
+  assert(tables.xp_events.some((e) => e.key === 'hit:gone:T1:x')); // XP stays
+  const p = tables.prompts;
+  assertEquals(p.length, 1);
+  assertEquals([p[0].kind, p[0].template_id, p[0].payload.title], ['new_exercise', 'T2', 'T T2']);
+  assertEquals(tables.routines[0].seen_template_ids, ['T1', 'T2']);
+  assertEquals(tables.users[0].events_since, '2026-05-21T00:00:00Z');
+  assertEquals(tables.users[0].last_sync_at, NOW.toISOString());
+  await incrementalSync('u1', deps(db, hevy)); // seen now covers T2: nothing new
+  assertEquals(tables.prompts.length, 1);
+});
+
+Deno.test('incrementalSync tolerates an already-open prompt (partial unique index)', async () => {
+  const db = fakeDb({
+    users: [{ ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' }],
+    templates: [{ hevy_user_id: 'u1', id: 'T1', data: tpl('T1') }, { hevy_user_id: 'u1', id: 'T2', data: tpl('T2') }],
+    routines: [{ hevy_user_id: 'u1', id: 'r1', data: {}, enabled: true, seen_template_ids: ['T1'] }],
+    prompts: [{ id: 'p', hevy_user_id: 'u1', kind: 'new_exercise', routine_id: 'r1', template_id: 'T2', resolved_at: null }],
+  });
+  const tables = db.tables;
+  const { hevy } = fakeHevy({ '/v1/workouts/events': () => ({ page_count: 1, events: [] }), '/v1/routines': () => ({ page_count: 1, routines: [routine(['T1', 'T2'])] }) });
+  await incrementalSync('u1', deps(db, hevy));
+  assertEquals(tables.prompts.length, 1);
+});
+
+Deno.test('incrementalSync: a routine created after first sync gets one off range_setup card; known ones none', async () => {
+  const db = fakeDb({
+    users: [{ ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' }],
+    templates: [{ hevy_user_id: 'u1', id: 'T1', data: tpl('T1') }],
+    routines: [{ hevy_user_id: 'u1', id: 'r1', data: {}, enabled: false, seen_template_ids: ['T1'] }],
+  });
+  const tables = db.tables;
+  const { hevy } = fakeHevy({
+    '/v1/workouts/events': () => ({ page_count: 1, events: [] }),
+    '/v1/routines': () => ({ page_count: 1, routines: [routine(['T1']), { ...routine(['T1', 'T2']), id: 'r2' }] }),
+  });
+  await incrementalSync('u1', deps(db, hevy));
+  assertEquals(tables.prompts.map((p) => [p.kind, p.routine_id, p.payload.routineId]), [['range_setup', 'r2', 'r2']]);
+  const r2 = tables.routines.find((r) => r.id === 'r2');
+  assertEquals([r2.enabled ?? false, r2.seen_template_ids], [false, ['T1', 'T2']]);
+  assert(tables.templates.some((t) => t.id === 'T2'));
+  await incrementalSync('u1', deps(db, hevy)); // now known: no second card
+  assertEquals(tables.prompts.length, 1);
+});
+
+Deno.test('incrementalSync before first_sync_at opens setup once (fullSync only)', async () => {
+  const db = fakeDb({ users: [user] });
+  const { hevy } = fakeHevy({
+    '/v1/workouts': () => ({ page_count: 1, workouts: [] }),
+    '/v1/routines': () => ({ page_count: 1, routines: [routine(['T1'])] }),
+  });
+  await incrementalSync('u1', deps(db, hevy));
+  assertEquals(db.tables.prompts.length, 1);
+});
+
+Deno.test('runCron: pending writes and webhook events, failures isolated, Reauth skips the user', async () => {
+  const past = '2026-06-01T11:00:00Z', future = '2026-06-01T13:00:00Z';
+  const usr = { ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' };
+  const db = fakeDb({
+    users: [{ ...usr, hevy_user_id: 'bad' }, usr, { ...usr, hevy_user_id: 'u2' }],
+    pending_writes: [
+      { id: 'p1', hevy_user_id: 'u1', workout_id: 'w1', attempts: 0, next_try_at: past },
+      { id: 'p2', hevy_user_id: 'u1', workout_id: 'wFail', attempts: 1, next_try_at: past },
+      { id: 'p3', hevy_user_id: 'u1', workout_id: 'wLater', attempts: 0, next_try_at: future },
+    ],
+    webhook_events: [
+      { workout_id: 'e1', hevy_user_id: 'u1', processed_at: null, attempts: 0, claimed_until: null },
+      { workout_id: 'e2', hevy_user_id: 'u1', processed_at: null, attempts: 1, claimed_until: past },
+      { workout_id: 'e3', hevy_user_id: 'u1', processed_at: null, attempts: 0, claimed_until: future }, // held by the webhook
+      { workout_id: 'e4', hevy_user_id: 'u1', processed_at: null, attempts: 5, claimed_until: null }, // given up
+      { workout_id: 'eFail', hevy_user_id: 'u1', processed_at: null, attempts: 0, claimed_until: null },
+      { workout_id: 'eBad', hevy_user_id: 'bad', processed_at: null, attempts: 0, claimed_until: null },
+    ],
+  });
+  const tables = db.tables;
+  const done: string[] = [];
+  const mk = (uid: string) => ({
+    get: (p: string) => {
+      if (uid === 'bad') throw new Reauth('x');
+      if (uid === 'u2' && p.includes('events')) throw new Error('hevy down'); // one user failing must not stop the rest
+      return Promise.resolve(p.includes('events') ? { page_count: 1, events: [] } : { page_count: 1, routines: [] });
+    },
+  }) as any;
+  await runCron(deps(db, mk, {
+    process: (uid, wid) => { if (wid.endsWith('Fail')) return Promise.reject(new Error('boom')); done.push(`${uid}:${wid}`); return Promise.resolve(); },
+  }));
+  assertEquals(done.sort(), ['u1:e1', 'u1:e2', 'u1:w1']);
+  assertEquals(tables.pending_writes.map((p) => p.id).sort(), ['p2', 'p3']);
+  const p2 = tables.pending_writes.find((p) => p.id === 'p2');
+  assertEquals([p2.attempts, p2.next_try_at], [2, '2026-06-01T12:10:00.000Z']);
+  const ev = Object.fromEntries(tables.webhook_events.map((e) => [e.workout_id, e]));
+  assertEquals([ev.e1.processed_at, ev.e1.attempts], [NOW.toISOString(), 1]);
+  assertEquals(ev.e2.processed_at, NOW.toISOString());
+  assertEquals(ev.e3.processed_at ?? null, null);
+  assertEquals(ev.e4.attempts, 5);
+  assertEquals([ev.eFail.attempts, ev.eFail.claimed_until ?? null, ev.eFail.error], [1, null, 'boom']);
+  assertEquals(ev.eBad.attempts, 0); // Reauth user skipped
+});
+
+Deno.test('runCron never throws', async () => {
+  await runCron({ d: { from: () => { throw new Error('db down'); } } as any, process: () => Promise.resolve() });
+});
+
+Deno.test('runCron: Reauth from process (user erased mid-run) skips the user, the next user still runs', async () => {
+  const usr = { ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' };
+  const db = fakeDb({
+    users: [{ ...usr, hevy_user_id: 'gone' }, usr],
+    webhook_events: [
+      { workout_id: 'g1', hevy_user_id: 'gone', processed_at: null, attempts: 0, claimed_until: null },
+      { workout_id: 'g2', hevy_user_id: 'gone', processed_at: null, attempts: 0, claimed_until: null },
+      { workout_id: 'k1', hevy_user_id: 'u1', processed_at: null, attempts: 0, claimed_until: null },
+    ],
+  });
+  const seen: string[] = [];
+  const mk = () => ({ get: (p: string) => Promise.resolve(p.includes('events') ? { page_count: 1, events: [] } : { page_count: 1, routines: [] }) }) as any;
+  await runCron(deps(db, mk, { process: (uid, wid) => { seen.push(wid); return uid === 'gone' ? Promise.reject(new Reauth('x')) : Promise.resolve(); } }));
+  assertEquals(seen, ['g1', 'k1']); // g2 never attempted
+});
