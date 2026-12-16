@@ -8,3 +8,5 @@ Thumbs.db
 data/
 scratch/
 test-results/
+supabase/.temp/
+supabase/.branches/
