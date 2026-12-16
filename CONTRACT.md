@@ -609,3 +609,47 @@ ctx = { fmt, state /* State */, status, data /* LD.data */, demo: bool,
 - New-exercise card: "New in <routine>: <exercise>. Rep range?" with the suggested start–end editable and one "Save" button (`choice: 'range'`).
 
 **Recent changes** (`LD.cards.changes`, 4d): `state.changes` newest first, at most 10 shown with "Show all" for the rest. Each row: summary, routine title, relative time, kind tag for `deload`/`hold`/`range`/`undo`. Rows with `undone_at` show "Undone" faint. Other rows (not `undo`, not `hold`) have an "Undo" button sending `ctx.data.undo(id)`; on a 409 the row shows the message inline. Row `conflicts` non-empty shows "Some sets were skipped: edited in Hevy". Empty: "No changes yet. After your next workout, new targets show up here."
+
+## Wave 5 — go live (hosted back end, Cloudflare Pages, live Hevy run)
+
+Wave 5 puts the app on real infrastructure and runs it against a real Hevy account. Submission assets (README, screenshots, title, intake form) are Wave 6.
+
+**Hosted pieces:**
+
+| Thing | Value |
+|---|---|
+| Supabase project | `lyfedash`, ref `djteoxyhhtuxckrzdryh`, eu-west-2, free plan |
+| `LD_API_BASE` | `https://djteoxyhhtuxckrzdryh.supabase.co/functions/v1` |
+| `HEVY_REDIRECT_URI` | `https://djteoxyhhtuxckrzdryh.supabase.co/functions/v1/oauth/callback` |
+| Hevy webhook URL | `https://djteoxyhhtuxckrzdryh.supabase.co/functions/v1/webhook` |
+| Cloudflare Pages project | `lyfedash`; `LD_APP_ORIGIN` is `https://lyfedash.pages.dev` unless that name is taken |
+
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided by the hosted runtime. The human sets `HEVY_CLIENT_ID`, `HEVY_CLIENT_SECRET`, `HEVY_REDIRECT_URI` and `LD_APP_ORIGIN` with `npx supabase secrets set`. No secret is ever committed, printed or passed on a command line by Claude.
+
+| Piece | Owns |
+|---|---|
+| **5a** deploy | `scripts/deploy-backend.mjs`, `scripts/deploy-web.mjs`, `DEPLOY.md`, `package.json` (scripts only) |
+| **5b** live check | `scripts/live-check.ts`, `supabase/functions/_shared/livecheck_test.ts` |
+
+**5a deploy:**
+- `npm run deploy:backend` runs, in order, and stops on the first failure: `npx supabase link --project-ref djteoxyhhtuxckrzdryh` (only when `supabase/.temp/project-ref` differs), `npx supabase db push`, `npx supabase functions deploy oauth webhook api sync --no-verify-jwt`. It never sets secrets. It prints one line per step.
+- `npm run deploy:web` builds with `LD_API_BASE` set to the value above (override with the env var), runs `check:dist`, then `npx wrangler pages deploy dist --project-name lyfedash --branch main`. It does not use `dist/seed.json` demo mode for anything else.
+- `DEPLOY.md` is the runbook, in order: Supabase login and link; Hevy OAuth app registration (scopes, redirect URI, webhook URL from the table); setting secrets from a local `.env` the human fills (`npx supabase secrets set --env-file .env`); backend deploy; Cloudflare login and web deploy; scheduling the sync cron (the SQL from `sync/index.ts`, with the service role key read from Vault, not pasted inline: `vault.create_secret` once, then `(select decrypted_secret from vault.decrypted_secrets where name = 'lyfedash_service_role')` in the header); and the live checklist below.
+
+**5b live check** (`deno run -A --env-file=.env scripts/live-check.ts <hevy_user_id>`):
+- Needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` of the hosted project in the local `.env`. It uses `hevy(uid)` from `_shared/hevy.ts`, so it goes through the same token refresh and rate limits as the functions.
+- It only touches a routine titled exactly `LyfeDash test`, which the human makes in the Hevy app first, with a routine note, one exercise note, a superset pair and a non-default rest time. If there is none, or more than one, it stops.
+- Steps: GET the routine and save it to `scratch/live-check-before.json`; PUT `toPutBody(get)` unchanged; GET again; compare. It prints one line per field that changed. It checks routine `notes`, exercise `notes`, `superset_id`, `rest_seconds`, `rep_range` and every set.
+- Result `PASS` when nothing changed. Otherwise `FAIL` with the diff, and it restores the routine with a PUT built from the saved GET plus its `notes`.
+- The pure compare lives in an exported `diffRoutines(before, after) -> string[]`, tested in `livecheck_test.ts` with fixture routines. No network in the test.
+- If routine notes are lost, the fix (Wave 5 follow-up) is to send `notes` in every PUT. `toPutBody` cannot read them from GET, so the pipeline must keep the last-known notes; that design is decided after the result.
+
+**Live checklist** (human plus Claude in the browser, on the hosted app, after the live check passes):
+1. Connect Hevy: lands back signed in; the six replay; `firstSyncAt` set.
+2. Range setup: "Looks right" on one routine; the ranges appear in the Hevy app; the routine is enabled.
+3. Log a short workout from that routine in Hevy: the webhook arrives within a minute; a change shows in Recent changes; the new targets are in the Hevy routine; notes, supersets and rests are intact.
+4. Undo that change: the Hevy routine is back as it was.
+5. Edit a set in Hevy, then undo another change: the edited set is skipped and the row says so.
+6. Settings: Sync now; a weight jump override; Log out; Connect again.
+7. Wait for one cron run: `sync_started_at` clears and nothing errors in the function logs.
+8. Delete my data on a second test account only.
