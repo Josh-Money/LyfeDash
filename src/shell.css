@@ -13,3 +13,29 @@
 .status button{min-height:44px;margin-left:8px;font-size:13px}
 .hero{padding-block:84px 4px;min-height:100vh;min-height:100svh} /* room under the docked logo once the intro has scrolled away */
 .card-error{color:var(--warn);font-size:var(--fs-small)}
+
+/* Header controls: demo badge, status and Settings sit in one fixed capsule, top right (overrides the intro.css status pill). */
+.ld-bar{position:fixed;z-index:21;top:max(14px,env(safe-area-inset-top,0px));right:max(3vw,10px,env(safe-area-inset-right,0px));
+  display:flex;align-items:center;flex-wrap:nowrap;justify-content:flex-end;gap:2px;min-height:44px;padding:0 2px 0 10px;white-space:nowrap;
+  border-radius:var(--r-pill);border:1px solid var(--glass-border);background-color:var(--panel-glass);box-shadow:var(--glass-edge)}
+.ld-top .ld-bar .status{position:static;max-width:30vw;min-height:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;overflow:hidden;text-overflow:ellipsis}
+.ld-bar .status button{margin-left:4px}
+.settings-btn{border:0;background:none;box-shadow:none;padding:0 10px}
+.demo-badge{font:700 var(--fs-small)/1 var(--font);color:var(--lime)}
+.demo-badge a{margin-left:6px;color:var(--aqua);display:inline-flex;align-items:center;min-height:44px}
+.ld-bar{font-size:13px}
+@media(max-width:420px){.ld-bar{padding-left:6px;right:8px}.demo-badge{font-size:13px}.demo-badge a{margin-left:4px}.settings-btn{padding:0 6px;font-size:13px}}
+.demo-badge[hidden],.settings-btn[hidden]{display:none}
+
+/* Home: one column on a phone, two from 900px (Gainlings and Next session across the top), three from 1280px. */
+.grid.home{grid-template-columns:minmax(0,1fr)}
+.home>div:empty{display:none}
+#card-pbs,#card-history{grid-column:1/-1}
+@media(min-width:900px){.grid.home{grid-template-columns:repeat(2,minmax(0,1fr))}#card-changes{grid-column:1/-1}}
+@media(min-width:1280px){.grid.home{grid-template-columns:repeat(3,minmax(0,1fr))}#card-changes{grid-column:auto}}
+
+/* Signed-out panel */
+.connect{max-width:560px;margin-inline:auto}
+.connect[hidden],.home[hidden]{display:none}
+.connect-actions{display:flex;flex-wrap:wrap;gap:8px}
+.connect .btn{display:inline-flex;align-items:center;text-decoration:none}

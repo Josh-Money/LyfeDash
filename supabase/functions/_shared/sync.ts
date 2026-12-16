@@ -48,7 +48,7 @@ const setUser = async (d: Db, uid: string, patch: Record<string, unknown>) =>
   ok(await d.from('users').update(patch).eq('hevy_user_id', uid), 'update user');
 
 // First connect: every workout + routine page, templates, full XP replay, events_since, range_setup prompts.
-export async function fullSync(uid: string, deps: Deps = {}): Promise<void> {
+async function fullSyncRun(uid: string, deps: Deps = {}): Promise<void> {
   const { d, h, now } = await ctx(deps, uid);
   await setUser(d, uid, { sync_started_at: now().toISOString() });
   const u = ok(await d.from('users').select('first_sync_at').eq('hevy_user_id', uid).maybeSingle(), 'read user') as any;
@@ -72,11 +72,11 @@ export async function fullSync(uid: string, deps: Deps = {}): Promise<void> {
 }
 
 // Workout events since events_since, routines, new_exercise prompts. Sets sync_started_at / last_sync_at.
-export async function incrementalSync(uid: string, deps: Deps = {}): Promise<void> {
+async function incrementalSyncRun(uid: string, deps: Deps = {}): Promise<void> {
   const { d, h, now } = await ctx(deps, uid);
   const u = ok(await d.from('users').select('first_sync_at, events_since').eq('hevy_user_id', uid).maybeSingle(), 'read user') as any;
   if (!u) return;
-  if (!u.first_sync_at) return fullSync(uid, deps); // the first sync failed or never ran: retry it
+  if (!u.first_sync_at) return fullSyncRun(uid, deps); // the first sync failed or never ran: retry it
   await setUser(d, uid, { sync_started_at: now().toISOString() });
 
   const events = await pages(h, '/v1/workouts/events', 'events', { since: u.events_since ?? '1970-01-01T00:00:00Z' });
@@ -112,6 +112,18 @@ export async function incrementalSync(uid: string, deps: Deps = {}): Promise<voi
   const stamps = events.map((e) => e.type === 'updated' ? e.workout.updated_at : e.deleted_at).filter(Boolean).sort();
   await setUser(d, uid, { last_sync_at: now().toISOString(), ...(stamps.length && { events_since: stamps.pop() }) });
 }
+
+// A failed sync clears sync_started_at, so State.sync.running goes false at once instead of after 10 min.
+async function clearingStart(run: () => Promise<void>, uid: string, deps: Deps): Promise<void> {
+  try {
+    await run();
+  } catch (e) {
+    try { const { d } = await ctx(deps, uid); await setUser(d, uid, { sync_started_at: null }); } catch { /* the user may be gone (Reauth) */ }
+    throw e;
+  }
+}
+export const fullSync = (uid: string, deps: Deps = {}) => clearingStart(() => fullSyncRun(uid, deps), uid, deps);
+export const incrementalSync = (uid: string, deps: Deps = {}) => clearingStart(() => incrementalSyncRun(uid, deps), uid, deps);
 
 const backoffMin = (attempts: number) => Math.min(5 * 2 ** attempts, 240);
 

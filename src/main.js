@@ -27,19 +27,24 @@
   };
   LD.fmt = fmt;
 
-  const state = { workouts: [], templates: {}, stale: { storedAt: null, state: 'snapshot' } };
-  const CARDS = ['pbs', 'history'];
+  const CARDS = ['six', 'next', 'changes', 'pbs', 'history'];
+  const $ = (id) => document.getElementById(id);
+  let state = null;                 // latest State
+  let status = { state: 'loading' };
+  let flashMsg = '';                // act error shown in the header for 6 s
+  let flashTimer = 0;
+  let phase = 'none';               // first-connect replay: none -> running -> done
+  let dirty = false;                // cards need a redraw
   let queued = false;
-  let lastSig = null;
-  let lastModel = null;
 
-  // What the data cards depend on.
-  // The hour is in so week rollover and the "last week so far" comparison still move on a quiet day.
-  function signature() {
-    const now = new Date();
-    const ws = state.workouts.map((w) => w.id + '@' + (w.updated_at || '')).sort().join('|');
-    return [ws, Object.keys(state.templates).length,
-      now.getFullYear(), now.getMonth(), now.getDate(), now.getHours()].join('#');
+  // Raw Hevy templates -> the model's shape.
+  function modelTemplates(raw) {
+    const out = {};
+    for (const id of Object.keys(raw || {})) {
+      const t = raw[id];
+      out[id] = { title: t.title, primary: t.primary_muscle_group, secondary: t.secondary_muscle_groups, equipment: t.equipment, type: t.type };
+    }
+    return out;
   }
 
   // Keep what the user was doing across a redraw: open sessions and horizontal swipe position.
@@ -72,65 +77,83 @@
     }
   }
 
-  function render() {
-    queued = false;
-    const ctx = makeCtx();
-    const sig = signature();
-    if (sig === lastSig && lastModel) {
-      // Same data: only the header status line can have changed.
-      renderStatus();
-      return;
-    }
-    let model;
-    try {
-      model = LD.model.build(state.workouts, state.templates, { now: new Date() });
-    } catch (e) {
-      console.error('model', e);
-      return;
-    }
-    lastSig = sig;
-    lastModel = model;
-    for (const name of CARDS) drawCard(name, model, ctx);
+  function flash(msg) {
+    flashMsg = msg;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => { flashMsg = ''; renderStatus(); }, 6000);
     renderStatus();
   }
 
   function makeCtx() {
-    return { fmt, stale: state.stale };
+    return {
+      fmt, state, status, data: LD.data, demo: !!(LD.data && LD.data.demo), showSetup: phase === 'done',
+      act(promise, opts) {
+        return Promise.resolve(promise).then((st) => {
+          if (st && typeof st === 'object' && st.user) { state = st; dirty = true; schedule(); }
+          return { ok: true, state: st };
+        }, (error) => {
+          if (!(opts && opts.quiet) && !(error && error.status === 401)) flash((error && error.message) || 'Something went wrong');
+          return { ok: false, error };
+        });
+      },
+    };
+  }
+
+  function renderStatus() {
+    const el = $('status');
+    const signedOut = status.state === 'signed_out';
+    const demo = !!(LD.data && LD.data.demo);
+    el.textContent = flashMsg || (!signedOut && status.message) || (status.state === 'syncing' ? 'Syncing…' : '');
+    $('demo-badge').hidden = !demo;
+    $('settings-btn').hidden = signedOut || !state;
+  }
+
+  function render() {
+    queued = false;
+    const signedOut = status.state === 'signed_out';
+    $('connect').hidden = !signedOut;
+    $('home').hidden = signedOut;
+    renderStatus();
+    if (signedOut) $('connect-msg').textContent = status.message || '';
+    if (signedOut || !state || !dirty) return;
+    dirty = false;
+    // Replay gate: the six level up on screen first; setup cards wait until it ends.
+    let replay = false;
+    if (phase === 'none' && state.sync && state.sync.firstSyncAt) {
+      const key = 'ld.replayed.' + ((LD.data && LD.data.demo) ? 'demo' : state.user && state.user.id);
+      if (localStorage.getItem(key) && !/[?&]replay\b/.test(location.search)) phase = 'done';
+      else { phase = 'running'; replay = key; }
+    }
+    const ctx = makeCtx();
+    let model;
+    try {
+      model = LD.model.build(state.workouts || [], modelTemplates(state.templates), { now: new Date() });
+    } catch (e) {
+      console.error('model', e);
+      return;
+    }
+    for (const name of CARDS) drawCard(name, model, ctx);
+    if (replay) {
+      const finish = () => { localStorage.setItem(replay, '1'); phase = 'done'; dirty = true; schedule(); };
+      const play = LD.minion && LD.minion.replay;
+      Promise.resolve(play ? play(state.xpEvents || []) : null).then(finish, finish);
+    }
   }
 
   function schedule() {
     if (!queued) { queued = true; requestAnimationFrame(render); }
   }
 
-  function renderStatus() {
-    const el = document.getElementById('status');
-    if (!el) return;
-    const s = state.stale;
-    el.textContent = '';
-    // The header only carries problems and the approval action.
-    if (s.state === 'offline' && s.message) el.append(s.message);
-    if (s.needsApproval && LD.data && LD.data.approve) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = 'Allow Hevy';
-      b.onclick = () => LD.data.approve();
-      el.append(b);
-    }
-  }
-
   function boot() {
-    render();
-    if (!LD.data || !LD.data.start) return;
-    LD.data.start({
-      onWorkouts(workouts, templates, stale) {
-        state.workouts = workouts || [];
-        state.templates = templates || {};
-        if (stale) state.stale = stale;
-        schedule();
-      },
-      onStatus(stale) { state.stale = stale; schedule(); },
-    });
-    setInterval(renderStatus, 60000);
+    $('settings-btn').onclick = () => LD.settings && LD.settings.open(makeCtx());
+    if (LD.data) {
+      $('connect-link').href = $('demo-connect').href = LD.data.connectUrl || '#';
+      LD.data.start({
+        onState(st, s) { state = st; if (s) status = s; dirty = true; schedule(); },
+        onStatus(s) { status = s; schedule(); },
+      });
+    }
+    schedule();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

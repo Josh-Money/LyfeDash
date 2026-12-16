@@ -66,7 +66,8 @@ Deno.test('profile tz and jump validation', async () => {
   assertEquals((await call('PUT', '/profile', { tz: 'Mars/Base' })).status, 400);
   assertEquals((await call('PUT', '/profile', { tz: 'Europe/London' })).status, 200);
   assertEquals(tables.users[0].tz, 'Europe/London');
-  assertEquals((await call('POST', '/exercises/T1', { jump_kg: 0 })).status, 400);
+  assertEquals((await call('POST', '/exercises/T1', { jump_kg: -1 })).status, 400);
+  assertEquals((await call('POST', '/exercises/T1', { jump_kg: 0 })).status, 200); // 0 = no weight progression
   assertEquals((await call('POST', '/exercises/T1', { jump_kg: 5 })).status, 200);
   assertEquals((await call('POST', '/exercises/T1', { jump_kg: null })).status, 200);
   assertEquals(tables.exercise_settings[0].jump_kg, null);

@@ -1,0 +1,11 @@
+/* Recent changes log. Tokens only. */
+.ch-list{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column}
+.ch-row{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:10px 0;border-top:1px solid var(--glass-line)}
+.ch-row:first-child{border-top:0;padding-top:0}
+.ch-top{display:flex;gap:8px;align-items:baseline;justify-content:space-between;width:100%}
+.ch-sum{overflow-wrap:anywhere}
+.ch-tag{flex:none;font:700 var(--fs-meta)/1 var(--font);text-transform:uppercase;letter-spacing:var(--ls-label);color:var(--aqua)}
+.ch-meta{font-size:var(--fs-small)}
+.is-undone .ch-sum{color:var(--ink-3);text-decoration:line-through}
+.ch-err{margin:0;font-size:var(--fs-small);color:var(--warn)}
+.ch-row button:disabled{opacity:.5;cursor:default}

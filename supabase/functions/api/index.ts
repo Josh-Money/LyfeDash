@@ -202,7 +202,7 @@ export function makeHandler(deps: Deps) {
     else if (m === 'POST' && a === 'prompts' && b) await answer(uid, b, body);
     else if (m === 'POST' && a === 'changes' && b && c === 'undo') await undo(uid, b);
     else if (m === 'POST' && a === 'exercises' && b) {
-      if (body.jump_kg !== null && !(typeof body.jump_kg === 'number' && body.jump_kg > 0)) throw bad('bad_jump');
+      if (body.jump_kg !== null && !(typeof body.jump_kg === 'number' && body.jump_kg >= 0 && isFinite(body.jump_kg))) throw bad('bad_jump'); // 0 = no weight progression
       ok(await d.from('exercise_settings').upsert({ hevy_user_id: uid, template_id: b, jump_kg: body.jump_kg }, { onConflict: 'hevy_user_id,template_id' }));
     } else if (m === 'PUT' && a === 'goal') await setGoal(uid, body);
     else if (m === 'POST' && a === 'shop' && (b === 'buy' || b === 'equip')) await shop(uid, b, body);
