@@ -9,7 +9,7 @@
     e.append(...kids);
     return e;
   }
-  const isDumbbell = (t) => !!t && (t.equipment === 'dumbbell' || /\(dumbbell\)/i.test(t.title || ''));
+  const isDumbbell = (t) => !!t && (t.equipment === 'dumbbell' || /\(Dumbbell\)/.test(t.title || ''));
 
   // Templates in enabled routines, first-seen order.
   function jumpRows(state) {

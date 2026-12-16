@@ -89,7 +89,7 @@
   function setupCard(p,ctx,rerender){
     var pl=p.payload||{},rows=pl.rows||[],s=ui[p.id]=ui[p.id]||{ranges:{},editing:null};
     var c=h('div','nx-prompt');
-    c.appendChild(h('h3',null,rows.length?'Set up '+pl.title:pl.title+': ranges already set'));
+    c.appendChild(h('h3',null,rows.length?'Set up '+pl.title:pl.title+': Ranges already set'));
     function send(on){
       var ranges={};
       if(on)for(var i=0;i<rows.length;i++){

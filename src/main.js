@@ -89,10 +89,10 @@
       fmt, state, status, data: LD.data, demo: !!(LD.data && LD.data.demo), showSetup: phase === 'done',
       act(promise, opts) {
         return Promise.resolve(promise).then((st) => {
-          if (st && typeof st === 'object') { state = st; dirty = true; schedule(); }
+          if (st && typeof st === 'object' && st.user) { state = st; dirty = true; schedule(); }
           return { ok: true, state: st };
         }, (error) => {
-          if (!(opts && opts.quiet)) flash((error && error.message) || 'Something went wrong');
+          if (!(opts && opts.quiet) && !(error && error.status === 401)) flash((error && error.message) || 'Something went wrong');
           return { ok: false, error };
         });
       },
