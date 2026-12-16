@@ -159,6 +159,16 @@ test('a differing browser zone is sent once via PUT /api/profile; its failure is
   assert.equal(JSON.parse(e.calls.find((c) => c.key === 'PUT /api/profile').body).tz, ZONE);
 });
 
+test('the State returned by the time zone PUT is applied', async () => {
+  const st = (tz, streak) => mkState({ user: { id: 'u1', tz }, sync: { firstSyncAt: 'x', lastSyncAt: 'x', running: false }, gainlings: { streak } });
+  const e = env({ session: 'tok', routes: { 'GET /api/state': () => st('Mars/Phobos', 1), 'PUT /api/profile': () => st(ZONE, 2) } });
+  await e.data.start(e.opts);
+  await flush();
+  assert.equal(e.states.length, 2);
+  assert.equal(e.states[1].user.tz, ZONE);
+  assert.equal(e.states[1].gainlings.streak, 2);
+});
+
 test('logout ends the session', async () => {
   const e = env({ session: 'tok', routes: { 'GET /api/state': mkState(), 'POST /api/logout': { ok: true } } });
   await e.data.start(e.opts);

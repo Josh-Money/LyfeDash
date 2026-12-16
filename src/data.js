@@ -111,7 +111,7 @@
       if (changed && !quiet) onState(s, status);
       if (next) schedule(next);
       var tz = (typeof Intl !== 'undefined' && Intl.DateTimeFormat().resolvedOptions().timeZone) || '';
-      if (!tzSent && tz && s.user && s.user.tz !== tz) { tzSent = true; api('PUT', '/api/profile', { tz: tz }).catch(function () {}); }
+      if (!tzSent && tz && s.user && s.user.tz !== tz) { tzSent = true; api('PUT', '/api/profile', { tz: tz }).then(function (r) { if (r && r.user) apply(r); }, function () {}); } // the reply's weeks and streaks use the new zone
     }
 
     function load() {
