@@ -8,9 +8,14 @@ const problems = [];
 const must = (ok, msg) => { if (!ok) problems.push(msg); };
 
 must(!html.includes('/*CSS*/') && !html.includes('/*JS*/'), 'build left a /*CSS*/ or /*JS*/ placeholder');
-for (const f of ['model.js', 'data.js', 'spot.js', 'intro.js', 'minion/sprites.js', 'minion/rules.js', 'minion/minion.js', 'main.js', 'cards/pbs.js', 'cards/history.js']) {
+for (const f of ['config.js', 'model.js', 'data.js', 'minion/sprites.js', 'minion/rules.js', 'minion/minion.js', 'cards/next.js', 'cards/changes.js', 'cards/pbs.js', 'cards/history.js', 'settings.js', 'spot.js', 'intro.js', 'main.js']) {
   must(html.includes(`/* ${f} */`), `module missing from bundle: ${f}`);
 }
+// The demo seed must parse and have every State key.
+try {
+  const seed = JSON.parse(readFileSync(fileURLToPath(new URL('../dist/seed.json', import.meta.url)), 'utf8'));
+  for (const k of ['user', 'sync', 'gainlings', 'xpEvents', 'workouts', 'templates', 'routines', 'exerciseSettings', 'changes', 'prompts']) must(k in seed, `dist/seed.json is missing State key: ${k}`);
+} catch (e) { must(false, 'dist/seed.json missing or invalid: ' + e.message); }
 must(/<meta charset="utf-8">/i.test(html.slice(0, 1024)), 'page must declare <meta charset="utf-8"> in its first 1024 bytes (otherwise · × → render as mojibake)');
 must((html.match(/<h1[\s>]/g) || []).length === 1, 'page must have exactly one <h1>');
 must(!/<script[^>]+src=/i.test(html), 'external <script src> found; the page must be self-contained');
