@@ -1,350 +1,180 @@
-// node --test test/data.test.mjs — runs src/data.js in a fresh vm context per test
-// against fake window.claude capabilities (db / mcp / user).
+// node --test test/data.test.mjs: runs src/data.js in a fresh vm context per test
+// with injected fetch / storage / location / history / clock, plus a shape check of the demo seed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildSeed } from '../scripts/seed.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SRC = fs.readFileSync(path.join(here, '..', 'src', 'data.js'), 'utf8');
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const plain = (x) => JSON.parse(JSON.stringify(x));
-const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const flush = async () => { for (let i = 0; i < 5; i++) await tick(); };
 
-function fakeStorage(init = {}) {
-  const m = new Map(Object.entries(init));
-  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), _m: m };
-}
+const mkState = (over = {}) => ({
+  user: { id: 'u1', username: 'x', profile_pic: null, tz: ZONE },
+  sync: { firstSyncAt: '2026-01-01T00:00:00Z', lastSyncAt: '2026-01-01T00:00:00Z', running: false },
+  gainlings: {}, xpEvents: [], workouts: [], templates: {}, routines: [], exerciseSettings: {}, changes: [], prompts: [], ...over,
+});
 
-function fakeDb(docs = {}) {
-  const store = new Map(Object.entries(docs).map(([k, v]) => [k, structuredClone(v)]));
-  const writes = [];
-  const snap = (p) => ({ id: p.split('/').pop(), exists: store.has(p), data: () => (store.has(p) ? structuredClone(store.get(p)) : undefined), metadata: { fromCache: false, hasPendingWrites: false } });
-  const listeners = new Map();
-  const ref = (p) => {
-    if (p.split('/').length % 2) throw new TypeError('odd segments: ' + p);
-    return {
-      id: p.split('/').pop(), path: p,
-      get: async () => snap(p),
-      set: async (d) => { writes.push({ path: p, data: structuredClone(d) }); store.set(p, structuredClone(d)); (listeners.get(p) || []).forEach((f) => f(snap(p))); },
-      onSnapshot(next) { const l = listeners.get(p) || []; l.push(next); listeners.set(p, l); queueMicrotask(() => next(snap(p))); return () => {}; },
-    };
+// routes: { 'GET /api/state': body | (call) => body | { status, body } }
+function env({ apiBase = 'https://api.test', hash = '', search = '', session = null, routes = {} } = {}) {
+  const sb = { URLSearchParams, JSON, Promise, Intl, Date, encodeURIComponent, console, LD: { config: { apiBase } } };
+  vm.createContext(sb);
+  vm.runInContext(SRC, sb);
+  const store = new Map(session ? [['ld.session', session]] : []);
+  const storage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  const calls = [], states = [], statuses = [], replaced = [], timers = [];
+  let t = 1000000;
+  const fetch = async (url, init = {}) => {
+    const key = (init.method || 'GET') + ' ' + url.replace(apiBase, '');
+    calls.push({ key, headers: init.headers, body: init.body });
+    let r = routes[key];
+    if (typeof r === 'function') r = r({ key, body: init.body });
+    if (r === 'offline') throw new TypeError('fetch failed');
+    if (r === undefined) r = { status: 404, body: { error: 'not_found' } };
+    const res = r && r.status ? r : { status: 200, body: r };
+    return { ok: res.status < 400, status: res.status, json: async () => res.body };
   };
-  return { api: Object.freeze({ doc: ref }), store, writes };
+  const opts = {
+    fetch, storage, now: () => t, setTimeout: (fn, ms) => timers.push({ fn, ms }),
+    location: { hash, search, pathname: '/app/' }, history: { replaceState: (...a) => replaced.push(a) },
+    onState: (s, st) => states.push(plain(s)), onStatus: (s) => statuses.push(plain(s)),
+  };
+  const step = async () => { const x = timers.shift(); t += x.ms; x.fn(); await flush(); };
+  return { data: sb.LD.data, opts, calls, states, statuses, replaced, timers, storage, step, clock: () => t };
 }
 
-function fakeMcp(handler) {
-  const calls = [];
-  const watches = [];
-  const api = Object.freeze({
-    callTool: async (server, tool, input, opts) => {
-      input = plain(input); opts = plain(opts || {});
-      calls.push({ server, tool, input, opts });
-      return handler(tool, input);
+test('#s= fragment is stored, removed from the URL, and sent as X-LD-Session', async () => {
+  const e = env({ hash: '#s=abc-DEF_1', routes: { 'GET /api/state': mkState() } });
+  await e.data.start(e.opts);
+  assert.equal(e.storage.getItem('ld.session'), 'abc-DEF_1');
+  assert.deepEqual(plain(e.replaced), [[null, '', '/app/']]);
+  assert.equal(e.calls[0].headers['X-LD-Session'], 'abc-DEF_1');
+  assert.equal(e.states.length, 1);
+  assert.equal(e.statuses.at(-1).state, 'live');
+  assert.equal(e.data.connectUrl, 'https://api.test/oauth/start');
+});
+
+test('no session means signed_out; #auth_error= is reported and removed', async () => {
+  let e = env();
+  await e.data.start(e.opts);
+  assert.deepEqual(e.statuses, [{ state: 'signed_out' }]);
+  assert.equal(e.calls.length, 0);
+  e = env({ hash: '#auth_error=access_denied' });
+  await e.data.start(e.opts);
+  assert.deepEqual(e.statuses, [{ state: 'signed_out', message: 'Hevy sign-in was cancelled' }]);
+  assert.equal(e.replaced.length, 1);
+  e = env({ hash: '#auth_error=bad_state' });
+  await e.data.start(e.opts);
+  assert.equal(e.statuses[0].message, 'Hevy sign-in failed. Try again');
+});
+
+test('demo mode (no apiBase, or ?demo) reads seed.json and rejects every action', async () => {
+  for (const o of [{ apiBase: '' }, { search: '?demo' }]) {
+    const e = env({ ...o, session: 's', routes: { 'GET /seed.json': mkState() } });
+    await e.data.start(e.opts);
+    assert.equal(e.data.demo, true);
+    assert.ok(e.calls[0].key.endsWith('seed.json'));
+    assert.deepEqual(e.statuses, [{ state: 'demo' }]);
+    assert.equal(e.states.length, 1);
+    await assert.rejects(e.data.buy('cape'), (err) => err.status === 0 && err.error === 'demo' && err.message === 'Demo: connect Hevy to use this');
+    assert.equal(e.calls.length, 1);
+  }
+});
+
+test('401 clears the session and reports signed_out', async () => {
+  const e = env({ session: 'tok', routes: { 'GET /api/state': { status: 401, body: { error: 'signed_out' } } } });
+  await e.data.start(e.opts);
+  assert.equal(e.storage.getItem('ld.session'), null);
+  assert.equal(e.statuses.at(-1).state, 'signed_out');
+  assert.equal(e.states.length, 0);
+});
+
+test('actions resolve to the new State; failures carry status, error and a short message', async () => {
+  const e = env({
+    session: 'tok',
+    routes: {
+      'GET /api/state': mkState(),
+      'POST /api/changes/c1/undo': { status: 409, body: { error: 'conflict', conflicts: [{ a: 1 }] } },
+      'POST /api/changes/c2/undo': () => mkState({ changes: [{ id: 'c2' }] }),
+      'POST /api/sync': { status: 429, body: { error: 'too_soon' } },
+      'PUT /api/goal': { status: 503, body: { error: 'busy' } },
+      'POST /api/shop/buy': { status: 429, body: { error: 'rate_limited' } },
+      'POST /api/shop/equip': 'offline',
     },
-    watchTool(server, tool, input, h, opts) {
-      input = plain(input); opts = plain(opts || {});
-      watches.push({ server, tool, input, opts });
-      queueMicrotask(async () => {
-        try { h({ type: 'data', result: await handler(tool, input) }); }
-        catch (e) { h({ type: 'error', error: e }); }
-      });
-      return () => {};
-    },
-    invalidate: async () => {},
   });
-  return { api, calls, watches };
-}
-
-function load({ claude, storage } = {}) {
-  const ctx = { console, setTimeout, clearTimeout, queueMicrotask, Promise, JSON, Date, Math, localStorage: storage || fakeStorage() };
-  ctx.window = ctx;
-  if (claude) ctx.claude = claude;
-  vm.createContext(ctx);
-  vm.runInContext(SRC, ctx);
-  return ctx;
-}
-function claudeWith(caps) {
-  return { use: async (n) => (n in caps ? caps[n] : null) };
-}
-function recorder() {
-  const r = { workouts: [], goals: [], status: [] };
-  r.handlers = {
-    // JSON round-trip: values come from another vm realm (deepStrictEqual checks prototypes).
-    onWorkouts: (w, t, s) => r.workouts.push(plain({ w, t, s })),
-    onGoals: (g) => r.goals.push(plain(g)),
-    onStatus: (s) => r.status.push(plain(s)),
-  };
-  r.last = () => r.workouts[r.workouts.length - 1];
-  return r;
-}
-
-const W = (id, updated, exs = []) => ({ id, title: 'W' + id, start_time: updated, end_time: updated, updated_at: updated, exercises: exs });
-const day = (n) => new Date(Date.UTC(2026, 10, n)).toISOString();
-const page = (n, count, ws) => ({ payload: { page: n, page_count: count, workouts: ws } });
-
-test('null capabilities and no window.claude still deliver localStorage / empty state', async () => {
-  // No window.claude at all, empty storage -> one empty delivery + goals [].
-  let r = recorder();
-  let ctx = load({});
-  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 50 });
-  assert.equal(r.workouts.length, 1);
-  assert.deepEqual(r.workouts[0].w, []);
-  assert.deepEqual(r.goals.at(-1), []);
-  assert.equal(r.status.at(-1).state, 'offline');
-
-  // Every capability null, but cached data present.
-  const storage = fakeStorage({ 'ld.cache.v1': JSON.stringify({ workouts: [W('a', day(1))], templates: { t1: { title: 'Bench' } }, storedAt: 123 }) });
-  r = recorder();
-  ctx = load({ claude: claudeWith({}), storage });
-  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 50 });
-  assert.deepEqual(r.workouts[0].w.map((w) => w.id), ['a']);
-  assert.equal(r.workouts[0].t.t1.title, 'Bench');
-  assert.equal(r.status.at(-1).state, 'snapshot');
-  assert.equal(r.status.at(-1).storedAt, 123);
+  await e.data.start(e.opts);
+  const s = await e.data.undo('c2');
+  assert.equal(s.changes[0].id, 'c2');
+  await assert.rejects(e.data.undo('c1'), (x) => x.status === 409 && x.error === 'conflict' && x.message === 'Nothing to undo: the routine changed in Hevy' && x.conflicts.length === 1);
+  await assert.rejects(e.data.setGoal(4), (x) => x.status === 503 && x.message === 'Hevy is busy. Try again in a moment');
+  await assert.rejects(e.data.buy('cape'), (x) => x.status === 429 && x.message === 'Hevy is rate limiting us. Try again in a few minutes');
+  await assert.rejects(e.data.equip('chest', 'head', 'cape'), (x) => x.status === 0 && x.message === 'You are offline');
+  await assert.rejects(e.data.syncNow(), (x) => x.status === 429 && /moment ago/.test(x.message));
+  assert.equal(JSON.parse(e.calls.find((c) => c.key === 'PUT /api/goal').body).goal, 4);
 });
 
-test('snapshot renders first, then live page 1 merges with dedupe by newest updated_at', async () => {
-  const db = fakeDb({ 'snapshot/main': { workouts: [W('a', day(1)), W('b', day(2))], templates: {}, takenAt: day(3) } });
-  const mcp = fakeMcp(async (tool) => {
-    assert.equal(tool, 'get_user_workouts');
-    await tick(5);
-    return page(1, 3, [W('c', day(4)), { ...W('b', day(2)), updated_at: day(5), title: 'edited' }, W('a', '2020-01-01T00:00:00Z')]);
-  });
-  const storage = fakeStorage();
-  const r = recorder();
-  const ctx = load({ claude: claudeWith({ db: db.api, mcp: mcp.api }), storage });
-  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 200 });
-  await tick(30);
-  const snapDelivery = r.workouts.find((x) => x.w.length === 2);
-  assert.ok(snapDelivery, 'snapshot delivered before live');
-  const last = r.last();
-  assert.deepEqual(last.w.map((w) => w.id).sort(), ['a', 'b', 'c']);
-  assert.equal(last.w.find((w) => w.id === 'b').title, 'edited');
-  assert.equal(last.w.find((w) => w.id === 'a').updated_at, day(1), 'older copy does not overwrite');
-  assert.equal(last.s.state, 'live');
-  assert.equal(mcp.watches[0].opts.refetchInterval, 180000);
-  assert.deepEqual(mcp.watches[0].input, { page: 1, pageSize: 10 });
-  assert.equal(mcp.calls.length, 0, 'overlap on page 1 -> no backfill');
-  assert.ok(JSON.parse(storage.getItem('ld.cache.v1')).workouts.length === 3, 'cached to localStorage');
+test('onState fires only when the State changed', async () => {
+  let n = 0;
+  const e = env({ session: 'tok', routes: { 'GET /api/state': () => mkState({ sync: { firstSyncAt: 'x', lastSyncAt: 'x', running: n++ < 3 } }, ) } });
+  await e.data.start(e.opts); // running: true
+  assert.equal(e.states.length, 1);
+  assert.equal(e.statuses.at(-1).state, 'syncing');
+  assert.equal(e.timers[0].ms, 5000);
+  await e.step(); // identical State, still running
+  assert.equal(e.states.length, 1);
+  await e.step(); // running
+  await e.step(); // running: false, a change
+  assert.equal(e.states.length, 2);
+  assert.equal(e.statuses.at(-1).state, 'live');
+  assert.equal(e.timers.length, 0);
 });
 
-test('multi-page backfill stops at the first page that overlaps known data', async () => {
-  const db = fakeDb({ 'snapshot/main': { workouts: [W('old1', day(1))], templates: {}, takenAt: day(1) } });
-  const pages = {
-    1: page(1, 6, [W('n1', day(20)), W('n2', day(19))]),
-    2: page(2, 6, [W('n3', day(18)), W('n4', day(17))]),
-    3: page(3, 6, [W('n5', day(16)), W('old1', day(1))]),
-    4: page(4, 6, [W('never', day(0))]),
-  };
-  const mcp = fakeMcp(async (tool, input) => pages[input.page]);
-  const r = recorder();
-  const ctx = load({ claude: claudeWith({ db: db.api, mcp: mcp.api }) });
-  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 200 });
-  await tick(30);
-  assert.deepEqual(mcp.calls.map((c) => c.input.page), [2, 3]);
-  assert.deepEqual(r.last().w.map((w) => w.id).sort(), ['n1', 'n2', 'n3', 'n4', 'n5', 'old1']);
+test('first-sync polling runs every 3 s and stops after 2 minutes with status offline', async () => {
+  const e = env({ session: 'tok', routes: { 'GET /api/state': mkState({ sync: { firstSyncAt: null, lastSyncAt: null, running: true } }) } });
+  await e.data.start(e.opts);
+  assert.equal(e.statuses.at(-1).state, 'syncing');
+  assert.equal(e.timers[0].ms, 3000);
+  let guard = 0;
+  while (e.timers.length && guard++ < 100) await e.step();
+  const fetches = e.calls.filter((c) => c.key === 'GET /api/state').length;
+  assert.ok(fetches >= 40 && fetches <= 42, 'fetches: ' + fetches);
+  assert.equal(e.statuses.at(-1).state, 'offline');
+  assert.match(e.statuses.at(-1).message, /Reload/);
+  assert.equal(e.timers.length, 0);
 });
 
-test('missing templates are looked up once via search_hevy_exercises', async () => {
-  const ex = (id, title) => ({ index: 0, title, exercise_template_id: id, sets: [] });
-  const db = fakeDb({ 'snapshot/main': {
-    workouts: [W('a', day(1), [ex('T1', 'Bench Press (Barbell)'), ex('T2', 'Pull Up')])],
-    templates: { T1: { title: 'Bench Press (Barbell)', primary: 'chest', secondary: ['triceps'], equipment: 'barbell' } },
-    takenAt: day(1),
-  } });
-  const mcp = fakeMcp(async (tool, input) => {
-    if (tool === 'get_user_workouts') return page(1, 1, [W('a', day(1), [ex('T1', 'Bench Press (Barbell)'), ex('T2', 'Pull Up')])]);
-    assert.deepEqual(input, { queries: ['Pull Up'] });
-    return { payload: { searches: { 'Pull Up': { results: [
-      { id: 'X9', title: 'Pull Up (Assisted)', primary_muscle_group: 'lats', secondary_muscle_groups: [], equipment: 'machine' },
-      { id: 'T2', title: 'Pull Up', primary_muscle_group: 'lats', secondary_muscle_groups: ['biceps', 'upper_back'], equipment: 'none' },
-    ] } } } };
-  });
-  const r = recorder();
-  const ctx = load({ claude: claudeWith({ db: db.api, mcp: mcp.api }) });
-  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 200 });
-  await tick(30);
-  const searches = mcp.calls.filter((c) => c.tool === 'search_hevy_exercises');
-  assert.equal(searches.length, 1);
-  assert.deepEqual(r.last().t.T2, { title: 'Pull Up', primary: 'lats', secondary: ['biceps', 'upper_back'], equipment: 'none' });
-  assert.equal(r.last().t.T1.primary, 'chest');
+test('a differing browser zone is sent once via PUT /api/profile; its failure is ignored', async () => {
+  const e = env({ session: 'tok', routes: { 'GET /api/state': () => mkState({ user: { id: 'u1', tz: 'Mars/Phobos' }, sync: { firstSyncAt: 'x', lastSyncAt: 'x', running: true } }), 'PUT /api/profile': { status: 400, body: { error: 'bad_tz' } } } });
+  await e.data.start(e.opts);
+  await e.step();
+  await e.step();
+  await flush();
+  assert.equal(e.calls.filter((c) => c.key === 'PUT /api/profile').length, 1);
+  assert.equal(JSON.parse(e.calls.find((c) => c.key === 'PUT /api/profile').body).tz, ZONE);
 });
 
-test('goal add / markSeen persist to data/users/<id>/state, one write per change', async () => {
-  const db = fakeDb({ 'data/users/u-42/state': { goals: [], seen: ['w0'] } });
-  const user = { id: async () => 'u-42' };
-  const r = recorder();
-  const ctx = load({ claude: claudeWith({ db: db.api, user }) });
-  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 200 });
-  const g = plain(await ctx.LD.data.goals.add({ kind: 'lift', templateId: 'T1', target: 120 }));
-  assert.ok(g.id && g.createdAt);
-  assert.equal(db.writes.length, 1);
-  db.writes.forEach((w) => { w.data = plain(w.data); });
-  assert.equal(db.writes[0].path, 'data/users/u-42/state');
-  assert.deepEqual(db.writes[0].data.goals.map((x) => x.target), [120]);
-  assert.deepEqual(db.writes[0].data.seen, ['w0'], 'seen preserved');
-  assert.equal(r.goals.at(-1).length, 1);
-
-  await ctx.LD.data.goals.update(g.id, { target: 125 });
-  await ctx.LD.data.markSeen(['w0']); // no change -> no write
-  await ctx.LD.data.markSeen(['w1']);
-  await ctx.LD.data.goals.remove('nope'); // no change -> no write
-  assert.equal(db.writes.length, 3);
-  db.writes.forEach((w) => { w.data = plain(w.data); });
-  assert.equal(db.writes[1].data.goals[0].target, 125);
-  assert.deepEqual(db.writes[2].data.seen, ['w0', 'w1']);
+test('logout ends the session', async () => {
+  const e = env({ session: 'tok', routes: { 'GET /api/state': mkState(), 'POST /api/logout': { ok: true } } });
+  await e.data.start(e.opts);
+  await e.data.logout();
+  assert.equal(e.storage.getItem('ld.session'), null);
 });
 
-test('needs_reauth sets the reconnect message and keeps the snapshot data', async () => {
-  const db = fakeDb({ 'snapshot/main': { workouts: [W('a', day(1))], templates: {}, takenAt: day(1) } });
-  const mcp = fakeMcp(async () => { throw { code: 'needs_reauth', server: 'Hevy', message: 'expired' }; });
-  const r = recorder();
-  const ctx = load({ claude: claudeWith({ db: db.api, mcp: mcp.api }) });
-  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 200 });
-  await tick(20);
-  const s = r.status.at(-1);
-  assert.equal(s.state, 'offline');
-  assert.equal(s.message, 'Reconnect Hevy in claude.ai Settings → Connectors');
-  assert.deepEqual(r.last().w.map((w) => w.id), ['a']);
-});
-
-test('approval_required flags needsApproval and approve() makes one callTool', async () => {
-  let allowed = false;
-  const mcp = fakeMcp(async () => {
-    if (!allowed) throw { code: 'approval_required', message: 'needs approval' };
-    return page(1, 1, [W('z', day(9))]);
-  });
-  const r = recorder();
-  const ctx = load({ claude: claudeWith({ mcp: mcp.api }) });
-  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 50 });
-  await tick(10);
-  assert.equal(r.status.at(-1).needsApproval, true);
-  allowed = true;
-  assert.equal(await ctx.LD.data.approve(), true);
-  assert.equal(mcp.calls.filter((c) => c.tool === 'get_user_workouts').length, 1);
-  assert.equal(r.status.at(-1).state, 'live');
-  assert.equal(r.status.at(-1).needsApproval, undefined);
-  assert.deepEqual(r.last().w.map((w) => w.id), ['z']);
-});
-
-test('chunked snapshot (parts) is read from snapshot/<part>', async () => {
-  const db = fakeDb({
-    'snapshot/main': { parts: ['w0', 'w1'], templates: {}, takenAt: day(1) },
-    'snapshot/w0': { workouts: [W('a', day(1))] },
-    'snapshot/w1': { workouts: [W('b', day(2))] },
-  });
-  const r = recorder();
-  const ctx = load({ claude: claudeWith({ db: db.api }) });
-  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 200 });
-  assert.deepEqual(r.last().w.map((w) => w.id), ['b', 'a']);
-  assert.equal(r.status.at(-1).state, 'snapshot');
-  assert.equal(r.status.at(-1).storedAt, Date.parse(day(1)));
-});
-
-function stateRecorder() {
-  const r = recorder();
-  r.seen = []; r.overrides = [];
-  r.handlers.onSeen = (s) => r.seen.push(plain(s));
-  r.handlers.onOverrides = (o) => r.overrides.push(plain(o));
-  return r;
-}
-const user42 = { id: async () => 'u-42' };
-const STATE = 'data/users/u-42/state';
-
-test('overrides set / remove persist and fire onOverrides', async () => {
-  const db = fakeDb({ [STATE]: { goals: [], seen: [], overrides: {} } });
-  const r = stateRecorder();
-  const ctx = load({ claude: claudeWith({ db: db.api, user: user42 }) });
-  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 200 });
-  assert.deepEqual(r.overrides, [{}], 'fired once on load');
-  assert.equal(typeof ctx.LD.data.overrides.set, 'function');
-
-  await ctx.LD.data.overrides.set('T1', 'curl');
-  assert.equal(db.writes.length, 1);
-  assert.deepEqual(plain(db.writes[0].data.overrides), { T1: 'curl' });
-  assert.deepEqual(r.overrides.at(-1), { T1: 'curl' });
-
-  await ctx.LD.data.overrides.set('T1', 'curl'); // no change -> no write, no callback
-  assert.equal(db.writes.length, 1);
-  assert.equal(r.overrides.length, 2);
-
-  await ctx.LD.data.overrides.set('T2', 'press');
-  await ctx.LD.data.overrides.set('T1', null);
-  assert.equal(db.writes.length, 3);
-  assert.deepEqual(plain(db.store.get(STATE).overrides), { T2: 'press' });
-  assert.deepEqual(r.overrides.at(-1), { T2: 'press' });
-  assert.equal(r.goals.length, 0, 'overrides changes do not fire onGoals');
-});
-
-test('overrides survive goals add / update / remove and markSeen', async () => {
-  const db = fakeDb({ [STATE]: { goals: [], seen: ['w0'], overrides: { T1: 'curl' } } });
-  const r = stateRecorder();
-  const ctx = load({ claude: claudeWith({ db: db.api, user: user42 }) });
-  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 200 });
-  const g = plain(await ctx.LD.data.goals.add({ kind: 'lift', templateId: 'T1', target: 100 }));
-  await ctx.LD.data.goals.update(g.id, { target: 110 });
-  await ctx.LD.data.markSeen(['w1']);
-  await ctx.LD.data.goals.remove(g.id);
-  assert.equal(db.writes.length, 4);
-  db.writes.forEach((w) => assert.deepEqual(plain(w.data.overrides), { T1: 'curl' }));
-  assert.deepEqual(plain(db.store.get(STATE)), { goals: [], seen: ['w0', 'w1'], overrides: { T1: 'curl' } });
-  assert.deepEqual(r.overrides, [{ T1: 'curl' }], 'onOverrides only on load');
-});
-
-test('onSeen fires after load and after markSeen, never before load', async () => {
-  // State doc arrives late: nothing fired until it does.
-  const db = fakeDb({ [STATE]: { goals: [], seen: ['w0'] } });
-  const slow = { doc: (p) => {
-    const ref = db.api.doc(p);
-    if (p !== STATE) return ref;
-    return { ...ref, onSnapshot(next, err) { setTimeout(() => ref.onSnapshot(next, err), 40); return () => {}; } };
-  } };
-  const r = stateRecorder();
-  const ctx = load({ claude: claudeWith({ db: slow, user: user42 }) });
-  const started = ctx.LD.data.start(r.handlers, { dbTimeoutMs: 500 });
-  await tick(15);
-  assert.equal(r.seen.length, 0, 'not before state loads');
-  await started;
-  assert.deepEqual(r.seen, [['w0']]);
-  await ctx.LD.data.markSeen(['w0']); // no change -> no callback
-  assert.equal(r.seen.length, 1);
-  await ctx.LD.data.markSeen(['w1', 'w2']);
-  assert.deepEqual(r.seen.at(-1), ['w0', 'w1', 'w2']);
-  assert.equal(r.seen.length, 2);
-
-  // A remote change to seen fires again.
-  await db.api.doc(STATE).set({ goals: [], seen: ['w0', 'w1', 'w2', 'w3'], overrides: { T9: 'row' } });
-  await tick(5);
-  assert.deepEqual(r.seen.at(-1), ['w0', 'w1', 'w2', 'w3']);
-  assert.deepEqual(r.overrides.at(-1), { T9: 'row' });
-});
-
-test('no db: onSeen never fires, onOverrides fires {} once', async () => {
-  const r = stateRecorder();
-  const ctx = load({ claude: claudeWith({ user: user42 }) });
-  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 50 });
-  assert.equal(r.seen.length, 0);
-  assert.deepEqual(r.overrides, [{}]);
-  assert.deepEqual(r.goals.at(-1), []);
-});
-
-test('old state docs without overrides load as {} (and new users get seen [])', async () => {
-  let db = fakeDb({ [STATE]: { goals: [{ id: 'g1', kind: 'lift', target: 1 }], seen: ['w0'] } });
-  let r = stateRecorder();
-  let ctx = load({ claude: claudeWith({ db: db.api, user: user42 }) });
-  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 200 });
-  assert.deepEqual(r.overrides, [{}]);
-  assert.deepEqual(r.seen, [['w0']]);
-  assert.equal(r.goals.at(-1).length, 1);
-  await ctx.LD.data.markSeen(['w1']);
-  assert.deepEqual(plain(db.writes[0].data), { goals: [{ id: 'g1', kind: 'lift', target: 1 }], seen: ['w0', 'w1'], overrides: {} });
-
-  db = fakeDb({});
-  r = stateRecorder();
-  ctx = load({ claude: claudeWith({ db: db.api, user: user42 }) });
-  await ctx.LD.data.start(r.handlers, { dbTimeoutMs: 200 });
-  assert.deepEqual(r.seen, [[]]);
-  assert.deepEqual(r.overrides, [{}]);
+test('demo seed has the State shape, six Gainlings and the planned prompts', () => {
+  const s = buildSeed(new Date('2026-12-16T12:00:00Z'));
+  for (const k of Object.keys(mkState())) assert.ok(k in s, 'missing ' + k);
+  assert.equal(s.gainlings.gainlings.length, 6);
+  assert.ok(s.sync.firstSyncAt);
+  assert.equal(s.routines.length, 3);
+  assert.equal(s.routines.filter((r) => r.enabled).length, 2);
+  assert.deepEqual(s.prompts.map((p) => p.kind).sort(), ['new_exercise', 'range_setup', 'stall']);
+  assert.ok(s.changes.some((c) => c.undone_at) && s.changes.some((c) => c.kind === 'undo'));
+  assert.ok(s.gainlings.gains.balance >= 0);
+  assert.ok(JSON.stringify(s).length < 160 * 1024);
 });

@@ -20,14 +20,29 @@
 </defs></svg>
 <span class="ld-w1">Lyfe</span><span class="ld-w2">D<span class="ld-emblem"><svg viewBox="0 0 100 100" class="ld-scallop"><path d="M50 0 C55 15,65 15,75 10 C70 25,75 35,90 35 C80 45,80 55,90 65 C75 65,70 75,75 90 C65 85,55 85,50 100 C45 85,35 85,25 90 C30 75,25 65,10 65 C20 55,20 45,10 35 C25 35,30 25,25 10 C35 15,45 15,50 0Z" fill="url(#ld-og)" filter="url(#ld-inner-shadow)"/><path d="M50 0 C55 15,65 15,75 10 C70 25,75 35,90 35 C80 45,80 55,90 65 C75 65,70 75,75 90 C65 85,55 85,50 100 C45 85,35 85,25 90 C30 75,25 65,10 65 C20 55,20 45,10 35 C25 35,30 25,25 10 C35 15,45 15,50 0Z" fill="none" stroke="rgba(127,255,212,.35)" stroke-width="1.2"/></svg><span class="ld-gem"><svg viewBox="0 0 100 100" filter="url(#ld-diamond-glow)"><path d="M50 8L92 50 50 92 8 50Z" fill="url(#ld-dg)"/><path d="M50 8L8 50H50Z" fill="url(#ld-ds)"/><path d="M50 18L82 50 50 82 18 50Z" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="1.5"/></svg></span></span>sh</span>
 </span></a></h1>
-  <span id="status" class="status faint" role="status" aria-live="polite"></span>
+  <div class="ld-bar">
+    <span id="demo-badge" class="demo-badge" hidden>Demo <a id="demo-connect" href="#">Connect Hevy</a></span>
+    <span id="status" class="status faint" role="status" aria-live="polite"></span>
+    <button id="settings-btn" type="button" class="settings-btn" aria-haspopup="dialog" hidden>Settings</button>
+  </div>
 </header>
 <div class="ld-intro" id="top"><p class="ld-tagline">Your training, at a glance</p><span class="ld-cue" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
 <div class="ld-scrim" aria-hidden="true"></div>
 <main class="band hero">
-  <div class="wrap grid">
-    <div id="card-pbs" class="span-all"></div>
-    <div id="card-history" class="span-all"></div>
+  <div class="wrap">
+    <section id="connect" class="card connect" aria-labelledby="connect-h" hidden>
+      <h2 id="connect-h">Connect Hevy</h2>
+      <p>LyfeDash writes your next target into your Hevy routines, and levels up six pixel Gainlings when you hit them.</p>
+      <p id="connect-msg" class="muted" role="status"></p>
+      <p class="connect-actions"><a id="connect-link" class="btn primary" href="#">Connect Hevy</a> <a class="btn" href="?demo">Look around first</a></p>
+    </section>
+    <div id="home" class="grid home">
+      <div id="card-six"></div>
+      <div id="card-next"></div>
+      <div id="card-changes"></div>
+      <div id="card-pbs"></div>
+      <div id="card-history"></div>
+    </div>
   </div>
 </main>
 <script>
