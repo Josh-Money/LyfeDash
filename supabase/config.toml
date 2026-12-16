@@ -1,0 +1,15 @@
+project_id = "LyfeDash"
+
+# We issue our own sessions, so Supabase JWT checks are off for every function.
+[functions.oauth]
+verify_jwt = false
+
+# Wave 3 uncomments each block when its function exists; the CLI refuses to start with a missing entrypoint.
+# [functions.webhook]
+# verify_jwt = false
+
+# [functions.api]
+# verify_jwt = false
+
+# [functions.sync]
+# verify_jwt = false

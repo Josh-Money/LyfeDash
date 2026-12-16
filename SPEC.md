@@ -9,7 +9,7 @@ A Hevy add-on that writes your next target into your Hevy routines. Hitting targ
 - **What's different:** apps that suggest your next set and apps that give XP per muscle already exist (NextSet, GymLevels). This entry is different because it works *inside Hevy*: it writes targets into the user's existing routines and replays their real Hevy history.
 
 ## Platform
-- **Front end:** the static `dist/` from `node build.mjs`, hosted on a static host (Cloudflare Pages, Netlify or Vercel). Not a claude.ai artifact.
+- **Front end:** the static `dist/` from `node build.mjs`, hosted on Cloudflare Pages. Its origin is `LD_APP_ORIGIN`. Not a claude.ai artifact.
 - **Back end:** Supabase.
   - **Edge functions:** OAuth code exchange and token refresh, the `workout.created` webhook, and routine writes.
   - **Postgres:** per-user tokens, XP, Gains, cosmetics and other Gainling state, rep-range confirmations, the change log for undo, and pending prompts.
