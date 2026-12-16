@@ -61,7 +61,7 @@ function audit() {
 
   const h1 = document.querySelectorAll('h1');
   if (h1.length !== 1) P(`expected exactly 1 <h1>, found ${h1.length}`);
-  for (const id of ['headline', 'pbs', 'goals', 'muscles', 'history']) {
+  for (const id of ['pbs', 'history']) {
     const el = document.getElementById('card-' + id);
     if (!el || !el.querySelector('.card')) P(`card-${id} did not render a .card`);
   }
@@ -105,15 +105,9 @@ function audit() {
     pbItems: document.querySelectorAll('.pbs-item').length,
     sparklines: document.querySelectorAll('.pbs-spark svg .spark-line').length,
     sessions: document.querySelectorAll('details.sess[data-key]').length,
-    muscleRows: document.querySelectorAll('.mu-row').length,
-    heatCells: document.querySelectorAll('.heat i').length,
   };
   return out;
 }
-
-// The hero / headline first screen starts below the intro screen (LD.intro); scrollTo(0, 0) is now the intro.
-// Runs inside the page.
-function toHeroTop() { scrollTo(0, window.LD && LD.intro ? LD.intro.offset() : 0); }
 
 // ---------- intro + logo ----------
 // The logo fills the intro screen, docks into the top-left corner after scrolling, and undocks again on the way back.
@@ -153,90 +147,6 @@ async function introChecks(page, problems, { motion }) {
   if (Math.abs(back.h - big.h) > 1) problems.push('logo did not grow back when scrolling to the top');
 }
 
-// ---------- headline tiles ----------
-// Sessions / Volume charts cover their tile and select weeks; Avg session's Wk / Mo / Yr toggle changes the figure.
-async function headlineChecks(page, problems, { motion }) {
-  await page.evaluate(toHeroTop);
-  await page.waitForTimeout(motion ? 1400 : 200); // count-ups finish (1.1 s) once the tiles are in view
-  const exp = await page.evaluate(() => {
-    const c = JSON.parse(localStorage.getItem('ld.cache.v1'));
-    const h = LD.model.build(c.workouts, c.templates, { now: new Date() }).headline;
-    return { sessions: h.sessionsThisWeek, volume: Math.round(h.volumeThisWeek), weeks: h.weeks.map((w) => w.sessions),
-      avg: [h.avgSessionMinWeek, h.avgSessionMinMonth, h.avgSessionMinYear] };
-  });
-  const nums = await page.evaluate(() => ({
-    sessions: document.querySelector('.hl-sess .hl-big').textContent, volume: document.querySelector('.hl-vol .hl-big').textContent,
-    avg: document.querySelector('.hl-avg-t .hl-big').textContent }));
-  if (nums.sessions !== String(exp.sessions)) problems.push(`sessions tile shows ${nums.sessions}, expected ${exp.sessions}`);
-  if (nums.volume !== exp.volume.toLocaleString('en-US')) problems.push(`volume tile shows ${nums.volume}, expected ${exp.volume}`);
-
-  // Sessions chart: opens over the tile on hover, 8 weekly bars, one can be selected, Escape closes, selection resets.
-  const tile = page.locator('.hl-sess');
-  await tile.hover();
-  await page.waitForTimeout(motion ? 700 : 100);
-  const open = await page.evaluate(() => {
-    const t = document.querySelector('.hl-sess'), pop = t.querySelector('.hl-pop'), tr = t.getBoundingClientRect(), pr = pop.getBoundingClientRect();
-    const cols = [...t.querySelectorAll('.hl-col')];
-    return { open: t.classList.contains('open'), vis: getComputedStyle(pop).visibility, covers: Math.abs(pr.width - tr.width) < 3 && Math.abs(pr.height - tr.height) < 3,
-      n: cols.length, sel: cols.findIndex((c) => c.getAttribute('aria-pressed') === 'true'), h: cols.map((c) => c.querySelector('.hl-bar').getBoundingClientRect().height),
-      title: t.querySelector('.hl-pop-t').textContent };
-  });
-  if (!open.open || open.vis !== 'visible') problems.push('hovering the sessions tile did not open its chart');
-  if (!open.covers) problems.push('sessions chart does not cover its tile');
-  if (open.n !== 8) problems.push(`sessions chart should have 8 weekly bars, has ${open.n}`);
-  if (open.sel !== 7) problems.push(`sessions chart should start on this week (bar 8), selected ${open.sel + 1}`);
-  if (!/sessions per week/i.test(open.title) || !/avg/.test(open.title)) problems.push(`sessions chart title is "${open.title}"`);
-  exp.weeks.forEach((v, i) => { if (v > 0 && !(open.h[i] > 0)) problems.push(`week ${i + 1} has ${v} sessions but its bar has no height`); });
-  if (open.n === 8) {
-    await tile.locator('.hl-col').nth(2).click();
-    const sel = await page.evaluate(() => [...document.querySelectorAll('.hl-sess .hl-col')].map((c) => c.classList.contains('sel') && c.getAttribute('aria-pressed') === 'true'));
-    if (!sel[2] || sel.filter(Boolean).length !== 1) problems.push('clicking a week bar did not select (only) that week');
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(50);
-    const closed = await page.evaluate(() => ({ open: document.querySelector('.hl-sess').classList.contains('open'),
-      sel: [...document.querySelectorAll('.hl-sess .hl-col')].findIndex((c) => c.getAttribute('aria-pressed') === 'true') }));
-    if (closed.open) problems.push('Escape did not close the sessions chart');
-    if (closed.sel !== 7) problems.push('closing the chart did not reset the selection to this week');
-  }
-  await page.mouse.move(1, 1);
-  // Keyboard: focusing the tile opens it, Tab reaches a bar, Enter selects it.
-  await page.locator('.hl-vol').focus();
-  await page.waitForTimeout(50);
-  const kb = await page.evaluate(() => document.querySelector('.hl-vol').classList.contains('open'));
-  if (!kb) problems.push('focusing the volume tile did not open its chart');
-  else {
-    await page.keyboard.press('Tab');
-    const onBar = await page.evaluate(() => document.activeElement.classList.contains('hl-col') && !!document.activeElement.closest('.hl-vol'));
-    if (!onBar) problems.push('Tab from the volume tile did not reach a week bar');
-    await page.keyboard.press('Enter');
-    const first = await page.evaluate(() => document.querySelector('.hl-vol .hl-col').getAttribute('aria-pressed'));
-    if (first !== 'true') problems.push('Enter on a week bar did not select it');
-    const a = await page.evaluate(audit);
-    a.problems.forEach((p) => problems.push('with the volume chart open: ' + p));
-    await page.keyboard.press('Escape');
-    if (await page.evaluate(() => document.querySelector('.hl-vol').classList.contains('open'))) problems.push('Escape did not close the volume chart');
-  }
-  await page.evaluate(() => document.activeElement && document.activeElement.blur());
-
-  // Avg session toggle: radiogroup, the figure follows the period (arrow keys move it too).
-  const shown = () => page.evaluate(() => document.querySelector('.hl-avg-t .hl-big').textContent);
-  const want = (v) => (v == null ? '–' : String(v));
-  const seg = page.locator('.hl-avg-t [role=radiogroup] [role=radio]');
-  if ((await seg.count()) !== 3) { problems.push('avg session toggle should have 3 radios'); return; }
-  await seg.nth(1).click();
-  await page.waitForTimeout(motion ? 650 : 50);
-  if ((await shown()) !== want(exp.avg[1])) problems.push(`Mo shows ${await shown()} min, expected ${want(exp.avg[1])}`);
-  if ((await seg.nth(1).getAttribute('aria-checked')) !== 'true') problems.push('Mo is not marked checked');
-  await page.keyboard.press('ArrowRight');
-  await page.waitForTimeout(motion ? 650 : 50);
-  if ((await shown()) !== want(exp.avg[2])) problems.push(`Yr (arrow key) shows ${await shown()} min, expected ${want(exp.avg[2])}`);
-  await seg.nth(0).click();
-  await page.waitForTimeout(motion ? 650 : 50);
-  if ((await shown()) !== want(exp.avg[0])) problems.push(`Wk shows ${await shown()} min, expected ${want(exp.avg[0])}`);
-  const fit = await page.evaluate(() => { const s = document.querySelector('.hl-avg-t .hl-seg').getBoundingClientRect(), t = document.querySelector('.hl-avg-t').getBoundingClientRect(); return s.right <= t.right + 0.5 && s.left >= t.left - 0.5; });
-  if (!fit) problems.push('avg session toggle does not fit inside its tile');
-}
-
 // ---------- no 3D figure ----------
 // The page has no 3D figure: no canvas, no reserved first screen, no region buttons.
 async function heroAbsent(page, problems) {
@@ -258,7 +168,7 @@ const browser = await chromium.launch({
 });
 const failures = [];
 
-async function scenario(name, { width, height, seed, motion = false, replay = false }) {
+async function scenario(name, { width, height, seed, motion = false }) {
   if (process.env.LD_SMOKE_ONLY && !process.env.LD_SMOKE_ONLY.split(',').includes(name)) return; // local: run some scenarios
   const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce' });
   const page = await ctx.newPage();
@@ -282,43 +192,14 @@ async function scenario(name, { width, height, seed, motion = false, replay = fa
   const res = await page.evaluate(audit);
   const problems = [...errors, ...res.problems];
   await introChecks(page, problems, { motion });
-  if (seed) await headlineChecks(page, problems, { motion });
   if (seed) {
     const c = res.counts;
     if (c.pbItems < 4) problems.push(`expected PB cards for seeded lifts, got ${c.pbItems}`);
     if (c.sparklines < 1) problems.push('expected sparklines on PB cards, got none');
     if (c.sessions < 3) problems.push(`expected recent sessions in history, got ${c.sessions}`);
-    if (c.muscleRows < 6) problems.push(`expected ≥6 muscle rows, got ${c.muscleRows}`);
-    if (c.heatCells < 26 * 7 - 7) problems.push(`heatmap looks short: ${c.heatCells} cells`);
 
-    // Pinning a suggested goal goes through LD.data.goals -> onGoals -> a full redraw of every card in main.js.
-    // That is the real redraw path, so it also proves an open history session survives a redraw.
-    const key = await page.evaluate(() => { const d = document.querySelector('details.sess[data-key]'); d.open = true; return d.dataset.key; });
-    const pin = page.locator('.sugg button').first();
-    if (!(await pin.count())) problems.push('no suggested goal to pin');
-    else {
-      await pin.click();
-      await page.waitForFunction(() => document.querySelector('.goal button.link'), null, { timeout: 5000 }).catch(() => {});
-      const pinned = await page.evaluate(() => document.querySelectorAll('.goal button.link').length);
-      if (pinned < 2) problems.push(`pinned goal should show Edit and Remove, found ${pinned} link buttons`);
-      const stillOpen = await page.evaluate((k) => document.querySelector(`details.sess[data-key="${k}"]`)?.open === true, key);
-      if (!stillOpen) problems.push('open history session was closed by the redraw after pinning a goal');
-      const after = await page.evaluate(audit);
-      after.problems.forEach((p) => problems.push('after pinning a goal: ' + p));
-    }
-
-    // Goals UI: opening the create form must render a labelled form without errors.
-    const toggle = page.locator('#goal-toggle');
-    if (await toggle.count()) {
-      await toggle.click();
-      const formOk = await page.evaluate(() => { const f = document.getElementById('goal-form'); return !!f && !f.hidden; });
-      if (!formOk) problems.push('"Create your own" did not open the goal form');
-      const again = await page.evaluate(audit);
-      again.problems.forEach((p) => problems.push('with goal form open: ' + p));
-    }
   }
   await heroAbsent(page, problems);
-  if (replay) await replayChecks(page, problems, { name });
   await page.screenshot({ path: shots + name + '.png', fullPage: true, animations: 'disabled' });
   await ctx.close();
 
@@ -327,34 +208,15 @@ async function scenario(name, { width, height, seed, motion = false, replay = fa
   if (problems.length) failures.push(name);
 }
 
-// History -> Replay opens the text-only overlay through main.js (ctx.replay) and Esc closes it.
-async function replayChecks(page, problems, { name }) {
-  await page.evaluate(() => { scrollTo(0, window.LD && LD.intro ? LD.intro.offset() : 0); const d = document.querySelector('details.sess[data-key]'); if (d) d.open = true; });
-  const btn = page.locator('details.sess[open] .sess-replay').first();
-  if (!(await btn.count())) { problems.push('no Replay button in an open history session'); return; }
-  await btn.click();
-  const opened = await page.waitForFunction(() => document.querySelector('dialog.ov[open]'), null, { timeout: 5000 }).then(() => true, () => false);
-  if (!opened) { problems.push('Replay did not open the overlay'); return; }
-  await page.waitForTimeout(400);
-  const a = await page.evaluate(audit);
-  a.problems.forEach((p) => problems.push('with replay open: ' + p));
-  await page.screenshot({ path: shots + name + '-replay.png', animations: 'disabled' });
-  await page.keyboard.press('Escape');
-  const closed = await page.waitForFunction(() => !document.querySelector('dialog.ov[open]'), null, { timeout: 5000 }).then(() => true, () => false);
-  if (!closed) problems.push('Esc did not close the overlay');
-  const seen = await page.evaluate(() => (LD.overlay.state ? LD.overlay.state().open : null));
-  if (seen) problems.push('overlay state still open after close');
-}
-
 try {
   await scenario('phone-empty', { width: 375, height: 812, seed: false });
   await scenario('phone-seeded', { width: 375, height: 812, seed: true });
   await scenario('phone-360-seeded', { width: 360, height: 740, seed: true });
   await scenario('tablet-seeded', { width: 768, height: 1024, seed: true });
   await scenario('desktop-seeded', { width: 1280, height: 900, seed: true });
-  await scenario('phone-motion', { width: 375, height: 812, seed: true, motion: true, replay: true });
+  await scenario('phone-motion', { width: 375, height: 812, seed: true, motion: true });
   await scenario('desktop-motion', { width: 1280, height: 900, seed: true, motion: true });
-  await scenario('desktop-replay-reduced', { width: 1280, height: 900, seed: true, replay: true });
+  await scenario('desktop-reduced', { width: 1280, height: 900, seed: true });
 } finally {
   await browser.close();
 }

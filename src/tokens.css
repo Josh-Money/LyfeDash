@@ -15,7 +15,7 @@
    SHAPE panes --r-card 22px with --pad-card 16px; nested radius = outer - padding (--r-inner, 6px).
    MOTION one fade curve (--ease), one damped spring (--ease-spring), one overshoot (--ease-pop) for small pops.
         Movement uses --dur-move / --rise, both drop to 0 under reduced motion; the glow stops breathing.
-   LAYOUT phone: single column, headline 2x2 first; 720px: two columns; 1100px+: three */
+   LAYOUT phone: single column; 720px: two columns; 1100px+: three */
 :root{color-scheme:dark;
 --bg:#070a09;--panel:#0e1412;--panel-2:#151d1a;--line:#1f2a26;--line-2:#2c3a35;
 --ink:#f4f2ff;--ink-2:#adadb7;--ink-3:#8f8f99;
@@ -112,11 +112,10 @@ input:hover,select:hover{border-color:rgba(var(--aqua-rgb),.45)}
 /* One entrance: cards fade and rise on load, a short stagger. The animation sits on the pane itself
    (an animating ancestor would cut the pane off from its backdrop and drop the frost mid-fade). */
 @keyframes glass-rise{from{opacity:0;transform:translateY(var(--rise))}to{opacity:1;transform:none}}
-main .card,.hl-cell{animation:glass-rise var(--dur-enter) var(--ease-spring) both}
+main .card{animation:glass-rise var(--dur-enter) var(--ease-spring) both}
 main .grid>div:nth-child(2) .card{animation-delay:60ms}
 main .grid>div:nth-child(3) .card{animation-delay:120ms}
 main .grid>div:nth-child(4) .card{animation-delay:180ms}
-.hl-cell:nth-child(2){animation-delay:40ms}.hl-cell:nth-child(3){animation-delay:80ms}.hl-cell:nth-child(4){animation-delay:120ms}
 
 /* Motion: colour fades stay (they are not movement); anything that moves or scales uses --dur-move / --rise, which drop to 0 here.
    The glow holds still at its resting size. */

@@ -1,6 +1,6 @@
 /* Spotlight on glass panes, ported from 21st.dev GlowCard. spot.js prepends three spans to each pane and keeps
    --mx / --my (pointer position relative to the pane) current while the pointer is near; .spot-lit fades them in.
-   Colour comes from the pane's --spot-rgb ("r,g,b"): aquamarine by default, purple on PBs, lime on goals.
+   Colour comes from the pane's --spot-rgb ("r,g,b"): aquamarine by default, purple on PBs.
    ring = the border lit near the cursor (accent, white core); halo = a blurred copy of the ring outside the edge;
    fill = a faint wash inside the pane, behind its content. Light, not movement, so reduced motion keeps it. */
 .spot{position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity var(--dur-fade) var(--ease)}

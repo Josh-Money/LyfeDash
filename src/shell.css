@@ -11,5 +11,5 @@
 .status{font-size:var(--fs-small);padding-right:12px}
 .status:empty{display:none}
 .status button{min-height:44px;margin-left:8px;font-size:13px}
-.hero{padding-block:84px 4px} /* room under the docked logo once the intro has scrolled away */
+.hero{padding-block:84px 4px;min-height:100vh;min-height:100svh} /* room under the docked logo once the intro has scrolled away */
 .card-error{color:var(--warn);font-size:var(--fs-small)}

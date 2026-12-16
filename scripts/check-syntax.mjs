@@ -1,12 +1,12 @@
 // Parses every source and test script with `node --check` so a syntax slip fails fast,
 // before the build concatenates everything into one page (where one bad file blanks the lot).
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const dirs = ['src', 'test', 'scripts'];
+const dirs = ['src', 'test', 'scripts', 'supabase'];
 const files = [join(root, 'build.mjs')];
 
 function walk(dir) {
@@ -16,7 +16,7 @@ function walk(dir) {
     else if (/\.(m?js)$/.test(name)) files.push(p);
   }
 }
-dirs.forEach((d) => walk(join(root, d)));
+dirs.forEach((d) => { if (existsSync(join(root, d))) walk(join(root, d)); });
 
 let failed = 0;
 for (const f of files) {
