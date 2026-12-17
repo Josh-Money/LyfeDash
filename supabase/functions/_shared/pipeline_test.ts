@@ -114,3 +114,19 @@ Deno.test('known routine in processWorkout opens no setup card', async () => {
   await processWorkout('u1', 'W1', s.deps);
   assertEquals(s.d.tables.prompts.length, 0);
 });
+
+Deno.test('Hevy range is saved into ranges; writes fixed reps and clears rep_range', async () => {
+  const s = setup({ workouts: [wk('W1', 1, 12)] });
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.d.tables.routines[0].ranges, { T1: rr });
+  const set = s.puts[0].routine.exercises[0].sets[0];
+  assertEquals([set.weight_kg, set.reps, set.rep_range], [82.5, 8, null]);
+});
+
+Deno.test('stored range drives the plan when Hevy has none', async () => {
+  const s = setup({ workouts: [wk('W1', 1, 12)], get: (p) => p.includes('workouts') ? wk('W1', 1, 12) : { ...structuredClone(routine), exercises: [{ ...routine.exercises[0], sets: [{ ...routine.exercises[0].sets[0], rep_range: null }] }] } });
+  s.d.tables.routines[0].ranges = { T1: rr };
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.puts[0].routine.exercises[0].sets[0].weight_kg, 82.5);
+  assertEquals(s.d.tables.routines[0].ranges, { T1: rr });
+});

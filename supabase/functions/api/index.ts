@@ -7,9 +7,10 @@ import { deleteSession, requireSession } from '../_shared/session.ts';
 import { incrementalSync as realSync } from '../_shared/sync.ts';
 import type { Hevy } from '../_shared/store.ts';
 import { CATALOG, GAINLINGS, summarize, weekKey } from '../_shared/engine/xp.mjs';
-import { rangeTargets } from '../_shared/engine/ranges.mjs';
-import { changesFromRanges, changesFromTargets } from '../_shared/engine/routine.mjs';
-import { deloadSummary, rangeSummary } from '../_shared/engine/overload.mjs';
+import { rangesInHevy, withRanges } from '../_shared/engine/ranges.mjs';
+import { changesFromTargets } from '../_shared/engine/routine.mjs';
+import { deloadSummary, rangeSummary, setupPlan } from '../_shared/engine/overload.mjs';
+import { loadTemplates, loadWorkouts } from '../_shared/store.ts';
 
 export type Deps = {
   db: Db;
@@ -54,7 +55,7 @@ export function makeHandler(deps: Deps) {
       all('xp_events', '*', 'key', 'at', true),
       all('workouts', 'id, routine_id, start_time, data', 'id', 'start_time', false),
       all('templates', 'id, data', 'id', 'id', true),
-      all('routines', 'id, data, enabled', 'id', 'id', true),
+      all('routines', 'id, data, enabled, ranges', 'id', 'id', true),
       all('exercise_settings', '*', 'template_id', 'template_id', true),
       mine('changes').order('created_at', { ascending: false }).limit(30).then(ok),
       mine('prompts').is('resolved_at', null).order('created_at', { ascending: true }).then(ok),
@@ -74,7 +75,7 @@ export function makeHandler(deps: Deps) {
       workouts,
       templates,
       routines: rt.map((r: any) => ({
-        id: r.id, title: r.data?.title, enabled: r.enabled, data: r.data,
+        id: r.id, title: r.data?.title, enabled: r.enabled, data: r.data && withRanges(r.data, r.ranges ?? {}),
         lastPerformed: wk.find((w: any) => w.routine_id === r.id)?.start_time ?? null, // wk is newest first
       })),
       exerciseSettings: Object.fromEntries(es.map((s: any) => [s.template_id, { jump_kg: s.jump_kg, stall_reset_at: s.stall_reset_at }])),
@@ -94,30 +95,47 @@ export function makeHandler(deps: Deps) {
   const stallReset = async (uid: string, templateId: string) =>
     ok(await d.from('exercise_settings').upsert({ hevy_user_id: uid, template_id: templateId, stall_reset_at: now().toISOString() }, { onConflict: 'hevy_user_id,template_id' }));
 
-  // One range group per exercise; groups with no changes are dropped because writeRoutine would log them like a hold.
-  async function rangeGroups(uid: string, routine: any, ranges: Record<string, { start: number; end: number }>): Promise<Group[]> {
+  // One range group per exercise with targets; groups with no changes are dropped because writeRoutine would log them like a hold.
+  // `raw` is the Hevy GET (changes and conflict checks run against it); the plan reads the copy with `merged` ranges laid over.
+  async function rangeGroups(uid: string, raw: any, merged: Record<string, { start: number; end: number }>, templateIds?: string[]): Promise<Group[]> {
+    // merged already holds Hevy's ranges plus the user's choice; blank Hevy's so withRanges doesn't let it win again.
+    const bare = structuredClone(raw);
+    for (const e of bare.exercises ?? []) for (const x of e.sets ?? []) x.rep_range = null;
+    const routine = withRanges(bare, merged);
+    const [workouts, templates] = await Promise.all([loadWorkouts(d, uid), loadTemplates(d, uid)]);
+    const es = ok(await d.from('exercise_settings').select('template_id, jump_kg, stall_reset_at').eq('hevy_user_id', uid)) ?? [];
+    const plan = setupPlan({ routine, workouts, templates, exerciseSettings: Object.fromEntries(es.map((r: any) => [r.template_id, r])), templateIds });
     const out: Group[] = [];
-    for (const [i, range] of Object.entries(ranges)) {
-      const idx = +i, ex = routine.exercises?.[idx];
-      if (!ex) continue;
-      const tpl = (await tplOf(uid, ex.exercise_template_id)) ?? { title: ex.title };
-      const changes = changesFromRanges(routine, idx, ex.exercise_template_id, rangeTargets(ex, range));
-      if (changes.length) out.push({ kind: 'range', summary: rangeSummary(tpl, range), changes });
+    for (const p of plan) {
+      const changes = changesFromTargets(raw, p.exerciseIndex, p.templateId, p.targets);
+      if (!changes.length) continue;
+      const ex = routine.exercises.find((e: any) => (e.index ?? routine.exercises.indexOf(e)) === p.exerciseIndex);
+      const tpl = templates[p.templateId] ?? { title: ex.title };
+      out.push({ kind: 'range', summary: rangeSummary(tpl, merged[p.templateId], p.targets, ex), changes });
     }
     return out;
   }
 
   async function setup(uid: string, routineId: string, body: any) {
-    const row = ok(await d.from('routines').select('id').eq('hevy_user_id', uid).eq('id', routineId).maybeSingle());
+    const row = ok(await d.from('routines').select('id, ranges').eq('hevy_user_id', uid).eq('id', routineId).maybeSingle());
     if (!row) throw bad('not_found', 404);
     if (typeof body.enabled !== 'boolean') throw bad('bad_enabled');
     const ranges = body.ranges ?? {};
     for (const [i, r] of Object.entries(ranges)) if (!/^\d+$/.test(i) || !validRange(r)) throw bad('bad_range');
     if (body.enabled) {
-      const res = await deps.writeRoutine(d, deps.hevy(uid), uid, routineId, (routine) => rangeGroups(uid, routine, ranges));
+      let merged: Record<string, { start: number; end: number }> = {};
+      const res = await deps.writeRoutine(d, deps.hevy(uid), uid, routineId, (raw) => {
+        const byTemplate: Record<string, { start: number; end: number }> = {};
+        for (const [i, r] of Object.entries(ranges)) {
+          const ex = raw.exercises?.[+i];
+          if (ex) byTemplate[ex.exercise_template_id] = r as { start: number; end: number };
+        }
+        merged = { ...(row.ranges ?? {}), ...rangesInHevy(raw), ...byTemplate };
+        return rangeGroups(uid, raw, merged);
+      });
       // Mark today's exercises as seen, so sync's new_exercise check starts from the routine as enabled.
       const seen = [...new Set((res?.routine?.exercises ?? []).map((e: any) => e.exercise_template_id).filter(Boolean))];
-      await update('routines', { enabled: true, seen_template_ids: seen }, { hevy_user_id: uid, id: routineId });
+      await update('routines', { enabled: true, ranges: merged, seen_template_ids: seen }, { hevy_user_id: uid, id: routineId });
     }
     await update('prompts', { resolved_at: now().toISOString(), resolution: { enabled: body.enabled, ranges } },
       { hevy_user_id: uid, kind: 'range_setup', routine_id: routineId, resolved_at: null });
@@ -134,7 +152,7 @@ export function makeHandler(deps: Deps) {
     if (choice === 'range' && !validRange(range)) throw bad('bad_range');
     const tid = p.template_id as string;
     const tpl = (await tplOf(uid, tid)) ?? { title: pay.title };
-    await deps.writeRoutine(d, deps.hevy(uid), uid, p.routine_id, (routine): Group[] => {
+    await deps.writeRoutine(d, deps.hevy(uid), uid, p.routine_id, async (routine): Promise<Group[]> => {
       const idx = (routine.exercises ?? []).findIndex((e: any) => e.exercise_template_id === tid);
       const ex = routine.exercises?.[idx];
       if (choice === 'hold') return [{ kind: 'hold', summary: `${tpl.title} held at current targets`, changes: [] }];
@@ -142,7 +160,10 @@ export function makeHandler(deps: Deps) {
       if (choice === 'deload') {
         return [{ kind: 'deload', summary: deloadSummary(ex, tpl, pay.deload), changes: changesFromTargets(routine, idx, tid, pay.deload) }];
       }
-      return [{ kind: 'range', summary: rangeSummary(tpl, range), changes: changesFromRanges(routine, idx, tid, rangeTargets(ex, range)) }];
+      const stored = ok(await d.from('routines').select('ranges').eq('hevy_user_id', uid).eq('id', p.routine_id).maybeSingle())?.ranges ?? {};
+      const merged = { ...stored, ...rangesInHevy(routine), [tid]: range };
+      await update('routines', { ranges: merged }, { hevy_user_id: uid, id: p.routine_id });
+      return rangeGroups(uid, routine, merged, [tid]);
     });
     if (p.kind === 'stall') await stallReset(uid, tid);
     await update('prompts', { resolved_at: now().toISOString(), resolution: { choice, range: choice === 'range' ? range : null } }, { id });
