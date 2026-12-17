@@ -703,3 +703,18 @@ Decided 2026-12-17 after the live run. With a `rep_range` on a set, the Hevy app
 **B3 page:** Next session rows show `weight × reps` (the target) and the range after it, faint: `59 kg × 13 · 10–14`. With no range, just `weight × reps`. Setup and prompt cards are unchanged.
 
 **PULL B:** after deploy, reopen its `range_setup` prompt (SQL), and the user presses "Looks right" again to write its first fixed-rep targets.
+
+## Wave 5 change — deleting a workout in Hevy undoes what it caused
+
+Decided 2026-12-17 after a live test: a deleted test workout left its stall card and its routine targets behind. Hevy sends no webhook for deletes; they arrive as `deleted` events in `incrementalSync` (every cron run, and "Sync now").
+
+**Rules,** for each deleted workout id `W`, in `incrementalSyncRun` right after the `workouts` row is deleted:
+1. **Routine writes:** every `changes` row with `workout_id = W`, `undone_at` null and a non-empty `diff` is undone, newest first, through the same path as the Undo button (`writeRoutine` in undo mode, conflicts skipped and recorded). Each gets `undone_at`; the undo rows say `Undid (workout deleted): <summary>`. If nothing could be applied (all sets edited in Hevy since), the change is left as it is.
+2. **Cards:** open prompts with `workout_id = W` are resolved with `resolution: { dismissed: 'workout deleted' }`.
+3. **XP:** `xp_events` rows with `workout_id = W` (`hit`, `pb`) are deleted. `goal` and `milestone` rows have no workout and stay (XP is otherwise never lost).
+4. A `RateLimited` or `Busy` from an undo throws out of the run before `events_since` moves, so the next sync retries; steps 1–3 are idempotent.
+- The Next session card needs no change: it is computed from `state.workouts`, which no longer holds `W`.
+
+**Schema:** migration `20261217000100_prompt_workout.sql`: `alter table prompts add column workout_id text`. `pipeline.ts` sets it on the stall prompts it opens. Setup and `new_exercise` prompts have none.
+
+**Code:** move the body of `api` `undo` into `_shared/routine_write.ts` as `undoChange(d, h, uid, change, label?) -> { applied, conflicts }` (marks `undone_at` when anything applied). `api` keeps its 404/409 checks and calls it.
