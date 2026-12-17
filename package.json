@@ -9,6 +9,8 @@
     "test": "node --test test/*.test.mjs",
     "build": "node build.mjs",
     "check:dist": "node scripts/check-dist.mjs",
+    "deploy:backend": "node scripts/deploy-backend.mjs",
+    "deploy:web": "node scripts/deploy-web.mjs",
     "smoke": "node test/browser/smoke.mjs",
     "ci": "npm run check:syntax && npm test && npm run build && npm run check:dist && npm run smoke"
   },

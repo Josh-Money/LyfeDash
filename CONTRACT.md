@@ -119,6 +119,7 @@ test/engine.*.test.mjs                node:test for the .mjs engine (owners: 1a/
   - Pinned note ids change on every routine update.
 - **Routine PUT body:** `{ routine: { title, folder_id, notes, exercises: [{ exercise_template_id, superset_id, rest_seconds, pinned_notes: [{content}], notes, sets: [{ type, weight_kg, reps, distance_meters, duration_seconds, custom_metric, rep_range }] }] } }`.
   - It is a full replace of the exercise list.
+  - `rep_range: null` is rejected with 400 "Expected object, received null" (found live 2026-12-17). A set with no range leaves the key out.
   - `pinned_notes` replaces all notes, and `[]` deletes them. `notes` is ignored when `pinned_notes` is sent.
   - The body has no `index`, `title` (of an exercise) or `id`.
   - **Risk:** GET has no routine-level `notes`, but PUT accepts it. Whether leaving it out wipes routine notes is unknown, so test it live in Wave 5 before any real write.
@@ -229,7 +230,7 @@ export function needsRange(routineExercise, template) // supported template AND 
 export function inferRange(templateId, workouts)      // { start, end, basis: 'history' | 'default' }
 export function setupCard(routine, workouts, templates) // { routineId, title, rows: [{ exerciseIndex, templateId, title, start, end, basis }] } rows only for needsRange
 export function newExercises(routine, seenTemplateIds, templates) // templateIds now in routine, not in seen, and needsRange
-export function rangeTargets(routineExercise, range)  // [{ setIndex, rep_range: {start, end} }] for every working-type set
+// rangeTargets: removed in Wave 5 option B (see the last section)
 ```
 
 **`inferRange`:**
@@ -242,7 +243,7 @@ export function rangeTargets(routineExercise, range)  // [{ setIndex, rep_range:
 ```js
 export function toPutBody(routineGet)        // exact PUT shape; see mapping
 export function changesFromPlan(routineGet, plan)   // Change[] for add_weight/progress targets, only where a value differs
-export function changesFromRanges(routineGet, exerciseIndex, templateId, rangeTargets) // Change[]
+// changesFromRanges: removed in Wave 5 option B; ranges are stored in LyfeDash, Hevy gets fixed reps
 export function changesFromTargets(routineGet, exerciseIndex, templateId, targets) // Change[] (used for deload)
 export function applyChanges(routineGet, changes, mode /* 'forward' | 'undo' */) -> { body, applied: Change[], conflicts: Change[] }
 ```
@@ -377,8 +378,8 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 | Route | Does |
 |---|---|
 | `GET /api/state` | `State` (below) |
-| `POST /api/routines/:id/setup` `{ enabled: bool, ranges?: { [exerciseIndex]: {start, end} } }` | When `enabled`, re-reads the routine and writes the confirmed ranges (`changesFromRanges`, kind `range`) in one PUT. Sets `enabled` and resolves the `range_setup` prompt. `enabled:false` just resolves the prompt and keeps the routine off |
-| `POST /api/prompts/:id` `{ choice: 'deload' \| 'hold' \| 'range', range? }` | **stall:** deload writes the deload targets (kind `deload`); hold writes nothing (kind `hold`, `diff []`); range writes the new range (kind `range`). Every choice sets `exercise_settings.stall_reset_at = now()`. **new_exercise:** `range` only. Resolves the prompt |
+| `POST /api/routines/:id/setup` `{ enabled: bool, ranges?: { [exerciseIndex]: {start, end} } }` | When `enabled`, re-reads the routine and stores the confirmed ranges and writes starting targets (kind `range`) in one PUT; see Wave 5 option B. Sets `enabled` and resolves the `range_setup` prompt. `enabled:false` just resolves the prompt and keeps the routine off |
+| `POST /api/prompts/:id` `{ choice: 'deload' \| 'hold' \| 'range', range? }` | **stall:** deload writes the deload targets (kind `deload`); hold writes nothing (kind `hold`, `diff []`); range stores the new range and writes starting targets (kind `range`, Wave 5 option B). Every choice sets `exercise_settings.stall_reset_at = now()`. **new_exercise:** `range` only. Resolves the prompt |
 | `POST /api/changes/:id/undo` | Re-reads, `applyChanges(undo)`, PUTs, inserts kind `undo` with `undo_of`, and sets `undone_at`. Returns `409 {conflicts}` if nothing could apply |
 | `POST /api/exercises/:templateId` `{ jump_kg: number \| null }` | Per-exercise jump override (combined kg) |
 | `PUT /api/goal` `{ goal }` | Goal 2–7. Upserts `{ goal, fromWeek: next Monday }` into `goal_history` (same `fromWeek` replaces) |
@@ -609,3 +610,113 @@ ctx = { fmt, state /* State */, status, data /* LD.data */, demo: bool,
 - New-exercise card: "New in <routine>: <exercise>. Rep range?" with the suggested start–end editable and one "Save" button (`choice: 'range'`).
 
 **Recent changes** (`LD.cards.changes`, 4d): `state.changes` newest first, at most 10 shown with "Show all" for the rest. Each row: summary, routine title, relative time, kind tag for `deload`/`hold`/`range`/`undo`. Rows with `undone_at` show "Undone" faint. Other rows (not `undo`, not `hold`) have an "Undo" button sending `ctx.data.undo(id)`; on a 409 the row shows the message inline. Row `conflicts` non-empty shows "Some sets were skipped: edited in Hevy". Empty: "No changes yet. After your next workout, new targets show up here."
+
+## Wave 5 — go live (hosted back end, Cloudflare Pages, live Hevy run)
+
+Wave 5 puts the app on real infrastructure and runs it against a real Hevy account. Submission assets (README, screenshots, title, intake form) are Wave 6.
+
+**Hosted pieces:**
+
+| Thing | Value |
+|---|---|
+| Supabase project | `lyfedash`, ref `djteoxyhhtuxckrzdryh`, eu-west-2, free plan |
+| `LD_API_BASE` | `https://djteoxyhhtuxckrzdryh.supabase.co/functions/v1` |
+| `HEVY_REDIRECT_URI` | `https://djteoxyhhtuxckrzdryh.supabase.co/functions/v1/oauth/callback` |
+| Hevy webhook URL | `https://djteoxyhhtuxckrzdryh.supabase.co/functions/v1/webhook` |
+| Cloudflare Pages project | `lyfedash`; `LD_APP_ORIGIN` is `https://lyfedash.pages.dev` unless that name is taken |
+
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided by the hosted runtime. The human sets `HEVY_CLIENT_ID`, `HEVY_CLIENT_SECRET`, `HEVY_REDIRECT_URI` and `LD_APP_ORIGIN` with `npx supabase secrets set --env-file .env.functions` (a file holding only those four). No secret is ever committed, printed or passed on a command line by Claude.
+
+| Piece | Owns |
+|---|---|
+| **5a** deploy | `scripts/deploy-backend.mjs`, `scripts/deploy-web.mjs`, `DEPLOY.md`, `package.json` (scripts only) |
+| **5b** live check | `scripts/live-check.ts`, `supabase/functions/_shared/livecheck_test.ts` |
+
+**5a deploy:**
+- `npm run deploy:backend` runs, in order, and stops on the first failure: `npx supabase link --project-ref djteoxyhhtuxckrzdryh` (only when `supabase/.temp/project-ref` differs), `npx supabase db push --remote` (the CLI targets the local stack without it), `npx supabase functions deploy oauth webhook api sync --no-verify-jwt`. It never sets secrets. It prints one line per step.
+- `npm run deploy:web` builds with `LD_API_BASE` set to the value above (override with the env var), runs `check:dist`, then `npx wrangler@4 pages deploy dist --project-name lyfedash --branch main`. It does not use `dist/seed.json` demo mode for anything else.
+- `DEPLOY.md` is the runbook, in order: Supabase login and link; Hevy OAuth app registration (scopes, redirect URI, webhook URL from the table); setting secrets from a local `.env.functions` the human fills (`npx supabase secrets set --env-file .env.functions`); backend deploy; Cloudflare login and web deploy; scheduling the sync cron (with the service role key read from Vault, not pasted inline: `vault.create_secret` once, then `(select decrypted_secret from vault.decrypted_secrets where name = 'lyfedash_service_role')` in the header); and the live checklist below.
+
+**5b live check** (`deno run -A --env-file=.env scripts/live-check.ts <hevy_user_id>`):
+- Needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` of the hosted project in the local `.env`. It uses `hevy(uid)` from `_shared/hevy.ts`, so it goes through the same token refresh and rate limits as the functions.
+- It only touches a routine titled exactly `LyfeDash test`, which the human makes in the Hevy app first, with a routine note, one exercise note, a superset pair and a non-default rest time. If there is none, or more than one, it stops.
+- Steps: GET the routine and save it to `scratch/live-check-before.json`; PUT `toPutBody(get)` unchanged; GET again; compare. It prints one line per field that changed. It compares exercise `pinned_notes` by content (ids change on every update), `notes`, `superset_id`, `rest_seconds`, `exercise_template_id`, and every set field including `rep_range`.
+- Result `PASS` when nothing changed. Otherwise `FAIL` with the diff, and it restores the exercises with a PUT built from the saved GET.
+- GET has no routine-level notes, so the script cannot see them. It ends by printing: "Open LyfeDash test in the Hevy app. Is the routine note still there?" The human answers in chat.
+- The pure compare lives in an exported `diffRoutines(before, after) -> string[]`, tested in `livecheck_test.ts` with fixture routines. No network in the test.
+- If routine notes are lost, the fix (Wave 5 follow-up) is to send `notes` in every PUT. `toPutBody` cannot read them from GET, so the pipeline must keep the last-known notes; that design is decided after the result.
+
+**Live checklist** (human plus Claude in the browser, on the hosted app, after the live check passes):
+1. Connect Hevy: lands back signed in; the six replay; `firstSyncAt` set.
+2. Range setup: "Looks right" on one routine; the ranges appear in the Hevy app; the routine is enabled.
+3. Log a short workout from that routine in Hevy: the webhook arrives within a minute; a change shows in Recent changes; the new targets are in the Hevy routine; notes, supersets and rests are intact.
+4. Undo that change: the Hevy routine is back as it was.
+5. Edit a set in Hevy, then undo another change: the edited set is skipped and the row says so.
+6. Settings: Sync now; a weight jump override; Log out; Connect again.
+7. Wait for one cron run: `sync_started_at` clears and nothing errors in the function logs.
+8. Delete my data on a second test account only.
+
+## Wave 5 change — ranges live in LyfeDash, Hevy gets fixed reps (option B)
+
+Decided 2026-12-17 after the live run. With a `rep_range` on a set, the Hevy app shows the range and hides `reps`, so rep targets were invisible in Hevy. Hevy's "Previous" column already shows the last workout, so the reps box can carry the target without losing anything. Routine writes never touch logged workouts (no `modify-workout` scope), so history and Hevy stats stay real.
+
+**Rules:**
+- The rep range of each exercise in an enabled routine is stored in LyfeDash: `routines.ranges` jsonb, `{ [exercise_template_id]: {start, end} }`. An exercise that appears twice in one routine shares one range.
+- Every LyfeDash write sets fixed `reps` (and `weight_kg` where the plan changes it) and sets `rep_range` to `null` on the sets it changes. Sets it does not change are left exactly as they are.
+- **Hevy wins:** if every working set of an exercise in the routine as read from Hevy has the same full `rep_range`, that range replaces the stored one and is saved. LyfeDash cleared it on its last write, so a range there now was put there by the user.
+- The engine still reads `rep_range` from routine sets. The server gives it `withRanges(routine, stored)`, a copy with ranges laid over. Changes are always built against the raw Hevy GET (`changesFrom*(raw, …)`), so `before` and conflict checks are against what is really in Hevy, and undo restores exactly that, ranges included.
+- **Starting targets** (setup "Looks right", a new-exercise range, a stall "change range"): from the user's last session of that exercise, not the bottom of the range:
+  - The engine plans from the newest session as if that workout had just ended. `progress` or `add_weight` → its targets.
+  - Any other result with history (stall, at top with no jump, no weight) → last session's reps clamped into the range, routine weight unchanged.
+  - No history → `reps = start`, weight unchanged.
+  - Unsupported exercise types get no targets.
+  - A stalled exercise (3+ sessions with no added rep or weight) still gets the held targets, and its stall card opens at once, so the user sees why it did not move (decided 2026-12-17). `setupPlan` entries carry `stall: {count, deload} | null`. Answering a stall with a new range does not open another.
+- `State.routines[].data` is the overlaid routine, so the page shows ranges from the store.
+
+| Piece | Owns |
+|---|---|
+| **B1** engine | `_shared/engine/ranges.mjs`, `overload.mjs`, `routine.mjs`, `test/engine.*.test.mjs` |
+| **B2** server | `supabase/migrations/20261217000000_ranges.sql` (new), `_shared/pipeline.ts`, `api/index.ts`, `_shared/fake_db.ts`, their `*_test.ts` |
+| **B3** page | `src/cards/next.js` + `.css`, `test/cards.test.mjs` |
+
+**B1 signatures** (B2 builds against these):
+- `ranges.mjs`
+  - `rangesInHevy(routine) -> { [templateId]: {start, end} }`: exercises whose working sets all carry one identical full range.
+  - `withRanges(routine, stored) -> routine`: deep copy. Effective map is `{ ...stored, ...rangesInHevy(routine) }`. Every working set of an exercise in the map gets that `rep_range`; other sets unchanged.
+  - Remove `rangeTargets` (no longer used).
+- `overload.mjs`
+  - `setupTargets({ routineExercise, exerciseIndex, template, sessions, override }) -> [{ setIndex, weight_kg, reps }]`: the starting-targets rule above. `routineExercise` is already overlaid; `sessions` is `sessionsFor(workouts, templateId)`, newest first.
+  - `setupPlan({ routine, workouts, templates, exerciseSettings, templateIds? }) -> [{ exerciseIndex, templateId, targets }]`: `setupTargets` for every exercise (or only `templateIds`), skipping duplicates and exercises with no range.
+  - `rangeSummary(template, range, targets)` → `"Iso-Lateral Row (Machine) 10–14, targets 13, 12, 12"` (reps only; add `" @ 60 kg"` when the weight changes).
+- `routine.mjs`
+  - `changesFromTargets`: `after.rep_range` is always `null`.
+  - Remove `changesFromRanges`.
+
+**B2 server:**
+- Migration: `alter table routines add column ranges jsonb not null default '{}'`. No backfill: PULL B's ranges are still in Hevy and the "Hevy wins" rule picks them up.
+- `pipeline.ts`: inside the write callback, `merged = { ...row.ranges, ...rangesInHevy(routine) }`; save it when it differs; plan with `withRanges(routine, merged)`; build changes against the raw `routine`. The stall prompt's `range` comes from the overlaid routine.
+- `api` setup: body `ranges` stays keyed by exercise index. Map to template ids; merged = `{ ...stored, ...rangesInHevy(raw), ...body }`. With `enabled: true`, one write with `setupPlan` on the overlaid routine, one `kind: 'range'` group per exercise with targets and the new `rangeSummary`. Save `ranges`, `enabled`, `seen_template_ids`. An exercise with a range and no targets (unsupported, or targets already equal) is saved with no change row.
+- `api` answer with `choice: 'range'` (stall or new_exercise): save that template's range, then one write with `setupPlan(..., templateIds: [templateId])`. The stall answer keeps its other effects (`stall_reset_at`).
+- `State`: each routine's `data` is `withRanges(data, ranges)`.
+- `fake_db.ts` must support whatever the server uses (jsonb column is a plain object there).
+
+**B3 page:** Next session rows show `weight × reps` (the target) and the range after it, faint: `59 kg × 13 · 10–14`. With no range, just `weight × reps`. Setup and prompt cards are unchanged.
+
+**PULL B:** after deploy, reopen its `range_setup` prompt (SQL), and the user presses "Looks right" again to write its first fixed-rep targets.
+
+## Wave 5 change — deleting a workout in Hevy undoes what it caused
+
+Decided 2026-12-17 after a live test: a deleted test workout left its stall card and its routine targets behind. Hevy sends no webhook for deletes; they arrive as `deleted` events in `incrementalSync` (every cron run, and "Sync now").
+
+**Rules,** for each deleted workout id `W`, in `incrementalSyncRun` right after the `workouts` row is deleted:
+1. **Routine writes:** every `changes` row with `workout_id = W`, `undone_at` null and a non-empty `diff` is undone, newest first, through the same path as the Undo button (`writeRoutine` in undo mode, conflicts skipped and recorded). Each gets `undone_at`; the undo rows say `Undid (workout deleted): <summary>`. If nothing could be applied (all sets edited in Hevy since), the change is left as it is.
+2. **Cards:** open prompts with `workout_id = W` are resolved with `resolution: { dismissed: 'workout deleted' }`.
+3. **XP:** `xp_events` rows with `workout_id = W` (`hit`, `pb`) are deleted. `goal` and `milestone` rows have no workout and stay (XP is otherwise never lost).
+4. A `RateLimited` or `Busy` from an undo throws out of the run before `events_since` moves, so the next sync retries; steps 1–3 are idempotent.
+- The Next session card needs no change: it is computed from `state.workouts`, which no longer holds `W`.
+
+**Schema:** migration `20261217000100_prompt_workout.sql`: `alter table prompts add column workout_id text`. `pipeline.ts` sets it on the stall prompts it opens; a stall card opened at setup gets the newest session's id (the one that ended the stall). Setup and `new_exercise` prompts have none.
+
+**Setup ranges per template:** two rows for the same exercise with different ranges are rejected with `400 conflicting_ranges`, since ranges are stored per template.
+
+**Code:** move the body of `api` `undo` into `_shared/routine_write.ts` as `undoChange(d, h, uid, change, label?) -> { applied, conflicts }` (marks `undone_at` when anything applied). `api` keeps its 404/409 checks and calls it.

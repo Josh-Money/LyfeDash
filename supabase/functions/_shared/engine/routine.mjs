@@ -48,15 +48,19 @@ export function toPutBody(routineGet) {
     } else if (typeof e.notes === 'string' && e.notes !== '') {
       out.notes = e.notes
     }
-    out.sets = (e.sets || []).map((s) => ({
-      type: s.type,
-      weight_kg: nul(s.weight_kg),
-      reps: nul(s.reps),
-      distance_meters: nul(s.distance_meters),
-      duration_seconds: nul(s.duration_seconds),
-      custom_metric: nul(s.custom_metric),
-      rep_range: rangeCopy(nul(s.rep_range)),
-    }))
+    out.sets = (e.sets || []).map((s) => {
+      const set = {
+        type: s.type,
+        weight_kg: nul(s.weight_kg),
+        reps: nul(s.reps),
+        distance_meters: nul(s.distance_meters),
+        duration_seconds: nul(s.duration_seconds),
+        custom_metric: nul(s.custom_metric),
+      }
+      const range = rangeCopy(nul(s.rep_range))
+      if (range) set.rep_range = range // Hevy rejects rep_range: null ("Expected object"); leaving it out means no range
+      return set
+    })
     return out
   })
   return { routine }
@@ -77,7 +81,7 @@ export function changesFromTargets(routineGet, exerciseIndex, templateId, target
     const after = {
       weight_kg: t.weight_kg === undefined || t.weight_kg === null ? before.weight_kg : round2(t.weight_kg),
       reps: t.reps === undefined ? before.reps : t.reps,
-      rep_range: before.rep_range,
+      rep_range: null, // ranges live in LyfeDash; Hevy shows the fixed reps
     }
     if (!tripleEq(before, after)) out.push(makeChange(exerciseIndex, templateId, t.setIndex, before, after))
   }
@@ -87,20 +91,6 @@ export function changesFromTargets(routineGet, exerciseIndex, templateId, target
 export function changesFromPlan(routineGet, plan) {
   if (!plan || (plan.status !== 'add_weight' && plan.status !== 'progress')) return []
   return changesFromTargets(routineGet, plan.exerciseIndex, plan.templateId, plan.targets)
-}
-
-export function changesFromRanges(routineGet, exerciseIndex, templateId, rangeTargets) {
-  const ex = exerciseAt(routineGet, exerciseIndex)
-  if (!ex || ex.exercise_template_id !== templateId) return []
-  const out = []
-  for (const t of rangeTargets || []) {
-    const set = setAt(ex, t.setIndex)
-    if (!set) continue
-    const before = tripleOf(set)
-    const after = { weight_kg: before.weight_kg, reps: before.reps, rep_range: rangeCopy(t.rep_range) }
-    if (!tripleEq(before, after)) out.push(makeChange(exerciseIndex, templateId, t.setIndex, before, after))
-  }
-  return out
 }
 
 export function applyChanges(routineGet, changes, mode) {

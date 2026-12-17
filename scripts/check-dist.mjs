@@ -24,6 +24,7 @@ must(!/"exercise_template_id"\s*:\s*"[0-9A-F]{8}"/.test(html), 'raw Hevy workout
 const hosts = new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1].toLowerCase()));
 // fonts.cdnfonts.com serves the Alte Haas Grotesk stylesheet (and its font files).
 const allowed = new Set(['fonts.googleapis.com', 'fonts.gstatic.com', 'fonts.cdnfonts.com', 'www.w3.org']);
+if (process.env.LD_API_BASE) allowed.add(new URL(process.env.LD_API_BASE).host); // the live API is the one host the page may call
 for (const h of hosts) must(allowed.has(h), `unexpected external host in page: ${h}`);
 
 // The 3D figure was removed in the hybrid trial: no import map, no three.js, nothing from jsDelivr.

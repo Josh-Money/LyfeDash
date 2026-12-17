@@ -7,6 +7,7 @@ import { ensureTemplates, type Hevy, insertXp, loadTemplates, loadWorkouts, open
 import { workingSets } from './engine/common.mjs';
 import { planRoutine } from './engine/overload.mjs';
 import { changesFromPlan } from './engine/routine.mjs';
+import { rangesInHevy, withRanges } from './engine/ranges.mjs';
 
 const RETRY_MS = 5 * 60_000;
 
@@ -33,14 +34,20 @@ export async function processWorkout(uid: string, workoutId: string, deps: Deps 
 
     routineId = workout.routine_id ?? null;
     if (!routineId) return;
-    const row = ok(await d.from('routines').select('enabled').eq('hevy_user_id', uid).eq('id', routineId).maybeSingle(), 'read routine');
+    const row = ok(await d.from('routines').select('enabled, ranges').eq('hevy_user_id', uid).eq('id', routineId).maybeSingle(), 'read routine');
     if (!row) { // made in Hevy after the last sync: open its setup card (routine stays off)
       await openSetupForNewRoutines(d, h, uid, [unwrap(await h.get(`/v1/routines/${routineId}`))]);
       return;
     }
     if (!row.enabled) return;
 
-    await write(d, h, uid, routineId, async (routine) => {
+    await write(d, h, uid, routineId, async (raw) => {
+      // Hevy wins: a range on the routine in Hevy replaces the stored one (LyfeDash clears it on its own writes).
+      const merged = { ...(row.ranges ?? {}), ...rangesInHevy(raw) };
+      if (JSON.stringify(merged) !== JSON.stringify(row.ranges ?? {})) {
+        ok(await d.from('routines').update({ ranges: merged }).eq('hevy_user_id', uid).eq('id', routineId), 'save ranges');
+      }
+      const routine = withRanges(raw, merged);
       const [workouts, templates] = await Promise.all([s.loadWorkouts(d, uid), s.loadTemplates(d, uid)]);
       const settings = ok(await d.from('exercise_settings').select('template_id, jump_kg, stall_reset_at').eq('hevy_user_id', uid), 'read settings') ?? [];
       const open = ok(await d.from('prompts').select('template_id').eq('hevy_user_id', uid).eq('routine_id', routineId).is('resolved_at', null), 'read prompts') ?? [];
@@ -54,12 +61,12 @@ export async function processWorkout(uid: string, workoutId: string, deps: Deps 
         if (p.status === 'stall') {
           const rr = workingSets(routine.exercises.find((e: any) => e.index === p.exerciseIndex)?.sets ?? []).find((x: any) => x.rep_range?.start != null && x.rep_range?.end != null)?.rep_range;
           const { error } = await d.from('prompts').insert({
-            hevy_user_id: uid, kind: 'stall', routine_id: routineId, template_id: p.templateId,
+            hevy_user_id: uid, kind: 'stall', routine_id: routineId, template_id: p.templateId, workout_id: workoutId,
             payload: { count: p.stall.count, deload: p.stall.deload, range: rr ? { start: rr.start, end: rr.end } : null, title: templates[p.templateId]?.title },
           });
           if (error && error.code !== '23505') throw new Error(`insert prompt: ${error.message}`); // 23505: already open
         } else {
-          const changes = changesFromPlan(routine, p);
+          const changes = changesFromPlan(raw, p);
           if (changes.length) groups.push({ kind: 'target', summary: p.summary!, changes, workoutId });
         }
       }

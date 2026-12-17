@@ -7,7 +7,7 @@ import { fakeDb } from '../_shared/fake_db.ts';
 const NOW = new Date('2026-12-16T12:00:00Z'); // a Wednesday
 const routine = { id: 'R1', title: 'Push', exercises: [{ exercise_template_id: 'T1', title: 'Bench', sets: [{ index: 0, type: 'normal', weight_kg: 80, reps: 8, rep_range: { start: 6, end: 8 } }] }] };
 
-async function setup(extra: Record<string, any[]> = {}, o: { rate?: boolean; write?: any; sync?: any } = {}) {
+async function setup(extra: Record<string, any[]> = {}, o: { rate?: boolean; write?: any; sync?: any; routine?: any } = {}) {
   const tables: Record<string, any[]> = {
     sessions: [{ token_hash: await sha256hex('tok'), hevy_user_id: 'u1', expires_at: '2027-01-01T00:00:00Z' }],
     users: [{ hevy_user_id: 'u1', username: 'jo', profile_pic: null, tz: 'UTC', goal_history: [], cosmetics: { owned: [], equipped: {} }, first_sync_at: 'x', last_sync_at: null, sync_started_at: '2026-12-16T11:58:00Z' }],
@@ -26,9 +26,9 @@ async function setup(extra: Record<string, any[]> = {}, o: { rate?: boolean; wri
   const db = fakeDb(tables, { rpc: { take_rate: () => o.rate ?? true } });
   const calls: any[] = [];
   const writeRoutine = o.write ?? (async (_d: any, _h: any, _u: string, rid: string, build: any, opts: any) => {
-    const groups = await build(routine);
+    const r = o.routine ?? routine, groups = await build(r);
     calls.push({ rid, groups, opts });
-    return { routine, rows: [], applied: groups.flatMap((g: any) => g.changes), conflicts: [] };
+    return { routine: r, rows: [], applied: groups.flatMap((g: any) => g.changes), conflicts: [] };
   });
   const handler = makeHandler({ db, hevy: () => ({}) as any, writeRoutine, incrementalSync: o.sync ?? (async () => {}), now: () => NOW });
   const call = (method: string, path: string, body?: unknown, token = 'tok') =>
@@ -108,7 +108,8 @@ Deno.test('stall: deload and range build changes', async () => {
   t = await setup(stall({ count: 3, deload, range: { start: 6, end: 8 }, title: 'Bench' }));
   assertEquals((await t.call('POST', '/prompts/p1', { choice: 'range', range: { start: 9, end: 5 } })).status, 400);
   assertEquals((await t.call('POST', '/prompts/p1', { choice: 'range', range: { start: 4, end: 6 } })).status, 200);
-  assertEquals(t.calls[0].groups[0].changes[0].after.rep_range, { start: 4, end: 6 });
+  assertEquals(t.calls[0].groups[0].changes[0].after, { weight_kg: 80, reps: 4, rep_range: null }); // no history: reps = start
+  assertEquals(t.tables.routines[0].ranges, { T1: { start: 4, end: 6 } });
 });
 
 Deno.test('new_exercise only accepts range', async () => {
@@ -123,6 +124,8 @@ Deno.test('setup enables the routine and resolves the prompt', async () => {
   assertEquals((await call('POST', '/routines/R1/setup', { enabled: true, ranges: { 0: { start: 10, end: 5 } } })).status, 400);
   assertEquals((await call('POST', '/routines/R1/setup', { enabled: true, ranges: { 0: { start: 8, end: 12 } } })).status, 200);
   assertEquals(calls[0].groups[0].kind, 'range');
+  assertEquals(calls[0].groups[0].changes[0].after.rep_range, null);
+  assertEquals(tables.routines[0].ranges, { T1: { start: 8, end: 12 } });
   assertEquals(tables.routines[0].enabled, true);
   assertEquals(tables.routines[0].seen_template_ids, ['T1']);
   assert(tables.prompts[0].resolved_at);
@@ -197,4 +200,59 @@ Deno.test('DELETE /account erases the user, their rows and rate windows; the ses
   assertEquals(tables.prompts.length, 1);
   assertEquals(tables.rate_windows.map((x: any) => x.key), ['put:u2', 'ip:1.2.3.4']);
   assertEquals((await call('GET', '/state')).status, 401);
+});
+
+const two = { ...routine, exercises: [...routine.exercises, { exercise_template_id: 'T2', title: 'Row', sets: [{ index: 0, type: 'normal', weight_kg: 50, reps: 10, rep_range: { start: 8, end: 12 } }] }] };
+const withT2 = (r: any, o: any = {}) => setup({
+  routines: [{ hevy_user_id: 'u1', id: 'R1', data: r, enabled: true, ranges: {} }],
+  templates: [
+    { hevy_user_id: 'u1', id: 'T1', data: { id: 'T1', title: 'Bench', type: 'weight_reps', equipment: 'barbell', primary_muscle_group: 'chest', secondary_muscle_groups: [] } },
+    { hevy_user_id: 'u1', id: 'T2', data: { id: 'T2', title: 'Row', type: 'weight_reps', equipment: 'barbell', primary_muscle_group: 'lats', secondary_muscle_groups: [] } },
+  ],
+  ...o,
+}, { routine: r });
+
+Deno.test('setup writes starting targets from the last session', async () => {
+  const w = (id: string, day: number) => ({ hevy_user_id: 'u1', id, routine_id: 'R1', start_time: `2026-12-${day}T10:00:00Z`, data: { id, start_time: `2026-12-${day}T10:00:00Z`, exercises: [{ exercise_template_id: 'T1', sets: [{ index: 0, type: 'normal', weight_kg: 80, reps: 7 }] }] } });
+  const { call, calls, tables } = await setup({ workouts: [w('w3', 12), w('w4', 13)] });
+  assertEquals((await call('POST', '/routines/R1/setup', { enabled: true, ranges: { 0: { start: 6, end: 10 } } })).status, 200);
+  const g = calls[0].groups[0];
+  assertEquals(g.changes[0].after, { weight_kg: 80, reps: 8, rep_range: null });
+  assert(g.summary.startsWith('Bench 6') && g.summary.endsWith('targets 8'));
+  assertEquals(tables.routines[0].ranges.T1, { start: 6, end: 10 });
+});
+
+Deno.test('setup opens a stall card for an exercise stalled 3+ sessions, and still writes its targets', async () => {
+  const w = (id: string, day: number) => ({ hevy_user_id: 'u1', id, routine_id: 'R1', start_time: `2026-12-${day}T10:00:00Z`, data: { id, start_time: `2026-12-${day}T10:00:00Z`, exercises: [{ exercise_template_id: 'T1', sets: [{ index: 0, type: 'normal', weight_kg: 80, reps: 7 }] }] } });
+  const { call, calls, tables } = await setup({ workouts: [w('w3', 11), w('w4', 12), w('w5', 13), w('w6', 14)] });
+  assertEquals((await call('POST', '/routines/R1/setup', { enabled: true, ranges: { 0: { start: 6, end: 10 } } })).status, 200);
+  const stalls = (tables.prompts ?? []).filter((p: any) => p.kind === 'stall');
+  assertEquals(stalls.length, 1);
+  assertEquals([stalls[0].template_id, stalls[0].payload.range, stalls[0].payload.title], ['T1', { start: 6, end: 10 }, 'Bench']);
+  assertEquals(stalls[0].workout_id, 'w6'); // the newest session: deleting it closes the card
+  assertEquals(calls[0].groups[0].changes[0].after, { weight_kg: 80, reps: 7, rep_range: null }); // held at last reps
+});
+
+Deno.test('setup rejects different ranges for two rows of the same exercise', async () => {
+  const dup = { ...routine, exercises: [routine.exercises[0], { ...routine.exercises[0] }] };
+  const { call, calls } = await setup({}, { routine: dup });
+  const res = await call('POST', '/routines/R1/setup', { enabled: true, ranges: { 0: { start: 6, end: 10 }, 1: { start: 8, end: 12 } } });
+  assertEquals(res.status, 400);
+  assertEquals((await res.json()).error, 'conflicting_ranges');
+  assertEquals(calls.length, 0);
+});
+
+Deno.test('answer range stores the range and writes targets for only that template', async () => {
+  const t = await withT2(two, { prompts: [{ hevy_user_id: 'u1', id: 'p9', kind: 'new_exercise', routine_id: 'R1', template_id: 'T1', payload: { title: 'Bench' }, resolved_at: null }] });
+  assertEquals((await t.call('POST', '/prompts/p9', { choice: 'range', range: { start: 4, end: 6 } })).status, 200);
+  assertEquals(t.calls[0].groups.length, 1);
+  assertEquals(t.calls[0].groups[0].changes.map((c: any) => c.templateId), ['T1']);
+  assertEquals(t.tables.routines[0].ranges.T1, { start: 4, end: 6 });
+});
+
+Deno.test('State routine data has the stored ranges overlaid', async () => {
+  const bare = { ...routine, exercises: [{ ...routine.exercises[0], sets: [{ index: 0, type: 'normal', weight_kg: 80, reps: 8, rep_range: null }] }] };
+  const t = await setup({ routines: [{ hevy_user_id: 'u1', id: 'R1', data: bare, enabled: true, ranges: { T1: { start: 6, end: 10 } } }] });
+  const s = await (await t.call('GET', '/state')).json();
+  assertEquals(s.routines[0].data.exercises[0].sets[0].rep_range, { start: 6, end: 10 });
 });

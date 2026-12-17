@@ -17,9 +17,11 @@
   function defaultChoice(p){return p&&p.deload&&p.deload.length?'deload':'hold';}
   function validRange(s,e){s=Number(s);e=Number(e);return Number.isInteger(s)&&Number.isInteger(e)&&s>=1&&e<=50&&s<=e;}
   function weightText(kg,tpl,fmt){return isDumbbell(tpl)?fmt.perHand(kg/2):fmt.kg(kg);}
+  function rangeText(s){return s.rep_range&&s.rep_range.start!=null?s.rep_range.start+'–'+s.rep_range.end:'';}
+  // Target "weight × reps"; the range is shown after it, faint (rangeText).
   function setText(s,tpl,fmt){
-    var w=s.weight_kg?weightText(s.weight_kg,tpl,fmt)+' × ':'',r=s.rep_range&&s.rep_range.start!=null?s.rep_range.start+'–'+s.rep_range.end:s.reps;
-    return w+(r==null?'?':r)+(w?'':' reps');
+    var w=s.weight_kg?weightText(s.weight_kg,tpl,fmt)+' × ':'';
+    return w+(s.reps==null?'?':s.reps)+(w||rangeText(s)?'':' reps');
   }
 
   function rangeInputs(box,st,label,onChange){
@@ -48,7 +50,7 @@
     var pl=p.payload||{},tpl=ctx.state.templates[p.template_id],s=ui[p.id]=ui[p.id]||{};
     var canDeload=!!(pl.deload&&pl.deload.length);
     if(!s.choice)s.choice=defaultChoice(pl);
-    if(!s.start)s.start=String(pl.range.start),s.end=String(pl.range.end);
+    if(!s.start&&pl.range)s.start=String(pl.range.start),s.end=String(pl.range.end); // range is null when none was known
     var c=h('div','nx-prompt');
     c.appendChild(h('h3',null,pl.title+' has stalled for '+pl.count+' sessions'));
     c.appendChild(h('p','muted','No extra rep or weight in that time. Pick what happens next. Nothing is written until you confirm.'));
@@ -127,7 +129,9 @@
       var tpl=ctx.state.templates[e.exercise_template_id],box=h('div','nx-ex');
       box.appendChild(h('h3',null,(tpl&&tpl.title)||e.title||'Exercise'));
       var sets=h('div','nx-sets');
-      (e.sets||[]).forEach(function(st){sets.appendChild(h('span','nx-set'+(st.type==='warmup'?' faint':''),setText(st,tpl,ctx.fmt)));});
+      (e.sets||[]).forEach(function(st){var el=h('span','nx-set'+(st.type==='warmup'?' faint':''),setText(st,tpl,ctx.fmt)),r=rangeText(st);
+        if(r)el.appendChild(h('span','faint',' · '+r));
+        sets.appendChild(el);});
       box.appendChild(sets);wrap.appendChild(box);
     });
     return wrap;
@@ -156,6 +160,6 @@
     }else if(!setups.length)sec.appendChild(h('div','empty','No routine is on yet. Set up a routine to get targets.'));
     el.appendChild(sec);
   }
-  LD.cards.next={render:render,nextRoutine:nextRoutine,defaultChoice:defaultChoice,validRange:validRange,isDumbbell:isDumbbell,weightText:weightText,setText:setText};
+  LD.cards.next={render:render,nextRoutine:nextRoutine,defaultChoice:defaultChoice,validRange:validRange,isDumbbell:isDumbbell,weightText:weightText,setText:setText,rangeText:rangeText};
   if(typeof module!=='undefined')module.exports=LD.cards.next;
 })();

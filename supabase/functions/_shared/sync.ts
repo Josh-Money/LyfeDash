@@ -2,12 +2,14 @@
 import type { Db } from './db.ts';
 import { hevy, Reauth } from './hevy.ts';
 import { ensureTemplates, insertXp, loadTemplates, loadWorkouts, openSetupForNewRoutines, saveRoutine, upsertWorkouts, type Hevy } from './store.ts';
+import { undoChange, writeRoutine } from './routine_write.ts';
 import { inferRange, newExercises, setupCard } from './engine/ranges.mjs';
 
 export type Deps = {
   d?: Db;
   hevy?: (uid: string) => Hevy;
   now?: () => Date;
+  write?: typeof writeRoutine;
   process?: (uid: string, workoutId: string) => Promise<void>;
 };
 
@@ -71,6 +73,14 @@ async function fullSyncRun(uid: string, deps: Deps = {}): Promise<void> {
   await setUser(d, uid, { events_since: newest, first_sync_at: u?.first_sync_at ?? t, last_sync_at: t });
 }
 
+// A deleted workout takes back what it caused: routine writes (newest first), open cards, hit/pb XP. Idempotent; Busy/RateLimited propagate so events_since stays put.
+async function undoDeleted(d: Db, h: Hevy, uid: string, ids: string[], write: Deps['write'], now: () => Date) {
+  const cs = ok(await d.from('changes').select('*').eq('hevy_user_id', uid).in('workout_id', ids).is('undone_at', null).order('created_at', { ascending: false }), 'read changes') as any[];
+  for (const c of cs) if (c.diff?.length) await undoChange(d, h, uid, c, 'Undid (workout deleted)', write, now);
+  ok(await d.from('prompts').update({ resolved_at: now().toISOString(), resolution: { dismissed: 'workout deleted' } }).eq('hevy_user_id', uid).in('workout_id', ids).is('resolved_at', null), 'resolve prompts');
+  ok(await d.from('xp_events').delete().eq('hevy_user_id', uid).in('workout_id', ids), 'delete xp');
+}
+
 // Workout events since events_since, routines, new_exercise prompts. Sets sync_started_at / last_sync_at.
 async function incrementalSyncRun(uid: string, deps: Deps = {}): Promise<void> {
   const { d, h, now } = await ctx(deps, uid);
@@ -82,7 +92,8 @@ async function incrementalSyncRun(uid: string, deps: Deps = {}): Promise<void> {
   const events = await pages(h, '/v1/workouts/events', 'events', { since: u.events_since ?? '1970-01-01T00:00:00Z' });
   const updated = events.filter((e) => e.type === 'updated').map((e) => e.workout);
   const deleted = events.filter((e) => e.type === 'deleted').map((e) => e.id);
-  if (deleted.length) ok(await d.from('workouts').delete().eq('hevy_user_id', uid).in('id', deleted), 'delete workouts'); // XP rows stay
+  if (deleted.length) ok(await d.from('workouts').delete().eq('hevy_user_id', uid).in('id', deleted), 'delete workouts');
+  if (deleted.length) await undoDeleted(d, h, uid, deleted, deps.write, now);
   const routines = await pages(h, '/v1/routines', 'routines');
   await ensureTemplates(d, h, uid, templateIdsOf([...updated, ...routines]));
   if (updated.length) {

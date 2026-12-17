@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  DEFAULT_RANGE, needsRange, inferRange, setupCard, newExercises, rangeTargets,
+  DEFAULT_RANGE, needsRange, inferRange, setupCard, newExercises, rangesInHevy, withRanges,
 } from '../supabase/functions/_shared/engine/ranges.mjs'
 
 const load = (f) => JSON.parse(readFileSync(new URL(`./fixtures/hevy/${f}`, import.meta.url), 'utf8'))
@@ -24,23 +24,8 @@ const mk = (repsBySession) =>
 
 test('DEFAULT_RANGE is 8-12', () => assert.deepEqual(DEFAULT_RANGE, { start: 8, end: 12 }))
 
-test('inferRange: odd count median', () => {
-  // session maxes 10, 12, 8 -> median 10
-  assert.deepEqual(inferRange('T', mk([[10, 9], [12], [8]])), { start: 8, end: 12, basis: 'history' })
-})
-
-test('inferRange: even count median rounds with Math.round', () => {
-  // maxes 9, 10 -> 9.5 -> 10
-  assert.deepEqual(inferRange('T', mk([[9], [10]])), { start: 8, end: 12, basis: 'history' })
-})
-
-test('inferRange: only the last 6 sessions count', () => {
-  const ws = mk([[10], [10], [10], [10], [10], [10], [30], [30], [30]])
-  assert.deepEqual(inferRange('T', ws), { start: 8, end: 12, basis: 'history' })
-})
-
-test('inferRange: start floors at 1', () => {
-  assert.deepEqual(inferRange('T', mk([[2]])), { start: 1, end: 4, basis: 'history' })
+test('inferRange: always 8–12, whatever the history', () => {
+  assert.deepEqual(inferRange('T', mk([[10, 9], [14], [6]])), { start: 8, end: 12, basis: 'default' })
 })
 
 test('inferRange: no sessions gives default basis', () => {
@@ -73,7 +58,7 @@ test('setupCard: Incline DB row is history 8-12 after w-push-3', () => {
   assert.equal(row.templateId, 'T-INCDB')
   assert.equal(row.exerciseIndex, 1)
   assert.equal(row.title, 'Incline Bench Press (Dumbbell)')
-  assert.deepEqual([row.start, row.end, row.basis], [8, 12, 'history'])
+  assert.deepEqual([row.start, row.end, row.basis], [8, 12, 'default'])
 })
 
 test('newExercises: Lateral Raise is new to legs; inferRange defaults', () => {
@@ -84,16 +69,23 @@ test('newExercises: Lateral Raise is new to legs; inferRange defaults', () => {
   assert.deepEqual(inferRange('T-LATRAISE', upTo('w-legs-4')), { start: 8, end: 12, basis: 'default' })
 })
 
-test('rangeTargets: every working-type set, no warm-ups', () => {
-  const bench = routines['r-push'].exercises[0]
-  const targets = rangeTargets(bench, { start: 6, end: 8 })
-  const working = bench.sets.filter((s) => s.type === 'normal' || s.type === 'failure')
-  assert.ok(bench.sets.some((s) => s.type === 'warmup'))
-  assert.deepEqual(targets.map((t) => t.setIndex), working.map((s) => s.index))
-  for (const t of targets) assert.deepEqual(t.rep_range, { start: 6, end: 8 })
+const R = (sets) => ({ id: 'r', exercises: [{ index: 0, exercise_template_id: 'A', sets }, { index: 1, exercise_template_id: 'B', sets: [{ index: 0, type: 'normal', rep_range: { start: 5, end: 8 } }, { index: 1, type: 'normal', rep_range: null }] }] })
+const rr = (a, b) => ({ start: a, end: b })
+
+test('rangesInHevy: only exercises whose working sets share one full range', () => {
+  const r = R([{ index: 0, type: 'warmup', rep_range: null }, { index: 1, type: 'normal', rep_range: rr(6, 8) }, { index: 2, type: 'failure', rep_range: rr(6, 8) }])
+  assert.deepEqual(rangesInHevy(r), { A: rr(6, 8) }) // B is partial -> excluded
+  r.exercises[0].sets[2].rep_range = rr(6, 9)
+  assert.deepEqual(rangesInHevy(r), {}) // mixed -> excluded
 })
 
-test('rangeTargets: no working sets or missing sets gives empty list', () => {
-  assert.deepEqual(rangeTargets({ sets: [{ index: 0, type: 'warmup' }] }, { start: 6, end: 8 }), [])
-  assert.deepEqual(rangeTargets({}, { start: 6, end: 8 }), [])
+test('withRanges: Hevy wins over stored, warmups untouched, input not mutated', () => {
+  const r = R([{ index: 0, type: 'warmup', rep_range: null }, { index: 1, type: 'normal', rep_range: rr(6, 8) }, { index: 2, type: 'normal', rep_range: rr(6, 8) }])
+  const snap = JSON.stringify(r)
+  const out = withRanges(r, { A: rr(1, 2), B: rr(10, 14) })
+  assert.equal(JSON.stringify(r), snap)
+  assert.equal(out.exercises[0].sets[0].rep_range, null)
+  assert.deepEqual(out.exercises[0].sets[1].rep_range, rr(6, 8))
+  assert.ok(out.exercises[1].sets.every((s) => s.rep_range.start === 10 && s.rep_range.end === 14))
+  assert.notEqual(out.exercises[0], r.exercises[0])
 })

@@ -3,9 +3,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eventsFor, summarize } from '../supabase/functions/_shared/engine/xp.mjs';
-import { setupCard, inferRange, rangeTargets } from '../supabase/functions/_shared/engine/ranges.mjs';
-import { planRoutine, rangeSummary } from '../supabase/functions/_shared/engine/overload.mjs';
-import { changesFromPlan, changesFromRanges, applyChanges } from '../supabase/functions/_shared/engine/routine.mjs';
+import { setupCard, inferRange, rangesInHevy, withRanges } from '../supabase/functions/_shared/engine/ranges.mjs';
+import { planRoutine, rangeSummary, setupPlan } from '../supabase/functions/_shared/engine/overload.mjs';
+import { changesFromPlan, changesFromTargets, applyChanges } from '../supabase/functions/_shared/engine/routine.mjs';
 
 const DAY = 86400000;
 
@@ -111,21 +111,25 @@ export function buildSeed(now = new Date()) {
     sets: [0, 1, 2].map((i) => ({ index: i, type: 'normal', weight_kg: 15, reps: 10, rep_range: null, distance_meters: null, duration_seconds: null, custom_metric: null })),
   });
   const latIdx = PLAN.push.indexOf('lat');
-  const rangeChange = changesFromRanges(push, latIdx, tid('lat'), rangeTargets(push.exercises[latIdx], { start: 10, end: 15 }));
-  push = apply(push, rangeChange, 'forward');
+  // The page sees routines with ranges overlaid; Hevy itself holds fixed reps and no range.
+  const latRange = { start: 10, end: 15 };
+  const [{ targets: latTargets }] = setupPlan({ routine: withRanges(push, { [tid('lat')]: latRange }), workouts: all, templates: tpls, exerciseSettings: {}, templateIds: [tid('lat')] });
+  const rangeChange = changesFromTargets(push, latIdx, tid('lat'), latTargets);
+  const pushRaw = apply(push, rangeChange, 'forward'); // what Hevy holds: changes are built against this
+  push = withRanges(pushRaw, { [tid('lat')]: latRange });
   const mk = (id, kind, w, routine, summary, diff, createdAt, extra = {}) => ({
     id, routine_id: routine, workout_id: w ? w.id : null, kind, summary, diff, conflicts: [], created_at: createdAt, undone_at: null, undo_of: null, ...extra,
   });
-  const changes = [mk('demo-c-range', 'range', null, 'demo-r-push', rangeSummary(tpls[tid('lat')], { start: 10, end: 15 }), rangeChange, iso(now.getTime() - 14 * DAY))];
+  const changes = [mk('demo-c-range', 'range', null, 'demo-r-push', rangeSummary(tpls[tid('lat')], latRange, latTargets, push.exercises[latIdx]), rangeChange, iso(now.getTime() - 14 * DAY))];
 
   // Enabled routines get the pipeline's own plan for their latest workout.
   const prompts = [];
   const exerciseSettings = { [tid('lat')]: { jump_kg: 2, stall_reset_at: null } };
   let legs = routineOf('legs', legsW, { squat: 1, rdl: 1, press: 1, calf: 1, raise: 1 });
   const applied = {};
-  for (const [kind, routine, w] of [['push', push, pushW], ['legs', legs, legsW]]) {
+  for (const [kind, routine, w, raw] of [['push', push, pushW, pushRaw], ['legs', legs, legsW, legs]]) {
     const { plans } = planRoutine({ routine, workout: w, workouts: all, templates: tpls, exerciseSettings, openPromptTemplateIds: [tid('fly')] });
-    let cur = routine;
+    let cur = raw;
     plans.forEach((p, n) => {
       if (p.status === 'stall') {
         const ex = routine.exercises[p.exerciseIndex];
@@ -145,6 +149,8 @@ export function buildSeed(now = new Date()) {
     changes.push(mk('demo-c-undo', 'undo', pushW, 'demo-r-push', 'Undid: ' + target.summary, target.diff, at(pushW, 30), { undo_of: target.id }));
     applied.push = apply(applied.push, target.diff, 'undo');
   }
+  // apply cleared the ranges on changed sets (as Hevy holds them); State shows them from the store.
+  for (const [kind, routine] of [['push', push], ['legs', legs]]) applied[kind] = withRanges(applied[kind], rangesInHevy(routine));
   changes.sort((a, b) => b.created_at.localeCompare(a.created_at));
 
   prompts.push({ id: 'demo-p-new', kind: 'new_exercise', routine_id: 'demo-r-push', template_id: tid('fly'), created_at: at(pushW, 1), payload: { suggestion: inferRange(tid('fly'), all), title: X.fly[0] } });
@@ -166,7 +172,7 @@ export function buildSeed(now = new Date()) {
     workouts: all,
     templates: tpls,
     routines: [
-      { id: 'demo-r-push', title: ROUTINES.push, enabled: true, data: applied.push, lastPerformed: last('push') },
+      { id: 'demo-r-push', title: ROUTINES.push, enabled: true, data: withRanges(applied.push, { [tid('lat')]: latRange }), lastPerformed: last('push') },
       { id: 'demo-r-pull', title: ROUTINES.pull, enabled: false, data: pull, lastPerformed: last('pull') },
       { id: 'demo-r-legs', title: ROUTINES.legs, enabled: true, data: applied.legs, lastPerformed: last('legs') },
     ],

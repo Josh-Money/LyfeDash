@@ -69,6 +69,7 @@ Deno.test('stall opens one prompt, even when run twice', async () => {
   assertEquals(p.length, 1);
   assertEquals(p[0].payload.range, rr);
   assertEquals(p[0].payload.title, 'Bench');
+  assertEquals(p[0].workout_id, 'W4');
   assertEquals(s.puts.length, 0);
 });
 
@@ -113,4 +114,20 @@ Deno.test('known routine in processWorkout opens no setup card', async () => {
   const s = setup({ workouts: [wk('W1', 1, 8)], enabled: false });
   await processWorkout('u1', 'W1', s.deps);
   assertEquals(s.d.tables.prompts.length, 0);
+});
+
+Deno.test('Hevy range is saved into ranges; writes fixed reps and clears rep_range', async () => {
+  const s = setup({ workouts: [wk('W1', 1, 12)] });
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.d.tables.routines[0].ranges, { T1: rr });
+  const set = s.puts[0].routine.exercises[0].sets[0];
+  assertEquals([set.weight_kg, set.reps, 'rep_range' in set], [82.5, 8, false]); // no range: key left out (Hevy rejects null)
+});
+
+Deno.test('stored range drives the plan when Hevy has none', async () => {
+  const s = setup({ workouts: [wk('W1', 1, 12)], get: (p) => p.includes('workouts') ? wk('W1', 1, 12) : { ...structuredClone(routine), exercises: [{ ...routine.exercises[0], sets: [{ ...routine.exercises[0].sets[0], rep_range: null }] }] } });
+  s.d.tables.routines[0].ranges = { T1: rr };
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.puts[0].routine.exercises[0].sets[0].weight_kg, 82.5);
+  assertEquals(s.d.tables.routines[0].ranges, { T1: rr });
 });

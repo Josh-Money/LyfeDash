@@ -50,7 +50,7 @@ A Hevy add-on that writes your next target into your Hevy routines. Hitting targ
 
 ## Rep-range setup
 - It happens **after** the history replay, never before the user has seen something.
-- There is one card per routine with every exercise's range inferred from recent history. A single **"Looks right"** confirms the whole routine; tapping a row edits just that exercise.
+- There is one card per routine. Every exercise's range is suggested as 8–12 (decided 2026-12-17; it was inferred from history before). A single **"Looks right"** confirms the whole routine; tapping a row edits just that exercise.
   - Confirmed ranges are written back into the routine's `rep_range`.
   - A routine that is skipped stays off.
 - Exercises that already have a `rep_range` in Hevy are never asked about.

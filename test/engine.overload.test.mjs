@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { sessionsFor } from '../supabase/functions/_shared/engine/common.mjs'
 import {
-  JUMP_KG, jumpFor, stallCount, planExercise, deloadSets, planRoutine, deloadSummary, rangeSummary,
+  JUMP_KG, jumpFor, stallCount, planExercise, deloadSets, planRoutine, deloadSummary, rangeSummary, setupTargets, setupPlan,
 } from '../supabase/functions/_shared/engine/overload.mjs'
 
 const fx = (n) => JSON.parse(readFileSync(new URL(`./fixtures/hevy/${n}.json`, import.meta.url), 'utf8'))
@@ -186,7 +186,6 @@ test('summaries', () => {
   const squat = fx('routines').find((r) => r.id === 'r-legs').exercises[0]
   const targets = deloadSets(squat, T['T-SQUAT'], null)
   assert.equal(deloadSummary(squat, T['T-SQUAT'], targets), 'Squat (Barbell) deload 100 → 90 kg, reps back to 3')
-  assert.equal(rangeSummary(T['T-INCDB'], { start: 8, end: 12 }), 'Incline Bench Press (Dumbbell) rep range set to 8–12')
 })
 
 // ---- fixture "Expected Plan" table ----
@@ -253,4 +252,62 @@ test('duplicate template in a routine', () => {
   const rp = planRoutine({ routine: dup, workout: W['w-push-3'], workouts, templates: T, exerciseSettings: {}, openPromptTemplateIds: [] })
   assert.equal(rp.plans[0].status, 'add_weight')
   assert.equal(rp.plans[1].reason, 'duplicate')
+})
+
+// ---- setupTargets / setupPlan / rangeSummary ----
+const sx = (type, w, reps) => set(type, w, reps)
+const bench = (sets) => rex('T-BENCH', sets)
+const setup = (re, sessions, template = T['T-BENCH']) => setupTargets({ routineExercise: re, exerciseIndex: 0, template, sessions, override: null })
+
+test('setupTargets: progress uses the engine targets', () => {
+  const re = bench([rs(0, 'normal', 80, 6, { start: 6, end: 8 }), rs(1, 'normal', 80, 6, { start: 6, end: 8 })])
+  const t = setup(re, [sess('a', '2026-01-02T00:00:00Z', [sx('normal', 80, 7), sx('normal', 80, 6)])])
+  assert.deepEqual(t, [{ setIndex: 0, weight_kg: 80, reps: 7 }, { setIndex: 1, weight_kg: 80, reps: 7 }])
+})
+
+test('setupTargets: add_weight at top of range', () => {
+  const re = bench([rs(0, 'normal', 80, 6)])
+  const t = setup(re, [sess('a', '2026-01-02T00:00:00Z', [sx('normal', 80, 8)])])
+  assert.deepEqual(t, [{ setIndex: 0, weight_kg: 82.5, reps: 6 }])
+})
+
+test('setupTargets: stall falls back to last reps clamped into range, weight unchanged', () => {
+  const re = bench([rs(0, 'normal', 80, 6, { start: 10, end: 14 }), rs(1, 'normal', 80, 6, { start: 10, end: 14 })])
+  const same = (id, d) => sess(id, d, [sx('normal', 80, 6), sx('normal', 80, 16)])
+  const t = setup(re, [same('d', '2026-01-04T00:00:00Z'), same('c', '2026-01-03T00:00:00Z'), same('b', '2026-01-02T00:00:00Z'), same('a', '2026-01-01T00:00:00Z')])
+  assert.deepEqual(t, [{ setIndex: 0, weight_kg: 80, reps: 10 }, { setIndex: 1, weight_kg: 80, reps: 14 }])
+})
+
+test('setupTargets: no history -> range start, unsupported -> []', () => {
+  const re = bench([rs(0, 'normal', 80, 6, { start: 10, end: 14 }), rs(1, 'warmup', 40, 5, null)])
+  assert.deepEqual(setup(re, []), [{ setIndex: 0, weight_kg: 80, reps: 10 }])
+  assert.deepEqual(setup(rex('T-PLANK', [rs(0, 'normal', null, 30)]), [], T['T-PLANK']), [])
+})
+
+test('setupPlan: skips duplicates, no-range and filtered ids', () => {
+  const routine = { id: 'r', exercises: [
+    { index: 0, ...bench([rs(0, 'normal', 80, 6)]) },
+    { index: 1, ...bench([rs(0, 'normal', 80, 6)]) },
+    { index: 2, ...rex('T-INCDB', [rs(0, 'normal', 20, 6, null)]) },
+  ] }
+  const p = setupPlan({ routine, workouts: [], templates: T, exerciseSettings: {} })
+  assert.deepEqual(p.map((x) => [x.exerciseIndex, x.templateId]), [[0, 'T-BENCH']])
+  assert.deepEqual(setupPlan({ routine, workouts: [], templates: T, templateIds: ['T-INCDB'] }), [])
+})
+
+test('setupPlan: stall is reported for a stalled exercise, null otherwise', () => {
+  const re = bench([rs(0, 'normal', 80, 6, { start: 10, end: 14 })])
+  const routine = { id: 'r', exercises: [{ index: 0, ...re }] }
+  const w = (id, d) => ({ id, start_time: d, exercises: [{ exercise_template_id: 'T-BENCH', sets: [sx('normal', 80, 10)] }] })
+  const stalled = setupPlan({ routine, workouts: [w('d', '2026-01-04T00:00:00Z'), w('c', '2026-01-03T00:00:00Z'), w('b', '2026-01-02T00:00:00Z'), w('a', '2026-01-01T00:00:00Z')], templates: T, exerciseSettings: {} })
+  assert.ok(stalled[0].stall && stalled[0].stall.count >= 3)
+  assert.equal(setupPlan({ routine, workouts: [], templates: T, exerciseSettings: {} })[0].stall, null)
+})
+
+test('rangeSummary: reps list, weight only when it changes', () => {
+  const re = bench([rs(0, 'normal', 80, 6), rs(1, 'normal', 80, 6)])
+  const same = [{ setIndex: 0, weight_kg: 80, reps: 7 }, { setIndex: 1, weight_kg: 80, reps: 6 }]
+  assert.equal(rangeSummary(T['T-BENCH'], { start: 6, end: 8 }, same, re), `${T['T-BENCH'].title} 6–8, targets 7, 6`)
+  const up = same.map((t) => ({ ...t, weight_kg: 82.5 }))
+  assert.equal(rangeSummary(T['T-BENCH'], { start: 6, end: 8 }, up, re), `${T['T-BENCH'].title} 6–8, targets 7, 6 @ 82.5 kg`)
 })
