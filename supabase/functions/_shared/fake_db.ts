@@ -65,7 +65,7 @@ export function fakeDb(
       upsert(v: any, p: any = {}) { op = 'upsert'; vals = v; opts = p; return b; },
       update(v: any) { op = 'update'; vals = v; return b; },
       delete() { op = 'delete'; return b; },
-      eq(c: string, v: any) { f.push((r) => r[c] === v); return b; },
+      eq(c: string, v: any) { f.push((r) => v !== null && r[c] === v); return b; }, // like Postgres: = null is never true
       is(c: string, v: any) { f.push((r) => (r[c] ?? null) === v); return b; },
       in(c: string, v: any[]) { f.push((r) => v.includes(r[c])); return b; },
       lt(c: string, v: any) { f.push((r) => r[c] != null && r[c] < v); return b; },

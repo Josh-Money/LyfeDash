@@ -87,7 +87,7 @@ export function makeHandler(deps: Deps) {
     ok(await d.from('templates').select('data').eq('hevy_user_id', uid).eq('id', id).maybeSingle())?.data;
   const update = async (table: string, patch: object, match: Record<string, unknown>) => {
     let q: any = d.from(table).update(patch);
-    for (const [k, v] of Object.entries(match)) q = q.eq(k, v);
+    for (const [k, v] of Object.entries(match)) q = v === null ? q.is(k, null) : q.eq(k, v); // eq(k, null) matches no row in Postgres
     ok(await q);
   };
   const setUser = (uid: string, patch: object) => update('users', patch, { hevy_user_id: uid });
