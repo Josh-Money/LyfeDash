@@ -72,7 +72,7 @@ export async function loadTemplates(d: Db, uid: string): Promise<Record<string, 
 // Run xp.eventsFor over all stored workouts (limited to workoutIds when given) and insert into xp_events,
 // on conflict (hevy_user_id, key) do nothing. Reads goal_history and tz from users.
 export async function insertXp(d: Db, uid: string, workoutIds: string[] | null): Promise<void> {
-  const u = ok(await d.from('users').select('goal_history, tz').eq('hevy_user_id', uid).maybeSingle(), 'read user') as any;
+  const u = ok(await d.from('users').select('goal_history, tz, xp_since').eq('hevy_user_id', uid).maybeSingle(), 'read user') as any;
   if (!u) throw new Error('unknown user');
   const events = eventsFor({
     workouts: await loadWorkouts(d, uid),
@@ -80,6 +80,7 @@ export async function insertXp(d: Db, uid: string, workoutIds: string[] | null):
     goalHistory: u.goal_history,
     tz: u.tz,
     workoutIds,
+    xpSince: u.xp_since,
   }) as any[];
   const rows = events.map((e) => ({
     hevy_user_id: uid, key: e.key, kind: e.kind, gainling_id: e.gainlingId, xp: e.xp, gains: e.gains, at: e.at, workout_id: e.workoutId,

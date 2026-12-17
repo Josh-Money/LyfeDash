@@ -51,6 +51,42 @@ Deno.test('fullSync: pages, templates, xp, events_since, one range_setup per rou
   assertEquals(tables.prompts.length, 2);
 });
 
+Deno.test('fullSync: writes progress from the workout count and clears it on finish', async () => {
+  const db = fakeDb({ users: [user] });
+  const seen: any[] = [];
+  const { hevy } = fakeHevy({
+    '/v1/workouts/count': () => ({ workout_count: 2 }),
+    '/v1/workouts': (q) => { seen.push({ ...db.tables.users[0] }); return { page_count: 2, workouts: [wk('w' + q.page, '2026-05-0' + q.page + 'T10:00:00Z')] }; },
+    '/v1/routines': () => ({ page_count: 1, routines: [] }),
+  });
+  await fullSync('u1', deps(db, hevy));
+  assertEquals([seen[0].sync_done, seen[0].sync_total], [0, 2]);
+  assertEquals(seen[1].sync_done, 1); // written after page 1, seen when page 2 is asked for
+  assertEquals([db.tables.users[0].sync_done, db.tables.users[0].sync_total], [null, null]);
+});
+
+Deno.test('fullSync: no count leaves the total null; a failure clears progress and sync_started_at', async () => {
+  const db = fakeDb({ users: [user] });
+  const { hevy } = fakeHevy({
+    '/v1/workouts': () => ({ page_count: 1, workouts: [wk('a', '2026-05-01T10:00:00Z')] }),
+    '/v1/routines': () => { throw new Error('boom'); },
+  });
+  await assertRejects(() => fullSync('u1', deps(db, hevy)), Error, 'boom');
+  const u = db.tables.users[0];
+  assertEquals([u.sync_done, u.sync_total, u.sync_started_at], [null, null, null]);
+});
+
+Deno.test('fullSync: only workouts after xp_since earn XP', async () => {
+  const db = fakeDb({ users: [{ ...user, xp_since: '2026-05-05T00:00:00Z' }] });
+  const { hevy } = fakeHevy({
+    '/v1/workouts': () => ({ page_count: 1, workouts: [wk('a', '2026-05-01T10:00:00Z'), wk('b', '2026-05-08T10:00:00Z', 'T1', 60)] }),
+    '/v1/routines': () => ({ page_count: 1, routines: [] }),
+  });
+  await fullSync('u1', deps(db, hevy));
+  const keys = db.tables.xp_events.map((e) => e.key).sort();
+  assertEquals(keys, ['first:chest', 'hit:b:T1:chest', 'pb:b:T1']); // a is history: compared against, earns nothing
+});
+
 Deno.test('incrementalSync: updated upserts + xp, deleted drops row only, new_exercise prompt once', async () => {
   const db = fakeDb({
     users: [{ ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' }],
@@ -358,4 +394,21 @@ Deno.test('runCron: a first sync retried by the cron is not cut by the deadline'
   await runCron({ d: db, hevy, now: () => new Date(t), process: () => Promise.resolve() });
   assertEquals(seen, [1, 2, 3, 4, 5, 6]);
   assert(db.tables.users[0].first_sync_at);
+});
+
+Deno.test('incrementalSync: deleting the workout that earned a first bonus moves it to the next one', async () => {
+  const row = (w: any) => ({ hevy_user_id: 'u1', id: w.id, routine_id: w.routine_id, start_time: w.start_time, updated_at: w.updated_at, data: w });
+  const db = fakeDb({
+    users: [{ ...user, first_sync_at: '2026-05-01T00:00:00Z', events_since: '2026-05-01T00:00:00Z', xp_since: '2026-05-05T00:00:00Z' }],
+    workouts: [row(wk('gone', '2026-05-08T10:00:00Z')), row(wk('next', '2026-05-10T10:00:00Z'))],
+    templates: [{ hevy_user_id: 'u1', id: 'T1', data: tpl('T1') }],
+    xp_events: [{ hevy_user_id: 'u1', key: 'first:chest', kind: 'first', gainling_id: 'chest', xp: 3, workout_id: 'gone' }],
+  });
+  const { hevy } = fakeHevy({
+    '/v1/workouts/events': () => ({ page_count: 1, events: [{ type: 'deleted', id: 'gone', deleted_at: '2026-05-21T00:00:00Z' }] }),
+    '/v1/routines': () => ({ page_count: 1, routines: [] }),
+  });
+  await incrementalSync('u1', deps(db, hevy));
+  const first = db.tables.xp_events.filter((e) => e.kind === 'first');
+  assertEquals(first.map((e) => [e.key, e.workout_id]), [['first:chest', 'next']]);
 });

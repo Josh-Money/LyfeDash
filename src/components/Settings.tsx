@@ -97,6 +97,11 @@ export function Settings({ ctx, theme, setTheme }: { ctx: Ctx; theme: 'light' | 
         </Dialog>
       )}
 
+      {/* shortcut: temporary, remove with SignupPreview.tsx */}
+      <h3 className="mt-5">Sign-up preview</h3>
+      <p className="muted mb-1">Walk through the new-user flow with your account. Nothing is saved.</p>
+      <a className="btn" href="#/preview">Preview sign-up</a>
+
       <h3 className="mt-5">Account</h3>
       <div className="mt-1 flex flex-wrap gap-2">
         <button type="button" className="btn" onClick={async () => { if (await run(logout())) leave(); }}>Log out</button>

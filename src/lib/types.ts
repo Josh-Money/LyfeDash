@@ -2,6 +2,7 @@
 export type GainlingId = 'chest' | 'back' | 'shoulders' | 'arms' | 'legs' | 'core';
 export type Form = 'scrawny' | 'toned' | 'buff' | 'swole';
 export type Mood = 'tired' | 'ok';
+export type OnboardingStep = 'grow' | 'goal' | 'routines';
 export type Slot = 'head' | 'face' | 'neck' | 'hands' | 'back';
 
 export interface HevySet { index?: number; type: string; weight_kg: number | null; reps: number | null; rep_range?: { start: number; end: number } | null; [k: string]: unknown }
@@ -16,7 +17,7 @@ export interface HevyTemplate {
 
 export interface Gainling {
   id: GainlingId; name: string; label: string; xp: number; level: number; form: Form; legend: boolean; mood: Mood;
-  xpForLevel: number; xpForNext: number | null; setsThisWeek: number; setsLastWeek: number;
+  stripes: number; xpForLevel: number; xpForNext: number | null; setsThisWeek: number; setsLastWeek: number;
   topLifts: { templateId: string; title: string; best: { value: number; unit: 'kg' | 'reps' } }[];
   equipped: Partial<Record<Slot, string>>;
 }
@@ -25,7 +26,7 @@ export interface Gainlings {
   gainlings: Gainling[]; goal: number; nextGoal: number | null; streak: number; sessionsThisWeek: number; volumeThisWeek: number;
   gains: { balance: number; earned: number; spent: number }; owned: string[]; milestones: Milestone[];
 }
-export interface XpEvent { kind: 'hit' | 'pb' | 'goal' | 'milestone'; gainlingId: GainlingId | null; xp: number; gains: number; at: string }
+export interface XpEvent { kind: 'hit' | 'pb' | 'goal' | 'milestone' | 'first'; gainlingId: GainlingId | null; xp: number; gains: number; at: string }
 
 export interface RangeRow { exerciseIndex: number; templateId: string; title: string; start: number; end: number; basis: string }
 export interface Prompt {
@@ -44,7 +45,8 @@ export interface Routine { id: string; title: string; enabled: boolean; lastPerf
 
 export interface State {
   user: { id: string; username: string; profile_pic: string | null; tz: string };
-  sync: { firstSyncAt: string | null; lastSyncAt: string | null; running: boolean };
+  sync: { firstSyncAt: string | null; lastSyncAt: string | null; running: boolean; progress?: { done: number; total: number | null } | null };
+  onboarding?: { done: boolean; step: OnboardingStep; suggestedGoal: number }; // absent in demo
   gainlings: Gainlings;
   xpEvents: XpEvent[];
   workouts: HevyWorkout[];

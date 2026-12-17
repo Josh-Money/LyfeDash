@@ -7,7 +7,7 @@ import { accessories, meta, renderGym } from '@/gainlings/sprites';
 import { Dialog } from '@/components/Dialog';
 import { Icon } from '@/components/Icons';
 import { errText, type Ctx } from './ctx';
-import { num, pct, viewForm, xpText } from './six.logic';
+import { num, pct, stripesOf, viewForm, xpText } from './six.logic';
 import type { GainlingId } from '@/lib/types';
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -45,7 +45,7 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
         <section className="border-2 border-line p-3" aria-labelledby="sq-name">
           <div className="relative mx-auto aspect-video w-full overflow-hidden border-2 border-line">
             <canvas ref={gym} aria-hidden="true" className="absolute inset-0 size-full" style={{ imageRendering: 'pixelated' }} />
-            <Gainling type={g.id} form={viewForm(g)} mood={g.mood === 'tired' ? 'tired' : 'happy'} equipped={g.equipped} size={140} className="absolute bottom-1 left-1/2 -translate-x-1/2" />
+            <Gainling type={g.id} form={viewForm(g)} mood={g.mood === 'tired' ? 'tired' : 'happy'} equipped={g.equipped} stripes={stripesOf(g)} size={140} className="absolute bottom-1 left-1/2 -translate-x-1/2" />
           </div>
           <h3 id="sq-name" className="mt-2">{g.name} <span className="chip" style={{ background: meta[g.id].color, color: '#14102b' }}>{viewForm(g)}</span>{g.mood === 'tired' && <span className="chip ml-1">tired</span>}</h3>
           <p className="muted">{g.label} · LV {g.level} · {xpText(g)}</p>

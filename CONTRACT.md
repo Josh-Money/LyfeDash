@@ -276,6 +276,10 @@ RLS is **on** for every table, with **no policies**: only the service role (insi
 users            (hevy_user_id text pk, username text, profile_pic text, created_at timestamptz default now(),
                   first_sync_at timestamptz, last_sync_at timestamptz, sync_started_at timestamptz, events_since timestamptz,
                   tz text not null default 'UTC',
+                  xp_since timestamptz not null default now(),   -- only workouts at or after it earn XP, Gains and milestones (SIGNUP.md)
+                  onboarding_step text not null default 'grow' check (onboarding_step in ('grow','goal','routines')),
+                  onboarded_at timestamptz,                      -- null = the sign-up flow is not finished
+                  sync_done int, sync_total int,                 -- first-sync progress; both null outside a first sync
                   goal_history jsonb not null default '[]',      -- [{ goal, fromWeek }], 2–7, a change applies from next Monday
                   cosmetics jsonb not null default '{"owned":[],"equipped":{}}') -- equipped: { [gainlingId]: { [slot]: accessoryId } }
 tokens           (hevy_user_id text pk references users on delete cascade, access_token text, access_expires_at timestamptz,
@@ -297,7 +301,7 @@ webhook_events   (workout_id text pk, hevy_user_id text, received_at timestamptz
                   attempts int not null default 0, claimed_until timestamptz)
 pending_writes   (id uuid pk default gen_random_uuid(), hevy_user_id, routine_id text, workout_id text, attempts int default 0, next_try_at timestamptz)
                   -- a retry re-runs pipeline.processWorkout(uid, workout_id); it re-plans on a fresh read
-xp_events        (hevy_user_id, key text, kind text check (kind in ('hit','pb','goal','milestone')), gainling_id text,
+xp_events        (hevy_user_id, key text, kind text check (kind in ('hit','pb','goal','milestone','first')), gainling_id text,
                   xp numeric not null default 0, gains int not null default 0, at timestamptz, workout_id text,
                   created_at timestamptz default now(), pk (hevy_user_id, key))   -- insert-only: never updated or deleted
 rate_windows     (key text pk, window_start timestamptz, count int)
@@ -341,7 +345,7 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 - `GET /oauth/callback`:
   1. Check `state` (it must exist, be under 10 min old, and is deleted on use).
   2. Exchange the code.
-  3. Upsert `users` and `tokens`, and create a session.
+  3. Upsert `users` (`username`, `profile_pic`, `sync_started_at = now()` so the app sees `running` at once) and `tokens`, and create a session. The upsert never names `xp_since`, `onboarding_step` or `onboarded_at`, so a reconnect keeps them; a deleted account that reconnects gets fresh defaults.
   4. Start the first sync with `EdgeRuntime.waitUntil`.
   5. Return a 302 to `LD_APP_ORIGIN/#s=<session token>`. The token goes in the fragment, so it never reaches server logs.
 - On `error=access_denied` or a bad state, it returns a 302 to `LD_APP_ORIGIN/#auth_error=<code>`.
@@ -369,7 +373,8 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 - Every sync sets `sync_started_at` when it starts and `last_sync_at` when it ends.
 - **Full sync** (first connect): every page of `/v1/workouts`, every page of `/v1/routines`, then the templates referenced.
   - Templates are fetched by id from `/v1/exercise_templates/{id}` for custom ones, and from the paged list otherwise. The implementer picks the cheaper option and documents it.
-  - Then it inserts `eventsFor` over all workouts (no `workoutIds` limit) into `xp_events`. This is the full history replay.
+  - First it calls `GET /v1/workouts/count` (`{ workout_count }`) and writes `sync_total` (left null if the call fails) and `sync_done = 0`. It writes `sync_done` after each workout page. Both columns are cleared when the sync finishes or fails.
+  - Then it inserts `eventsFor` over all workouts (no `workoutIds` limit, `xpSince = users.xp_since`) into `xp_events`. Workouts before `xp_since` earn nothing, so a new user starts at level 1; there is no history replay.
   - Then it sets `events_since` to the newest workout `updated_at`.
 - **Incremental sync:** `/v1/workouts/events?since=events_since` pages; then `/v1/routines` (to spot new exercises and Hevy-side edits). For `updated` events it upserts the workout and inserts `eventsFor` limited to those ids. A workout with a `routine_id` that was not stored yet means its webhook never came: before the upsert it gets a `webhook_events` row (`on conflict do nothing`), which the cron's webhook retry then processes. For `deleted` events it deletes the workout row and any unprocessed `webhook_events` row for it (XP: see "deleting a workout" below).
 - Every sync, for each enabled routine, runs `newExercises` against `seen_template_ids`. It opens a `new_exercise` prompt for each new template, with payload `{ suggestion: inferRange(...), title }`. It sets `seen_template_ids` to the routine's current list.
@@ -384,7 +389,8 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 | `POST /api/prompts/:id` `{ choice: 'deload' \| 'hold' \| 'range', range? }` | **stall:** deload writes the deload targets (kind `deload`); hold writes nothing (kind `hold`, `diff []`); range stores the new range and writes starting targets (kind `range`, Wave 5 option B). Every choice sets `exercise_settings.stall_reset_at = now()`. **new_exercise:** `range` only. Resolves the prompt |
 | `POST /api/changes/:id/undo` | Re-reads, `applyChanges(undo)`, PUTs, inserts kind `undo` with `undo_of`, and sets `undone_at`. Returns `409 {conflicts}` if nothing could apply |
 | `POST /api/exercises/:templateId` `{ jump_kg: number \| null }` | Per-exercise jump override (combined kg) |
-| `PUT /api/goal` `{ goal }` | Goal 2–7. Upserts `{ goal, fromWeek: next Monday }` into `goal_history` (same `fromWeek` replaces) |
+| `PUT /api/goal` `{ goal, immediate? }` | Goal 2–7. Upserts `{ goal, fromWeek: next Monday }` into `goal_history` (same `fromWeek` replaces). With `immediate: true`, `fromWeek` is the current Monday; this is allowed only while `onboarded_at` is null, else `400 not_onboarding` |
+| `POST /api/onboarding` `{ step: 'grow' \| 'goal' \| 'routines' }` or `{ done: true }` | `step` sets `onboarding_step` either way while the flow is open (Back on steps 2 and 3); once `onboarded_at` is set it changes nothing; any other value is `400 bad_step`. `done` sets `onboarded_at = now()` if it is null. Answers with the State |
 | `POST /api/shop/buy` `{ id }` | `409` if it is already owned or `balance < price`. Otherwise it adds the id to `cosmetics.owned` and answers with the State built once with it. Buy and equip write with compare-and-set on the `cosmetics` read, retrying up to 3 times, then `503 busy` |
 | `POST /api/shop/equip` `{ gainlingId, slot, id \| null }` | `id` must be owned and fit `slot`. `null` unequips |
 | `PUT /api/profile` `{ tz }` | Sets `users.tz`; must be a zone `Intl` accepts |
@@ -397,7 +403,10 @@ The routine setup card offers "Looks right", which sends `enabled: true` with th
 ```js
 State = {
   user: { id, username, profile_pic, tz },
-  sync: { firstSyncAt, lastSyncAt, running: bool },   // running = sync_started_at > last_sync_at (or last_sync_at null) and under 10 min old
+  sync: { firstSyncAt, lastSyncAt, running: bool,     // running = sync_started_at > last_sync_at (or last_sync_at null) and under 10 min old
+          progress: { done, total: number | null } | null },   // non-null only while a first sync runs (running and firstSyncAt null)
+  onboarding: { done: bool /* onboarded_at != null */, step: 'grow' | 'goal' | 'routines',
+                suggestedGoal: number },      // average sessions a week over the last 8 full weeks, rounded, clamped 2-7; 3 with no workouts
   gainlings,                                  // summarize(...) output, see Gainlings
   xpEvents: [/* { kind, gainlingId, xp, gains, at }, oldest first */],
   workouts: [/* raw Hevy Workout */],         // all, newest first
@@ -428,7 +437,7 @@ LD.data.setJump(templateId, kg), LD.data.setGoal(n), LD.data.buy(id), LD.data.eq
 - While `sync.firstSyncAt` is null, the page polls `/api/state` every 3 s for up to 2 min.
 - The browser maps raw templates to the model shape (`{ title, primary, secondary, equipment, type }`), then runs `LD.model.build` as before.
 
-**First connect order** (owners 4e, 4f):
+**First connect order** (superseded by SIGNUP.md: a guided flow replaces the history replay; the steps below describe the old behaviour):
 1. The history replay runs first. All six level up on screen over about 15 s, driven by `State.xpEvents`.
 2. Only after the replay ends do the `range_setup` cards appear. The user never sees a setup card before they have seen something.
 - With `prefers-reduced-motion`, the replay is skipped and the final levels show at once.
@@ -463,17 +472,18 @@ export const CATALOG     // [{ id, slot, price }], moved from rules.js v2; sprit
 export const MILESTONES  // moved from rules.js v2 unchanged
 export function weekKey(iso, tz)            // 'YYYY-MM-DD' of that week's Monday in IANA zone tz (Intl), weeks Mon–Sun
 export function goalFor(goalHistory, week)  // goal in force for that week; default 3, clamped to 2–7
-export function eventsFor({ workouts, templates, goalHistory, tz, workoutIds }) -> XpEvent[]
-export function summarize({ events, workouts, templates, goalHistory, cosmetics, tz, now }) -> Gainlings
+export function eventsFor({ workouts, templates, goalHistory, tz, workoutIds, xpSince }) -> XpEvent[]   // xpSince: ISO or null = no cutoff
+export function summarize({ events, workouts, templates, goalHistory, cosmetics, tz, now, xpSince }) -> Gainlings
 ```
 
 ```js
-XpEvent = { key, kind: 'hit' | 'pb' | 'goal' | 'milestone', gainlingId /* or null for Gains-only rows */, xp, gains, at /* ISO */, workoutId /* or null */ }
+XpEvent = { key, kind: 'hit' | 'pb' | 'goal' | 'milestone' | 'first', gainlingId /* or null for Gains-only rows */, xp, gains, at /* ISO */, workoutId /* or null */ }
 ```
 
 **`eventsFor`** returns every event that the given workouts earn. The caller inserts them with `on conflict (hevy_user_id, key) do nothing`, so running it again never counts twice.
-- **Which workouts:** `workoutIds` limits hit and PB events to those workouts. Goal and milestone events are always checked.
-- **Comparisons:** hits and PBs compare only against the passed-in workouts that started earlier.
+- **Which workouts:** `workoutIds` limits hit, PB and first events to those workouts. Goal and milestone events are always checked.
+- **Comparisons:** hits and PBs compare only against the passed-in workouts that started earlier, including ones before `xpSince`.
+- **`xpSince`:** only workouts with `start_time >= xpSince` earn events. Hits, PBs, goal weeks, streaks and session and volume milestones count only those workouts.
 
 | kind | key | gainlingId | xp | gains |
 |---|---|---|---|---|
@@ -482,6 +492,7 @@ XpEvent = { key, kind: 'hit' | 'pb' | 'goal' | 'milestone', gainlingId /* or nul
 | goal | `goal:<week>:<gainlingId>`, one per Gainling | each of the six | 3.0 **(Claude decision)** | 0 |
 | goal | `goal:<week>` | null | 0 | 5 |
 | milestone | `ms:<milestoneId>` | null | 0 | milestone reward |
+| first | `first:<gainlingId>` | that Gainling | 3 | 0 |
 
 The rules behind each event:
 - **Hit:** `progressed(prevSession, thisSession)` is true for that exercise. A Gainling is credited once per exercise.
@@ -489,12 +500,13 @@ The rules behind each event:
   - Routine and ad-hoc workouts count alike.
 - **PB:** the exercise beats every earlier session's best: `top` for weighted, or max reps in one working set for reps-only. An exercise's first-ever session never counts as a PB.
 - **Goal week:** a week's session count reaches that week's goal (`goalFor`). The event's `at` is the start of the session that reached it.
+- **First:** each Gainling gets one, on the earliest workout at or after `xpSince` with any supported exercise that reaches it (primary or secondary). It needs no hit, so a first workout levels it to 2. With a `workoutIds` limit it is emitted only if that workout is in the limit. A first-ever session still earns no hit or PB.
 - **Milestones:** they use the v2 thresholds. Streak milestones use the streak defined below.
 - **XP is never lost.** Rows are never updated or deleted, even when a Hevy workout is edited or deleted. A goal change applies from next Monday, so it never rewrites past weeks.
 
 **`summarize` → `Gainlings`** (sent in `State.gainlings`):
 ```js
-{ gainlings: [{ id, name, label, xp, level, form /* scrawny|toned|buff|swole */, legend: bool, mood: 'tired' | 'ok',
+{ gainlings: [{ id, name, label, xp, level, form /* scrawny|toned|buff|swole */, stripes, legend: bool, mood: 'tired' | 'ok',
                 xpForLevel, xpForNext /* null at max */, setsThisWeek, setsLastWeek, topLifts: [{ templateId, title, best }] /* max 3 */,
                 equipped: { [slot]: accessoryId } }],
   goal /* this week */, nextGoal /* from next Monday, if changed */, streak, sessionsThisWeek, volumeThisWeek,
@@ -502,13 +514,15 @@ The rules behind each event:
 ```
 - `xp` is the sum of the Gainling's event rows. `earned` is the sum of all `gains`. `spent` is the sum of the `CATALOG` prices of `owned`. `balance` = `earned − spent`.
 - **Levels:** reaching level `L` needs `3·(L−1)²` XP in total. L1 = 0, L2 = 3, L4 = 27, L7 = 108, L10 = 243 and the max L12 = 363.
-  - The form changes every 3 levels, as before.
+  - **Forms:** L1-3 scrawny, L4-5 toned, L6-8 buff, L9-12 swole (from 0, 27, 75, 192 XP).
+  - **Stripes:** the levels gained since the form began (scrawny 0-2, toned 0-1, buff 0-2, swole 0-3); 0 for a legend.
+  - `summarize` takes `xpSince` so goal weeks, streak, `sessionsThisWeek` and milestone progress count only earning workouts. Sets, mood and top lifts use all workouts.
   - `legend: true` once XP ≥ 432 (the would-be L13). Legends show on the legend shelf, and their XP keeps counting. **(Claude decision: replaces the 20-week-streak legend.)**
 - **Mood:** `tired` when, this week (Monday 00:00 in `tz` → `now`), no working set touched the Gainling as primary or secondary. Otherwise `ok`.
 - **Streak:** consecutive goal weeks ending with last week, plus the current week if it is already hit.
 - **Sets:** `setsThisWeek` and `setsLastWeek` count working sets: 1.0 for the primary's Gainling and 0.5 for secondaries, with the same once-per-exercise rule as hits.
 
-**Replay:** `State.xpEvents` holds every event row, oldest first, as `{ kind, gainlingId, xp, gains, at }`. The first-connect replay animates these.
+**Events list:** `State.xpEvents` holds every event row, oldest first, as `{ kind, gainlingId, xp, gains, at }`. There is no first-connect replay any more: everyone starts at level 1 (SIGNUP.md).
 
 **Time zone:** week math runs on the server, so the server needs the user's zone. The browser sends its IANA zone (`Intl.DateTimeFormat().resolvedOptions().timeZone`) to `PUT /api/profile` whenever it differs from `State.user.tz`. The default is `UTC`.
 

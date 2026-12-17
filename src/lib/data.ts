@@ -52,7 +52,7 @@ export function start(opts: StartOpts = {}): Promise<void> {
 
   const onState = opts.onState || (() => {}), onStatus = opts.onStatus || (() => {});
   let status: Status | null = null, lastJson: string | null = null, stopped = false, pending = false;
-  let pollSince = 0, lastFetch = 0, tzSent = false;
+  let pollSince = 0, lastFetch = 0, tzSent = false, wasRunning = false;
 
   function setStatus(s: Status) {
     if (status && JSON.stringify(status) === JSON.stringify(s)) return;
@@ -112,6 +112,8 @@ export function start(opts: StartOpts = {}): Promise<void> {
     lastJson = json;
     const sync = s.sync || ({} as State['sync']);
     let next = 0;
+    if (sync.running && !wasRunning) pollSince = 0; // a retry (Try again) gets a fresh polling window
+    wasRunning = !!sync.running;
     if (!sync.firstSyncAt) {
       pollSince = pollSince || now();
       if (now() - pollSince >= FIRST_POLL_MAX) setStatus({ state: 'offline', message: 'Still reading your Hevy history. Reload in a minute to check again' });
@@ -144,8 +146,14 @@ export function start(opts: StartOpts = {}): Promise<void> {
   return load();
 }
 
+// shortcut: temporary sign-up preview (#/preview). While set, it answers the flow's writes locally; null = send for real.
+let preview: ((method: string, path: string, body: unknown) => State | null) | null = null;
+export const setPreview = (f: typeof preview) => { preview = f; };
+
 // Every action resolves to the new State (writes answer with it) or rejects with { status, error, message }.
 function act(method: string, path: string, body?: unknown): Promise<State> {
+  const local = preview?.(method, path, body);
+  if (local) return Promise.resolve(local);
   if (data.demo || !run) return Promise.reject(data.demo ? { status: 0, error: 'demo', message: DEMO_MSG } as ActError : { status: 401, error: 'signed_out', message: 'Signed out' } as ActError);
   const r = run;
   return r.api(method, path, body).then((s) => { if (s && s.user) r.apply(s, true); return s; });
@@ -162,7 +170,9 @@ export const setupRoutine = (id: string, body: unknown) => act('POST', '/api/rou
 export const answerPrompt = (id: string, body: unknown) => act('POST', '/api/prompts/' + seg(id), body);
 export const undo = (id: string) => act('POST', '/api/changes/' + seg(id) + '/undo', {});
 export const setJump = (tid: string, kg: number | null) => act('POST', '/api/exercises/' + seg(tid), { jump_kg: kg });
-export const setGoal = (n: number) => act('PUT', '/api/goal', { goal: n });
+export const setGoal = (n: number, immediate?: boolean) => act('PUT', '/api/goal', immediate ? { goal: n, immediate: true } : { goal: n });
+export const onboardingStep = (step: 'grow' | 'goal' | 'routines') => act('POST', '/api/onboarding', { step });
+export const finishOnboarding = () => act('POST', '/api/onboarding', { done: true });
 export const buy = (id: string) => act('POST', '/api/shop/buy', { id });
 export const equip = (gainlingId: string, slot: string, id: string | null) => act('POST', '/api/shop/equip', { gainlingId, slot, id });
 export const setTz = (tz: string) => act('PUT', '/api/profile', { tz });

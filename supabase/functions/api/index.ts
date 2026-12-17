@@ -6,7 +6,7 @@ import { Busy, type Group, undoChange, writeRoutine as realWrite } from '../_sha
 import { deleteSession, requireSession } from '../_shared/session.ts';
 import { incrementalSync as realSync } from '../_shared/sync.ts';
 import type { Hevy } from '../_shared/store.ts';
-import { CATALOG, GAINLINGS, summarize, weekKey } from '../_shared/engine/xp.mjs';
+import { addWeeks, CATALOG, GAINLINGS, summarize, weekKey } from '../_shared/engine/xp.mjs';
 import { rangesInHevy, withRanges } from '../_shared/engine/ranges.mjs';
 import { changesFromTargets } from '../_shared/engine/routine.mjs';
 import { deloadSummary, rangeSummary, setupPlan } from '../_shared/engine/overload.mjs';
@@ -27,6 +27,7 @@ const bad = (error: string, status = 400, extra: Record<string, unknown> = {}) =
 
 const int = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n);
 const validRange = (r: any) => r && int(r.start) && int(r.end) && r.start > 0 && r.start <= r.end;
+const STEPS = ['grow', 'goal', 'routines'];
 const validTz = (tz: unknown) => {
   try { new Intl.DateTimeFormat('en', { timeZone: tz as string }); return typeof tz === 'string' && tz !== ''; } catch { return false; }
 };
@@ -56,10 +57,18 @@ export function makeHandler(deps: Deps) {
     const templates = Object.fromEntries(tp.map((x: any) => [x.id, x.data]));
     const running = !!u.sync_started_at && (!u.last_sync_at || u.sync_started_at > u.last_sync_at) &&
       +t - +new Date(u.sync_started_at) < 10 * 60 * 1000;
+    // Average sessions a week over the last 8 full weeks, rounded, clamped 2-7; 3 with no workouts at all.
+    const recent = new Set(Array.from({ length: 8 }, (_, i) => addWeeks(weekKey(t, u.tz), -(i + 1))));
+    const perWeek = workouts.filter((w: any) => recent.has(weekKey(w.start_time, u.tz))).length / 8;
+    const suggestedGoal = workouts.length ? Math.min(7, Math.max(2, Math.round(perWeek))) : 3;
     return {
       user: { id: u.hevy_user_id, username: u.username, profile_pic: u.profile_pic, tz: u.tz },
-      sync: { firstSyncAt: u.first_sync_at, lastSyncAt: u.last_sync_at, running },
-      gainlings: summarize({ events, workouts, templates, goalHistory: u.goal_history, cosmetics: cosmetics ?? u.cosmetics, tz: u.tz, now: t }),
+      sync: {
+        firstSyncAt: u.first_sync_at, lastSyncAt: u.last_sync_at, running,
+        progress: running && !u.first_sync_at ? { done: u.sync_done ?? 0, total: u.sync_total ?? null } : null,
+      },
+      onboarding: { done: !!u.onboarded_at, step: u.onboarding_step, suggestedGoal },
+      gainlings: summarize({ events, workouts, templates, goalHistory: u.goal_history, cosmetics: cosmetics ?? u.cosmetics, tz: u.tz, now: t, xpSince: u.xp_since }),
       xpEvents: events.map(({ kind, gainlingId, xp, gains, at }: any) => ({ kind, gainlingId, xp, gains, at })),
       workouts,
       templates,
@@ -138,6 +147,8 @@ export function makeHandler(deps: Deps) {
       const seen = [...new Set((res?.routine?.exercises ?? []).map((e: any) => e.exercise_template_id).filter(Boolean))];
       await update('routines', { enabled: true, ranges: merged, seen_template_ids: seen }, { hevy_user_id: uid, id: routineId });
     }
+    // Turning a routine off (the sign-up flow's change of mind) stops future writes; targets already written stay, with their undo.
+    else await update('routines', { enabled: false }, { hevy_user_id: uid, id: routineId });
     await update('prompts', { resolved_at: now().toISOString(), resolution: { enabled: body.enabled, ranges } },
       { hevy_user_id: uid, kind: 'range_setup', routine_id: routineId, resolved_at: null });
   }
@@ -181,11 +192,19 @@ export function makeHandler(deps: Deps) {
 
   async function setGoal(uid: string, body: any) {
     if (!int(body.goal) || body.goal < 2 || body.goal > 7) throw bad('bad_goal');
-    const u = ok(await d.from('users').select('tz, goal_history').eq('hevy_user_id', uid).maybeSingle())!;
-    const [y, m, day] = weekKey(now(), u.tz).split('-').map(Number);
-    const fromWeek = new Date(Date.UTC(y, m - 1, day + 7)).toISOString().slice(0, 10);
+    const u = ok(await d.from('users').select('tz, goal_history, onboarded_at').eq('hevy_user_id', uid).maybeSingle())!;
+    if (body.immediate && u.onboarded_at) throw bad('not_onboarding'); // only the sign-up flow may start a goal this week
+    const week = weekKey(now(), u.tz);
+    const fromWeek = body.immediate ? week : addWeeks(week, 1);
     const hist = (u.goal_history ?? []).filter((e: any) => e.fromWeek !== fromWeek);
     await setUser(uid, { goal_history: [...hist, { goal: body.goal, fromWeek }] });
+  }
+
+  // While the flow is open the step may move either way (Back on the goal and routines steps); once finished it changes nothing.
+  async function onboarding(uid: string, body: any) {
+    if (body.done === true) return update('users', { onboarded_at: now().toISOString() }, { hevy_user_id: uid, onboarded_at: null });
+    if (!STEPS.includes(body.step)) throw bad('bad_step');
+    await update('users', { onboarding_step: body.step }, { hevy_user_id: uid, onboarded_at: null });
   }
 
   // Compare-and-set on the cosmetics read: a concurrent buy or equip makes the write miss, and we retry on the new value.
@@ -233,6 +252,7 @@ export function makeHandler(deps: Deps) {
       if (body.jump_kg !== null && !(typeof body.jump_kg === 'number' && body.jump_kg >= 0 && isFinite(body.jump_kg))) throw bad('bad_jump'); // 0 = no weight progression
       ok(await d.from('exercise_settings').upsert({ hevy_user_id: uid, template_id: b, jump_kg: body.jump_kg }, { onConflict: 'hevy_user_id,template_id' }));
     } else if (m === 'PUT' && a === 'goal') await setGoal(uid, body);
+    else if (m === 'POST' && a === 'onboarding') await onboarding(uid, body);
     else if (m === 'POST' && a === 'shop' && (b === 'buy' || b === 'equip')) {
       const st = await shop(uid, b, body);
       if (st) return json(200, st);

@@ -58,10 +58,10 @@ const sets = (k, j) => {
 function workouts(now) {
   const monday = new Date(now);
   monday.setUTCHours(0, 0, 0, 0);
-  monday.setTime(monday.getTime() - ((monday.getUTCDay() + 6) % 7) * DAY - 11 * 7 * DAY);
+  monday.setTime(monday.getTime() - ((monday.getUTCDay() + 6) % 7) * DAY - 29 * 7 * DAY);
   const days = [['push', 0], ['pull', 2], ['legs', 4]];
   const list = [];
-  for (let w = 0; w < 12; w++) for (const [kind, d] of days) {
+  for (let w = 0; w < 30; w++) for (const [kind, d] of days) {
     const start = monday.getTime() + (w * 7 + d) * DAY + 17.5 * 3600000;
     if (start <= now.getTime() - 2 * 3600000) list.push({ kind, start });
   }
@@ -166,7 +166,8 @@ export function buildSeed(now = new Date()) {
 
   return {
     user: { id: 'demo', username: 'demo_lifter', profile_pic: null, tz: TZ },
-    sync: { firstSyncAt: all[all.length - 1].created_at, lastSyncAt: iso(now.getTime() - 20 * 60000), running: false },
+    sync: { firstSyncAt: all[all.length - 1].created_at, lastSyncAt: iso(now.getTime() - 20 * 60000), running: false, progress: null },
+    onboarding: { done: true, step: 'routines', suggestedGoal: 3 },
     gainlings,
     xpEvents: events.sort((a, b) => a.at.localeCompare(b.at)).map(({ kind, gainlingId, xp, gains, at: when }) => ({ kind, gainlingId, xp, gains, at: when })),
     workouts: all,

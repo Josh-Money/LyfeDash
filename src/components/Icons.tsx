@@ -175,3 +175,18 @@ export function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
   if (name === 'squad') return <span aria-hidden="true" className="inline-grid shrink-0 place-items-center" style={{ width: size, height: size }}><span style={{ transform: 'translateY(-8%)' }}><Gainling type="back" form="buff" size={size + 2} still /></span></span>;
   return <svg viewBox="0 0 16 16" width={size} height={size} shapeRendering="crispEdges" aria-hidden="true">{RECTS[name]}</svg>;
 }
+
+// Small one-colour pixel glyphs for inline text (they take the text colour). '#' is a pixel.
+const GLYPHS = {
+  left: ['...#', '..##', '.###', '####', '.###', '..##', '...#'],
+  right: ['#...', '##..', '###.', '####', '###.', '##..', '#...'],
+  pencil: ['.....##', '....#.#', '...#.#.', '..#.#..', '.#.#...', '##.....', '###....'],
+} as const;
+export function Glyph({ name, size = 12 }: { name: keyof typeof GLYPHS; size?: number }) {
+  const rows = GLYPHS[name], w = rows[0].length, h = rows.length;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} width={size * w / h} height={size} shapeRendering="crispEdges" aria-hidden="true" className="inline-block shrink-0" fill="currentColor">
+      {rows.flatMap((r, y) => [...r].map((c, x) => (c === '#' ? <rect key={x + '-' + y} x={x} y={y} width={1} height={1} /> : null)))}
+    </svg>
+  );
+}

@@ -1,12 +1,13 @@
 // Browser smoke test for the built site (every file in dist/).
 // Served from a fake origin; every other request (fonts included) is aborted. No real data, no network.
-// Cases at 360x800 and 1280x900: demo, demo first visit (360 only), signed out.
+// Cases at 360x800 and 1280x900: demo, signed out (and its privacy page), the guided first-run flow against a fake API.
 //
 // Local run on a machine without Playwright's Chromium: LD_BROWSER_CHANNEL=msedge (or chrome) npm run smoke
 import { chromium } from 'playwright';
 import { readFileSync, readdirSync, statSync, mkdirSync } from 'node:fs';
 import { join, relative, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildSeed } from '../../scripts/seed.mjs';
 
 const ORIGIN = 'http://lyfedash.test';
 const distDir = fileURLToPath(new URL('../../dist/', import.meta.url));
@@ -27,7 +28,7 @@ const browser = await chromium.launch({ ...(process.env.LD_BROWSER_CHANNEL ? { c
 const failures = [];
 const sizes = [[360, 800], [1280, 900]];
 
-async function run(name, { width, height, path = '/', apiBase, replayed = true, reduce = false }, check) {
+async function run(name, { width, height, path = '/', apiBase, session, api, reduce = false }, check) {
   const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: reduce ? 'reduce' : 'no-preference' });
   const page = await ctx.newPage();
   const problems = [];
@@ -35,10 +36,11 @@ async function run(name, { width, height, path = '/', apiBase, replayed = true, 
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_/.test(m.text())) problems.push('console error: ' + m.text()); });
   await page.route('**/*', (route) => {
     const u = new URL(route.request().url());
+    if (api && u.origin === apiBase) return api(route, u);
     const f = u.origin === ORIGIN && files.get(u.pathname);
     return f ? route.fulfill({ status: 200, contentType: f.type, body: f.body }) : route.abort();
   });
-  if (replayed) await page.addInitScript(() => localStorage.setItem('ld.replayed.demo', '1'));
+  if (session) await page.addInitScript(() => localStorage.setItem('ld.session', 'test-session'));
   if (apiBase) await page.addInitScript((b) => { window.__LD_API_BASE__ = b; }, apiBase);
   await page.goto(ORIGIN + path);
   await check(page, problems);
@@ -82,26 +84,106 @@ async function demo(page, problems) {
   }
 }
 
-async function firstVisit(page, problems, reduce) {
-  await page.waitForSelector('[data-testid=six-tile]', { timeout: 10000 });
-  await page.waitForTimeout(500);
-  const has = await page.evaluate(() => /Set up|ranges already set/i.test(document.querySelector('[data-testid=card-next]').textContent));
-  if (reduce && !has) problems.push('reduced motion: range_setup card should be present after load');
-  if (!reduce && has) problems.push('range_setup card visible while the replay runs');
-}
-
 async function signedOut(page, problems) {
   await page.waitForSelector('[data-testid=connect]', { timeout: 10000 }).catch(() => problems.push('connect panel not visible'));
   const link = await page.evaluate(() => { const a = document.querySelector('[data-testid=connect-link]'); return a && { t: a.getAttribute('aria-label'), href: a.getAttribute('href') }; });
   if (!link || link.t !== 'Connect Hevy' || !/api\.lyfedash\.test\/oauth\/start/.test(link.href)) problems.push('Connect Hevy link missing or wrong: ' + JSON.stringify(link));
   if (await page.locator('[data-testid=home]').count()) problems.push('home mounts present while signed out');
+  const privacy = page.locator('[data-testid=connect] a', { hasText: 'Privacy policy' });
+  if (!(await privacy.count())) return problems.push('no Privacy policy link under the connect button');
+  await privacy.click();
+  await page.waitForSelector('[data-testid=privacy]', { timeout: 3000 }).catch(() => problems.push('privacy page did not open'));
+  if (!/Delete account/.test(await page.locator('body').innerText())) problems.push('privacy page does not say how to delete');
 }
 
+// A fake Hevy-backed API for the signed-in flow. `s` is the State it serves; writes change it like the server would.
+function fakeApi(s, log) {
+  return (route, u) => {
+    const req = route.request(), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const body = req.postData() ? JSON.parse(req.postData()) : {}, key = req.method() + ' ' + u.pathname;
+    log.push({ key, body });
+    const ok = () => route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(s) });
+    if (key === 'POST /api/onboarding') { if (body.step) s.onboarding.step = body.step; if (body.done) s.onboarding.done = true; }
+    if (key === 'POST /api/sync') return route.fulfill({ status: 429, contentType: 'application/json', headers: cors, body: '{"error":"rate_limited"}' });
+    const m = /^\/api\/routines\/(.+)\/setup$/.exec(u.pathname);
+    if (m) { s.prompts = s.prompts.filter((p) => p.routine_id !== m[1]); s.routines.find((r) => r.id === m[1]).enabled = true; }
+    return ok();
+  };
+}
+function firstRunState(sync) {
+  const s = buildSeed();
+  const setup = s.prompts.find((p) => p.kind === 'range_setup');
+  s.routines.forEach((r) => { r.enabled = false; });
+  s.prompts = ['demo-r-push', 'demo-r-pull'].map((id) => ({ ...setup, id: 'p-' + id, routine_id: id }));
+  s.onboarding = { done: false, step: 'grow', suggestedGoal: 4 };
+  s.sync = { firstSyncAt: null, lastSyncAt: null, running: true, progress: { done: 240, total: 812 }, ...sync };
+  return s;
+}
+
+const text = (page) => page.locator('body').innerText();
+async function onboarding(page, problems, { s, log }) {
+  await page.waitForSelector('[data-testid=onboarding]', { timeout: 10000 }).catch(() => problems.push('onboarding did not open'));
+  const t = await text(page);
+  if (!/240 of 812 workouts/.test(t)) problems.push('sync counter missing: ' + t.slice(0, 200));
+  if (await page.locator('[data-testid^=nav-]').count()) problems.push('bottom nav shown during onboarding');
+  s.sync = { ...s.sync, firstSyncAt: '2026-12-01T00:00:00Z', running: false, progress: null };
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await page.waitForSelector('[data-step=goal]', { timeout: 5000 }).catch(() => problems.push('Skip did not open the goal step'));
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.waitForSelector('[data-step=grow]', { timeout: 5000 }).catch(() => problems.push('Back on the goal step did not open step 1'));
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.waitForSelector('[data-step=goal]', { timeout: 5000 }).catch(() => problems.push('Continue after Back did not reopen the goal step'));
+  if ((await page.locator('[data-testid=goal-n]').innerText()) !== '4') problems.push('goal not pre-filled with the suggested 4');
+  await page.getByRole('button', { name: 'Raise weekly goal' }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.waitForSelector('[data-step=routines]', { timeout: 5000 }).catch(() => problems.push('goal Next did not open routines'));
+  const g = log.find((c) => c.key === 'PUT /api/goal');
+  if (!g || g.body.goal !== 5 || g.body.immediate !== true) problems.push('goal not saved as immediate 5: ' + JSON.stringify(g));
+  if (!/1 of 2/.test(await text(page))) problems.push('routine progress "1 of 2" missing');
+  await page.getByRole('button', { name: 'Not this one' }).click();
+  await page.waitForFunction(() => /2 of 2/.test(document.body.innerText), null, { timeout: 3000 }).catch(() => problems.push('Not this one did not move to 2 of 2'));
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.waitForFunction(() => /1 of 2/.test(document.body.innerText), null, { timeout: 3000 }).catch(() => problems.push('Back did not return to 1 of 2'));
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.waitForSelector('[data-step=goal]', { timeout: 5000 }).catch(() => problems.push('Back from the first routine did not open the goal step'));
+  if ((await page.locator('[data-testid=goal-n]').innerText()) !== '5') problems.push('goal step forgot the chosen 5');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.waitForFunction(() => /1 of 2/.test(document.body.innerText), null, { timeout: 5000 }).catch(() => problems.push('Next after Back did not reopen routines at 1 of 2'));
+  await page.getByRole('button', { name: 'Not this one' }).click();
+  await page.waitForFunction(() => /2 of 2/.test(document.body.innerText), null, { timeout: 3000 }).catch(() => problems.push('Not this one did not move to 2 of 2 (second pass)'));
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await page.waitForSelector('[data-testid=home]', { timeout: 5000 }).catch(() => problems.push('flow did not end on Home'));
+  if (!log.some((c) => c.key === 'POST /api/onboarding' && c.body.done)) problems.push('finish was not sent');
+  if (log.filter((c) => /\/setup$/.test(c.key)).length !== 1) problems.push('only the routine turned on should be written');
+}
+
+async function onboardingFailed(page, problems) {
+  await page.waitForSelector('[data-testid=onboarding]', { timeout: 10000 }).catch(() => problems.push('onboarding did not open'));
+  await page.getByText("Couldn't read your Hevy history").waitFor({ timeout: 5000 }).catch(() => problems.push('failure state missing'));
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByText('Wait a minute and try again.').waitFor({ timeout: 3000 }).catch(() => problems.push('429 message missing'));
+  if (await page.getByRole('button', { name: 'Continue anyway' }).count()) problems.push('Continue anyway shown after one failure');
+}
+
+async function onboardingReduced(page, problems) {
+  await page.waitForSelector('[data-testid=parade-end]', { timeout: 10000 }).catch(() => problems.push('reduced motion: parade should show at once'));
+  const t = await text(page);
+  if (!/Your turn\./.test(t) || !/Legend after about a year of steady training\./.test(t)) problems.push('reduced motion: parade lines missing');
+}
+
+const API = 'http://api.lyfedash.test';
+const withApi = (state, extra) => { const log = []; return { apiBase: API, session: true, api: fakeApi(state, log), ...extra, ctx: { s: state, log } }; };
 try {
   for (const [width, height] of sizes) await run('demo', { width, height, path: '/?demo' }, demo);
-  await run('demo-first-visit', { width: 360, height: 800, path: '/?demo', replayed: false }, (p, pr) => firstVisit(p, pr, false));
-  await run('demo-first-visit-reduced', { width: 360, height: 800, path: '/?demo', replayed: false, reduce: true }, (p, pr) => firstVisit(p, pr, true));
-  for (const [width, height] of sizes) await run('signed-out', { width, height, apiBase: 'http://api.lyfedash.test', replayed: false }, signedOut);
+  for (const [width, height] of sizes) await run('signed-out', { width, height, apiBase: API }, signedOut);
+  for (const [width, height] of sizes) {
+    const o = withApi(firstRunState());
+    await run('onboarding', { width, height, ...o }, (p, pr) => onboarding(p, pr, o.ctx));
+  }
+  const failed = withApi(firstRunState({ running: false, progress: null }));
+  await run('onboarding-failed', { width: 360, height: 800, ...failed }, onboardingFailed);
+  await run('onboarding-reduced', { width: 360, height: 800, reduce: true, ...withApi(firstRunState()) }, onboardingReduced);
 } finally {
   await browser.close();
 }

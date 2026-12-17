@@ -178,5 +178,36 @@ test('demo seed has the State shape, six Gainlings and the planned prompts', () 
   assert.deepEqual(s.prompts.map((p) => p.kind).sort(), ['new_exercise', 'range_setup', 'stall']);
   assert.ok(s.changes.some((c) => c.undone_at) && s.changes.some((c) => c.kind === 'undo'));
   assert.ok(s.gainlings.gains.balance >= 0);
-  assert.ok(JSON.stringify(s).length < 160 * 1024);
+  assert.ok(JSON.stringify(s).length < 400 * 1024);
+});
+
+test('onboarding writes: step, done, and an immediate goal; a retried first sync gets a fresh polling window', async () => {
+  const run = { firstSyncAt: null, lastSyncAt: null, running: true, progress: { done: 1, total: 5 } };
+  let running = true;
+  const st = (o) => mkState({ sync: { ...run, running }, ...o });
+  const e = env({
+    session: 'tok',
+    routes: {
+      'GET /api/state': () => st(),
+      'POST /api/onboarding': ({ body }) => st({ onboarding: { done: !!JSON.parse(body).done, step: JSON.parse(body).step || 'goal', suggestedGoal: 3 } }),
+      'PUT /api/goal': () => st(),
+      'POST /api/sync': () => { running = true; return st(); },
+    },
+  });
+  await e.data.start(e.opts);
+  await e.data.onboardingStep('goal');
+  await e.data.finishOnboarding();
+  await e.data.setGoal(5, true);
+  await e.data.setGoal(4);
+  const body = (k, i = 0) => JSON.parse(e.calls.filter((c) => c.key === k)[i].body);
+  assert.deepEqual(body('POST /api/onboarding', 0), { step: 'goal' });
+  assert.deepEqual(body('POST /api/onboarding', 1), { done: true });
+  assert.deepEqual(body('PUT /api/goal', 0), { goal: 5, immediate: true });
+  assert.deepEqual(body('PUT /api/goal', 1), { goal: 4 });
+  // Polling gives up after 2 minutes of a failed first sync; Try again (running again) restarts the window.
+  running = false;
+  for (let i = 0; i < 45 && (await e.step().then(() => true, () => false)); i++);
+  assert.equal(e.statuses.at(-1).state, 'offline');
+  await e.data.syncNow();
+  assert.equal(e.statuses.at(-1).state, 'syncing');
 });

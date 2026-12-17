@@ -62,7 +62,7 @@ async function callback(url: URL, req: Request, d: Db, app: string, fail: (code:
   try { t = await exchangeCode(code); } catch { return fail('exchange_failed'); }
   if (t.user_id == null || t.user_id === '') return fail('exchange_failed');
   const uid = String(t.user_id);
-  const { error } = await d.from('users').upsert({ hevy_user_id: uid, username: t.username, profile_pic: t.profile_pic });
+  const { error } = await d.from('users').upsert({ hevy_user_id: uid, username: t.username, profile_pic: t.profile_pic, sync_started_at: new Date().toISOString() }); // running at once; never names xp_since, onboarding_step or onboarded_at, so a reconnect keeps them
   if (error) throw new Error(error.message);
   await saveTokens(d, uid, t);
   const token = await createSession(d, uid);

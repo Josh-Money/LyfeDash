@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export const PAGES = ['home', 'lifts', 'squad', 'pbs', 'settings'] as const;
+export const PAGES = ['home', 'lifts', 'squad', 'pbs', 'settings', 'privacy', 'preview'] as const;
 export type Page = (typeof PAGES)[number];
 export interface Route { page: Page; arg: string }
 
