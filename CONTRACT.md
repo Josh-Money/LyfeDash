@@ -632,23 +632,16 @@ Wave 5 puts the app on real infrastructure and runs it against a real Hevy accou
 | Piece | Owns |
 |---|---|
 | **5a** deploy | `scripts/deploy-backend.mjs`, `scripts/deploy-web.mjs`, `DEPLOY.md`, `package.json` (scripts only) |
-| **5b** live check | `scripts/live-check.ts`, `supabase/functions/_shared/livecheck_test.ts` |
+| **5b** live check | removed after the live run (see below) |
 
 **5a deploy:**
 - `npm run deploy:backend` runs, in order, and stops on the first failure: `npx supabase link --project-ref djteoxyhhtuxckrzdryh` (only when `supabase/.temp/project-ref` differs), `npx supabase db push --remote` (the CLI targets the local stack without it), `npx supabase functions deploy oauth webhook api sync --no-verify-jwt`. It never sets secrets. It prints one line per step.
 - `npm run deploy:web` builds with `LD_API_BASE` set to the value above (override with the env var), runs `check:dist`, then `npx wrangler@4 pages deploy dist --project-name lyfedash --branch main`. It does not use `dist/seed.json` demo mode for anything else.
 - `DEPLOY.md` is the runbook, in order: Supabase login and link; Hevy OAuth app registration (scopes, redirect URI, webhook URL from the table); setting secrets from a local `.env.functions` the human fills (`npx supabase secrets set --env-file .env.functions`); backend deploy; Cloudflare login and web deploy; scheduling the sync cron (with the service role key read from Vault, not pasted inline: `vault.create_secret` once, then `(select decrypted_secret from vault.decrypted_secrets where name = 'lyfedash_service_role')` in the header); and the live checklist below.
 
-**5b live check** (removed 2026-12-17 in the audit fixes, after the live run; kept here as the record of what was checked) (`deno run -A --env-file=.env scripts/live-check.ts <hevy_user_id>`):
-- Needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` of the hosted project in the local `.env`. It uses `hevy(uid)` from `_shared/hevy.ts`, so it goes through the same token refresh and rate limits as the functions.
-- It only touches a routine titled exactly `LyfeDash test`, which the human makes in the Hevy app first, with a routine note, one exercise note, a superset pair and a non-default rest time. If there is none, or more than one, it stops.
-- Steps: GET the routine and save it to `scratch/live-check-before.json`; PUT `toPutBody(get)` unchanged; GET again; compare. It prints one line per field that changed. It compares exercise `pinned_notes` by content (ids change on every update), `notes`, `superset_id`, `rest_seconds`, `exercise_template_id`, and every set field including `rep_range`.
-- Result `PASS` when nothing changed. Otherwise `FAIL` with the diff, and it restores the exercises with a PUT built from the saved GET.
-- GET has no routine-level notes, so the script cannot see them. It ends by printing: "Open LyfeDash test in the Hevy app. Is the routine note still there?" The human answers in chat.
-- The pure compare lives in an exported `diffRoutines(before, after) -> string[]`, tested in `livecheck_test.ts` with fixture routines. No network in the test.
-- If routine notes are lost, the fix (Wave 5 follow-up) is to send `notes` in every PUT. `toPutBody` cannot read them from GET, so the pipeline must keep the last-known notes; that design is decided after the result.
+**5b live check:** a one-time script that PUT the `LyfeDash test` routine back unchanged and compared it, run before any real write. It passed and was removed in the audit fixes (2026-12-17).
 
-**Live checklist** (human plus Claude in the browser, on the hosted app, after the live check passes):
+**Live checklist** (human plus Claude in the browser, on the hosted app):
 1. Connect Hevy: lands back signed in; the six replay; `firstSyncAt` set.
 2. Range setup: "Looks right" on one routine; the ranges appear in the Hevy app; the routine is enabled.
 3. Log a short workout from that routine in Hevy: the webhook arrives within a minute; a change shows in Recent changes; the new targets are in the Hevy routine; notes, supersets and rests are intact.

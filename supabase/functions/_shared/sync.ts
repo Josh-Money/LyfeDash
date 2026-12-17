@@ -1,5 +1,5 @@
 // CONTRACT "sync (cron)". Deps are injectable for tests; the public signatures take only the uid.
-import { type Db, ok } from './db.ts';
+import { db, type Db, ok } from './db.ts';
 import { hevy, Reauth } from './hevy.ts';
 import { allRows, ensureTemplates, insertXp, loadTemplates, loadWorkouts, openSetupForNewRoutines, saveRoutine, upsertWorkouts, type Hevy } from './store.ts';
 import { undoChange, writeRoutine } from './routine_write.ts';
@@ -21,7 +21,7 @@ const CLAIM_MS = 2 * 60_000;
 
 async function ctx(deps: Deps, uid: string) {
   return {
-    d: deps.d ?? (await import('./db.ts')).db(),
+    d: deps.d ?? db(),
     h: deps.hevy?.(uid) ?? hevy(uid),
     now: deps.now ?? (() => new Date()),
   };
@@ -181,7 +181,7 @@ async function retryWebhooks(d: Db, uid: string, now: () => Date, process: NonNu
 // Cron body: for each user (least recently synced first, until the time budget runs out), incrementalSync, retry due pending_writes, re-run unprocessed webhook_events. Never throws.
 export async function runCron(deps: Deps = {}): Promise<void> {
   try {
-    const d = deps.d ?? (await import('./db.ts')).db();
+    const d = deps.d ?? db();
     const now = deps.now ?? (() => new Date());
     const process = deps.process ?? (await import('./pipeline.ts')).processWorkout;
     const users = ok(await d.from('users').select('hevy_user_id').order('last_sync_at', { ascending: true, nullsFirst: true }), 'list users') as any[];

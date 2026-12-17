@@ -1,4 +1,4 @@
-import { type Db, ok } from './db.ts';
+import { db, type Db, ok } from './db.ts';
 import { forgetUser } from './forget.ts';
 
 export class RateLimited extends Error {}
@@ -74,7 +74,7 @@ export function hevy(
   const now = deps.now ?? (() => new Date());
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let store = deps.store;
-  const st = async () => store ??= dbStore((await import('./db.ts')).db());
+  const st = async () => store ??= dbStore(db());
 
   const fresh = (t: Tokens, stale?: string) =>
     t.access_token !== stale && new Date(t.access_expires_at).getTime() > now().getTime() + 60_000;
