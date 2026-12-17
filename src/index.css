@@ -42,9 +42,9 @@ body {
   font-family: var(--font-sans);
   /* pixel arrow, 22x34, hotspot 1 1 */
   cursor: url("/cursor.svg") 1 1, auto;
-  @apply on-bg; /* inherited: all text carries the halo unless it sits on a surface below */
 }
-.glass, dialog, .chip, .field, .bar { text-shadow: none; }
+/* The halo is opt-in (`on-bg`) on text drawn straight on the backdrop; text on glass or a solid surface has none. */
+.glass, .glass-pill, .card, .btn, dialog, .chip, .field, .bar, [class*="backdrop-blur"] { text-shadow: none; }
 a, button, [role="button"], summary, select, input[type="range"] { cursor: url("/cursor.svg") 1 1, pointer; }
 
 canvas { image-rendering: pixelated; }

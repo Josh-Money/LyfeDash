@@ -57,7 +57,7 @@ export function Six({ ctx }: { ctx: Ctx }) {
     <>
       {S && (
         <div className="mb-3 px-1">
-          <p className="font-pixel text-4xl leading-tight"><span className="font-num">{S.sessionsThisWeek}</span> of <span className="font-num">{S.goal}</span> sessions</p>
+          <p className="on-bg font-pixel text-4xl leading-tight"><span className="font-num">{S.sessionsThisWeek}</span> of <span className="font-num">{S.goal}</span> sessions</p>
           <div className="mt-2 flex gap-1" aria-hidden="true">
             {Array.from({ length: S.goal }, (_, i) => <i key={i} className={'h-2.5 flex-1 rounded-[3px] ' + (i < S.sessionsThisWeek ? 'bg-[#b8f06a] shadow-[inset_0_-3px_0_#7fc42e]' : 'bg-[#14102b]/10 dark:bg-white/15')} />)}
           </div>

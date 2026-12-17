@@ -23,7 +23,7 @@ export function Preloader() {
         {GAINLINGS.map((g, i) => <span key={g.id} className="hop" style={{ animationDelay: i * 0.12 + 's' }}><Gainling type={g.id} form="scrawny" size={48} still /></span>)}
       </div>
       <div className="bar preload-bar glass-pill w-full max-w-xs !border !h-4 p-[3px]" aria-hidden="true"><i /></div>
-      <p className="font-pixel text-2xl">Spotting your Gainlings…</p>
+      <p className="on-bg font-pixel text-2xl">Spotting your Gainlings…</p>
     </main>
   );
 }
