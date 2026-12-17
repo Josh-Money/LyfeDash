@@ -13,6 +13,6 @@ let linked = '';
 try { linked = readFileSync('supabase/.temp/project-ref', 'utf8').trim(); } catch {}
 if (linked !== REF) run('link project', `npx supabase link --project-ref ${REF}`);
 else console.log('> link project (already linked, skipped)');
-run('push database migrations', 'npx supabase db push');
+run('push database migrations', 'npx supabase db push --remote');
 run('deploy functions', 'npx supabase functions deploy oauth webhook api sync --no-verify-jwt');
 console.log('deploy-backend: done');
