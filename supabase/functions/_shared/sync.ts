@@ -1,7 +1,7 @@
 // CONTRACT "sync (cron)". Deps are injectable for tests; the public signatures take only the uid.
 import type { Db } from './db.ts';
 import { hevy, Reauth } from './hevy.ts';
-import { ensureTemplates, insertXp, loadTemplates, loadWorkouts, openSetupForNewRoutines, saveRoutine, upsertWorkouts, type Hevy } from './store.ts';
+import { allRows, ensureTemplates, insertXp, loadTemplates, loadWorkouts, openSetupForNewRoutines, saveRoutine, upsertWorkouts, type Hevy } from './store.ts';
 import { undoChange, writeRoutine } from './routine_write.ts';
 import { inferRange, newExercises, setupCard } from './engine/ranges.mjs';
 
@@ -97,8 +97,13 @@ async function incrementalSyncRun(uid: string, deps: Deps = {}): Promise<void> {
   const routines = await pages(h, '/v1/routines', 'routines');
   await ensureTemplates(d, h, uid, templateIdsOf([...updated, ...routines]));
   if (updated.length) {
+    const known = new Set((await allRows(d, 'workouts', 'id', uid)).map((r) => r.id));
     await upsertWorkouts(d, uid, updated);
     await insertXp(d, uid, updated.map((w) => w.id));
+    // A routine workout new to us means its webhook never came (or has not yet). Queue it as one, so retryWebhooks
+    // writes its targets; if the webhook does arrive, it finds this row and claims it the usual way.
+    const missed = updated.filter((w) => w.routine_id && !known.has(w.id)).map((w) => ({ workout_id: w.id, hevy_user_id: uid, attempts: 0 }));
+    if (missed.length) ok(await d.from('webhook_events').upsert(missed, { onConflict: 'workout_id', ignoreDuplicates: true }), 'queue missed webhooks');
   }
   await openSetupForNewRoutines(d, h, uid, routines); // before the save loop: a stored row means "known"
   for (const r of routines) await saveRoutine(d, uid, r);

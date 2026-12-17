@@ -98,7 +98,9 @@ export function hevy(
     if (!cur) throw new Reauth('no tokens');
     if (fresh(cur, stale)) return cur.access_token; // another worker refreshed just before our claim
     const r = await tokenPost({ grant_type: 'refresh_token', refresh_token: cur.refresh_token }, f);
-    if (r.status === 400 || r.status === 401) {
+    // Only invalid_grant means the user's grant is gone (revoked or expired). Other 400/401s (invalid_client from a
+    // mistyped secret, invalid_request) are our fault: erasing on them would wipe every user on the next cron.
+    if ((r.status === 400 || r.status === 401) && (await r.json().catch(() => null))?.error === 'invalid_grant') {
       await s.forgetUser(uid);
       throw new Reauth('refresh rejected');
     }

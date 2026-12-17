@@ -131,3 +131,20 @@ Deno.test('stored range drives the plan when Hevy has none', async () => {
   assertEquals(s.puts[0].routine.exercises[0].sets[0].weight_kg, 82.5);
   assertEquals(s.d.tables.routines[0].ranges, { T1: rr });
 });
+
+Deno.test('an older workout processed after a newer one of the same routine writes nothing', async () => {
+  // W2 (newer) already raised the targets; a queued retry of W1 must not put them back.
+  const s = setup({ workouts: [wk('W1', 1, 12), wk('W2', 2, 12, 82.5)], get: (p) => p.includes('workouts') ? wk('W1', 1, 12) : structuredClone(routine) });
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.calls.includes('xp'), true); // XP still counts
+  assertEquals(s.puts.length, 0);
+  assertEquals(s.d.tables.changes.length, 0);
+  assertEquals(s.d.tables.prompts.length, 0);
+});
+
+Deno.test('a newer workout of another routine does not block the write', async () => {
+  const other = { ...wk('W9', 5, 8), routine_id: 'R9' };
+  const s = setup({ workouts: [wk('W1', 1, 12), other], get: (p) => p.includes('workouts') ? wk('W1', 1, 12) : structuredClone(routine) });
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.puts.length, 1);
+});

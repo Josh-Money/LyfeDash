@@ -15,7 +15,7 @@ function ok<T>(r: { data: T; error: { message: string } | null }, what: string):
 }
 
 // Every row of a per-user table, paged past the 1000-row cap.
-async function allRows(d: Db, table: string, cols: string, uid: string): Promise<any[]> {
+export async function allRows(d: Db, table: string, cols: string, uid: string): Promise<any[]> {
   const out: any[] = [];
   for (let from = 0;; from += PAGE) {
     const rows = ok(await d.from(table).select(cols).eq('hevy_user_id', uid).order('id').range(from, from + PAGE - 1), `load ${table}`) as any[];

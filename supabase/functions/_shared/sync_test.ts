@@ -251,3 +251,26 @@ Deno.test('incrementalSync: RateLimited from the undo leaves events_since where 
   assertEquals(db.tables.users[0].events_since, '2026-05-01T00:00:00Z');
   assertEquals(db.tables.changes[0].undone_at, null);
 });
+
+Deno.test('incrementalSync: a new routine workout is queued as a webhook event; known, edited or ad-hoc ones are not', async () => {
+  const db = fakeDb({
+    users: [{ ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' }],
+    workouts: [{ hevy_user_id: 'u1', id: 'old', data: wk('old', '2026-04-01T10:00:00Z') }],
+    templates: [{ hevy_user_id: 'u1', id: 'T1', data: tpl('T1') }],
+    routines: [{ hevy_user_id: 'u1', id: 'r1', data: {}, enabled: true, seen_template_ids: ['T1'] }],
+    webhook_events: [{ workout_id: 'seen', hevy_user_id: 'u1', attempts: 0, processed_at: '2026-05-10T00:00:00Z' }],
+  });
+  const adhoc = { ...wk('adhoc', '2026-05-21T10:00:00Z'), routine_id: null };
+  const { hevy } = fakeHevy({
+    '/v1/workouts/events': () => ({ page_count: 1, events: [wk('new', '2026-05-20T10:00:00Z'), wk('old', '2026-04-01T10:00:00Z'), adhoc, wk('seen', '2026-05-10T10:00:00Z')].map((w) => ({ type: 'updated', workout: w })) }),
+    '/v1/routines': () => ({ page_count: 1, routines: [routine(['T1'])] }),
+  });
+  await incrementalSync('u1', deps(db, hevy));
+  const ev = db.tables.webhook_events;
+  assertEquals(ev.map((e) => e.workout_id).sort(), ['new', 'seen']);
+  assertEquals(ev.find((e) => e.workout_id === 'seen')!.processed_at, '2026-05-10T00:00:00Z'); // left alone
+  // the cron run then processes it
+  const done: string[] = [];
+  await runCron({ d: db, hevy, now: () => NOW, process: (_u, w) => (done.push(w), Promise.resolve()) });
+  assertEquals(done, ['new']);
+});

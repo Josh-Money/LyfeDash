@@ -76,11 +76,21 @@ Deno.test('401 refreshes and retries once', async () => {
   assertEquals(s.log, ['rate:ip', 'api:Bearer A1', 'claim', 'post-token', 'save', 'rate:ip', 'api:Bearer A2']);
 });
 
-Deno.test('refresh 400 forgets the user and throws Reauth', async () => {
+Deno.test('refresh 400 invalid_grant forgets the user and throws Reauth', async () => {
   const s = setup({ tokens: { access_token: 'A1', access_expires_at: at(10), refresh_token: 'R1', refreshing_until: null } });
-  await assertRejects(() => s.mk(() => json({}, 400)).get('/v1/x'), Reauth);
+  await assertRejects(() => s.mk(() => json({ error: 'invalid_grant' }, 400)).get('/v1/x'), Reauth);
   assert(s.log.includes('forget'));
 });
+
+for (const [status, body] of [[401, { error: 'invalid_client' }], [400, { error: 'invalid_request' }], [400, 'not json']] as const) {
+  Deno.test(`refresh ${status} ${JSON.stringify(body)} keeps the user and throws a plain error`, async () => {
+    const s = setup({ tokens: { access_token: 'A1', access_expires_at: at(10), refresh_token: 'R1', refreshing_until: null } });
+    const res = () => typeof body === 'string' ? new Response(body, { status }) : json(body, status);
+    const e = await assertRejects(() => s.mk(res).get('/v1/x'));
+    assert(!(e instanceof Reauth));
+    assert(!s.log.includes('forget'));
+  });
+}
 
 Deno.test('429 throws RateLimited', async () => {
   const s = setup();

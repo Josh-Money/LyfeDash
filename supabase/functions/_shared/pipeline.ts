@@ -42,13 +42,20 @@ export async function processWorkout(uid: string, workoutId: string, deps: Deps 
     if (!row.enabled) return;
 
     await write(d, h, uid, routineId, async (raw) => {
+      // Loaded under the routine claim, so a newer workout written meanwhile is seen. If a newer session of this
+      // routine exists (a queued retry, a late webhook, a back-dated log), it set the targets: planning from this
+      // one would write older targets over them. XP above still counts.
+      const workouts = await s.loadWorkouts(d, uid);
+      const start = Date.parse(workout.start_time);
+      if (workouts.some((w: any) => w.id !== workoutId && w.routine_id === routineId && Date.parse(w.start_time) > start)) return [];
+
       // Hevy wins: a range on the routine in Hevy replaces the stored one (LyfeDash clears it on its own writes).
       const merged = { ...(row.ranges ?? {}), ...rangesInHevy(raw) };
       if (JSON.stringify(merged) !== JSON.stringify(row.ranges ?? {})) {
         ok(await d.from('routines').update({ ranges: merged }).eq('hevy_user_id', uid).eq('id', routineId), 'save ranges');
       }
       const routine = withRanges(raw, merged);
-      const [workouts, templates] = await Promise.all([s.loadWorkouts(d, uid), s.loadTemplates(d, uid)]);
+      const templates = await s.loadTemplates(d, uid);
       const settings = ok(await d.from('exercise_settings').select('template_id, jump_kg, stall_reset_at').eq('hevy_user_id', uid), 'read settings') ?? [];
       const open = ok(await d.from('prompts').select('template_id').eq('hevy_user_id', uid).eq('routine_id', routineId).is('resolved_at', null), 'read prompts') ?? [];
       const plan = planRoutine({
