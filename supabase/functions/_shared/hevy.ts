@@ -135,7 +135,7 @@ export function hevy(
       r = await send(token);
     }
     if (r.status === 429) throw new RateLimited('hevy 429');
-    if (!r.ok) throw new Error(`hevy ${method} ${path} failed: ${r.status}`);
+    if (!r.ok) throw new Error(`hevy ${method} ${path} failed: ${r.status} ${(await r.text().catch(() => '')).slice(0, 300)}`); // Hevy's validation message, never a token
     const text = await r.text();
     return text ? JSON.parse(text) : null;
   }
