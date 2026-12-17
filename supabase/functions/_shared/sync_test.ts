@@ -1,7 +1,7 @@
-import { assert, assertEquals } from 'jsr:@std/assert';
+import { assert, assertEquals, assertRejects } from 'jsr:@std/assert';
 import { fakeDb } from './fake_db.ts';
 import { fullSync, incrementalSync, runCron, type Deps } from './sync.ts';
-import { Reauth } from './hevy.ts';
+import { RateLimited, Reauth } from './hevy.ts';
 
 const NOW = new Date('2026-06-01T12:00:00Z');
 const tpl = (id: string) => ({ id, title: 'T ' + id, type: 'weight_reps', primary_muscle_group: 'chest', secondary_muscle_groups: [], equipment: 'barbell', is_custom: false });
@@ -197,4 +197,57 @@ Deno.test('a failed sync clears sync_started_at so State.sync.running goes false
   assert(threw);
   assertEquals(db.tables.users[0].sync_started_at, null);
   assertEquals(db.tables.users[0].last_sync_at, '2026-05-31T00:00:00Z');
+});
+
+const delSetup = (extra: Record<string, any[]> = {}) => {
+  const diff = [{ exerciseIndex: 0, templateId: 'T1', setIndex: 0, before: {}, after: {} }];
+  const db = fakeDb({
+    users: [{ ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' }],
+    templates: [{ hevy_user_id: 'u1', id: 'T1', data: tpl('T1') }],
+    routines: [{ hevy_user_id: 'u1', id: 'r1', data: {}, enabled: true, seen_template_ids: ['T1'] }],
+    changes: [
+      { hevy_user_id: 'u1', id: 'c1', routine_id: 'r1', workout_id: 'gone', kind: 'target', summary: 'Bench up', diff, undone_at: null, created_at: '1' },
+      { hevy_user_id: 'u1', id: 'c2', routine_id: 'r1', workout_id: 'other', kind: 'target', summary: 'Other', diff, undone_at: null, created_at: '2' },
+      { hevy_user_id: 'u1', id: 'c3', routine_id: 'r1', workout_id: 'gone', kind: 'target', summary: 'Done', diff, undone_at: 'earlier', created_at: '3' },
+    ],
+    prompts: [
+      { id: 'p1', hevy_user_id: 'u1', kind: 'stall', routine_id: 'r1', template_id: 'T1', workout_id: 'gone', resolved_at: null },
+      { id: 'p2', hevy_user_id: 'u1', kind: 'new_exercise', routine_id: 'r1', template_id: 'T2', workout_id: null, resolved_at: null },
+    ],
+    xp_events: ['hit', 'pb', 'goal'].map((k) => ({ hevy_user_id: 'u1', key: k + ':gone', kind: k, workout_id: k === 'goal' ? null : 'gone' })),
+    ...extra,
+  });
+  const { hevy } = fakeHevy({
+    '/v1/workouts/events': () => ({ page_count: 1, events: [{ type: 'deleted', id: 'gone', deleted_at: '2026-05-21T00:00:00Z' }] }),
+    '/v1/routines': () => ({ page_count: 1, routines: [routine(['T1'])] }),
+  });
+  return { db, hevy };
+};
+
+Deno.test('incrementalSync: a deleted workout undoes its change, resolves its card, drops its hit/pb XP', async () => {
+  const { db, hevy } = delSetup();
+  const calls: any[] = [];
+  const write = (_d: any, _h: any, _u: any, rid: string, build: any, opts: any) => {
+    const g = build({});
+    calls.push({ rid, g, opts });
+    return Promise.resolve({ applied: g[0].changes, conflicts: [], rows: [], routine: {} });
+  };
+  await incrementalSync('u1', deps(db, hevy, { write: write as any }));
+  assertEquals(calls.length, 1); // c2 is another workout's, c3 already undone
+  assertEquals(calls[0].opts, { mode: 'undo' });
+  assertEquals([calls[0].g[0].summary, calls[0].g[0].undoOf], ['Undid (workout deleted): Bench up', 'c1']);
+  const ch = db.tables.changes;
+  assertEquals([ch[0].undone_at, ch[1].undone_at, ch[2].undone_at], [NOW.toISOString(), null, 'earlier']);
+  const p = db.tables.prompts;
+  assertEquals([p[0].resolved_at, p[0].resolution, p[1].resolved_at], [NOW.toISOString(), { dismissed: 'workout deleted' }, null]);
+  assertEquals(db.tables.xp_events.map((e) => e.kind), ['goal']);
+  assertEquals(db.tables.users[0].events_since, '2026-05-21T00:00:00Z');
+});
+
+Deno.test('incrementalSync: RateLimited from the undo leaves events_since where it was', async () => {
+  const { db, hevy } = delSetup();
+  const write = () => Promise.reject(new RateLimited('x'));
+  await assertRejects(() => incrementalSync('u1', deps(db, hevy, { write: write as any })), RateLimited);
+  assertEquals(db.tables.users[0].events_since, '2026-05-01T00:00:00Z');
+  assertEquals(db.tables.changes[0].undone_at, null);
 });

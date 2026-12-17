@@ -2,7 +2,7 @@ import { db as realDb, type Db } from '../_shared/db.ts';
 import { forgetUser } from '../_shared/forget.ts';
 import { hevy as realHevy, RateLimited, Reauth } from '../_shared/hevy.ts';
 import { json, preflight } from '../_shared/http.ts';
-import { Busy, type Group, writeRoutine as realWrite } from '../_shared/routine_write.ts';
+import { Busy, type Group, undoChange, writeRoutine as realWrite } from '../_shared/routine_write.ts';
 import { deleteSession, requireSession } from '../_shared/session.ts';
 import { incrementalSync as realSync } from '../_shared/sync.ts';
 import type { Hevy } from '../_shared/store.ts';
@@ -182,10 +182,8 @@ export function makeHandler(deps: Deps) {
     if (!c) throw bad('not_found', 404);
     if (c.kind === 'undo' || !c.diff?.length) throw bad('not_undoable');
     if (c.undone_at) throw bad('already_undone', 409, { conflicts: [] });
-    const r = await deps.writeRoutine(d, deps.hevy(uid), uid, c.routine_id,
-      () => [{ kind: 'undo', summary: `Undid: ${c.summary}`, changes: c.diff, undoOf: c.id }], { mode: 'undo' });
+    const r = await undoChange(d, deps.hevy(uid), uid, c, 'Undid', deps.writeRoutine, now);
     if (!r.applied.length) throw bad('conflict', 409, { conflicts: r.conflicts });
-    await update('changes', { undone_at: now().toISOString() }, { id });
   }
 
   async function setGoal(uid: string, body: any) {

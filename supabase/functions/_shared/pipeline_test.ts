@@ -69,6 +69,7 @@ Deno.test('stall opens one prompt, even when run twice', async () => {
   assertEquals(p.length, 1);
   assertEquals(p[0].payload.range, rr);
   assertEquals(p[0].payload.title, 'Bench');
+  assertEquals(p[0].workout_id, 'W4');
   assertEquals(s.puts.length, 0);
 });
 

@@ -61,7 +61,7 @@ export async function processWorkout(uid: string, workoutId: string, deps: Deps 
         if (p.status === 'stall') {
           const rr = workingSets(routine.exercises.find((e: any) => e.index === p.exerciseIndex)?.sets ?? []).find((x: any) => x.rep_range?.start != null && x.rep_range?.end != null)?.rep_range;
           const { error } = await d.from('prompts').insert({
-            hevy_user_id: uid, kind: 'stall', routine_id: routineId, template_id: p.templateId,
+            hevy_user_id: uid, kind: 'stall', routine_id: routineId, template_id: p.templateId, workout_id: workoutId,
             payload: { count: p.stall.count, deload: p.stall.deload, range: rr ? { start: rr.start, end: rr.end } : null, title: templates[p.templateId]?.title },
           });
           if (error && error.code !== '23505') throw new Error(`insert prompt: ${error.message}`); // 23505: already open

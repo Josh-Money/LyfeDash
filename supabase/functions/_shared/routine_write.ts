@@ -86,3 +86,17 @@ export async function writeRoutine(
     await d.rpc('release_routine', { p_uid: uid, p_routine_id: routineId });
   }
 }
+
+// The Undo button's write, shared with sync (a deleted workout undoes its changes). Marks undone_at when anything applied.
+export async function undoChange(
+  d: Db, h: Hevy, uid: string, c: any, label = 'Undid',
+  write: typeof writeRoutine = writeRoutine, now: () => Date = () => new Date(),
+): Promise<{ applied: Change[]; conflicts: Change[] }> {
+  const r = await write(d, h, uid, c.routine_id,
+    () => [{ kind: 'undo', summary: `${label}: ${c.summary}`, changes: c.diff, undoOf: c.id }], { mode: 'undo' });
+  if (r.applied.length) {
+    const u = await d.from('changes').update({ undone_at: now().toISOString() }).eq('id', c.id);
+    if (u.error) throw new Error(`update changes: ${u.error.message}`);
+  }
+  return { applied: r.applied, conflicts: r.conflicts };
+}
