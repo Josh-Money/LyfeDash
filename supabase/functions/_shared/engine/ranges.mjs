@@ -1,5 +1,5 @@
 // Rep-range inference and new-exercise detection. Pure: no clock, network or randomness.
-import { WORKING_TYPES, workingSets, isSupported, sessionsFor } from './common.mjs'
+import { WORKING_TYPES, isSupported } from './common.mjs'
 
 export const DEFAULT_RANGE = { start: 8, end: 12 }
 
@@ -18,18 +18,9 @@ export function needsRange(routineExercise, template) {
   return withRange.some((s) => s.rep_range.start !== start || s.rep_range.end !== end)
 }
 
+// Every suggested range is 8–12 (decided 2026-12-17); the user edits a row to change it.
 export function inferRange(templateId, workouts) {
-  const maxes = sessionsFor(workouts, templateId)
-    .map((s) => workingSets(s.sets).map((x) => x.reps))
-    .filter((r) => r.length)
-    .slice(0, 6)
-    .map((r) => Math.max(...r))
-    .sort((a, b) => a - b)
-  if (!maxes.length) return { ...DEFAULT_RANGE, basis: 'default' }
-  const n = maxes.length
-  const med = n % 2 ? maxes[(n - 1) / 2] : (maxes[n / 2 - 1] + maxes[n / 2]) / 2
-  const m = Math.round(med)
-  return { start: Math.max(1, m - 2), end: m + 2, basis: 'history' }
+  return { ...DEFAULT_RANGE, basis: 'default' }
 }
 
 export function setupCard(routine, workouts, templates) {

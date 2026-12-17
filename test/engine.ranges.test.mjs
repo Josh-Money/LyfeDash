@@ -24,23 +24,8 @@ const mk = (repsBySession) =>
 
 test('DEFAULT_RANGE is 8-12', () => assert.deepEqual(DEFAULT_RANGE, { start: 8, end: 12 }))
 
-test('inferRange: odd count median', () => {
-  // session maxes 10, 12, 8 -> median 10
-  assert.deepEqual(inferRange('T', mk([[10, 9], [12], [8]])), { start: 8, end: 12, basis: 'history' })
-})
-
-test('inferRange: even count median rounds with Math.round', () => {
-  // maxes 9, 10 -> 9.5 -> 10
-  assert.deepEqual(inferRange('T', mk([[9], [10]])), { start: 8, end: 12, basis: 'history' })
-})
-
-test('inferRange: only the last 6 sessions count', () => {
-  const ws = mk([[10], [10], [10], [10], [10], [10], [30], [30], [30]])
-  assert.deepEqual(inferRange('T', ws), { start: 8, end: 12, basis: 'history' })
-})
-
-test('inferRange: start floors at 1', () => {
-  assert.deepEqual(inferRange('T', mk([[2]])), { start: 1, end: 4, basis: 'history' })
+test('inferRange: always 8–12, whatever the history', () => {
+  assert.deepEqual(inferRange('T', mk([[10, 9], [14], [6]])), { start: 8, end: 12, basis: 'default' })
 })
 
 test('inferRange: no sessions gives default basis', () => {
@@ -73,7 +58,7 @@ test('setupCard: Incline DB row is history 8-12 after w-push-3', () => {
   assert.equal(row.templateId, 'T-INCDB')
   assert.equal(row.exerciseIndex, 1)
   assert.equal(row.title, 'Incline Bench Press (Dumbbell)')
-  assert.deepEqual([row.start, row.end, row.basis], [8, 12, 'history'])
+  assert.deepEqual([row.start, row.end, row.basis], [8, 12, 'default'])
 })
 
 test('newExercises: Lateral Raise is new to legs; inferRange defaults', () => {
