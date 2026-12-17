@@ -115,7 +115,8 @@ export function buildSeed(now = new Date()) {
   const latRange = { start: 10, end: 15 };
   const [{ targets: latTargets }] = setupPlan({ routine: withRanges(push, { [tid('lat')]: latRange }), workouts: all, templates: tpls, exerciseSettings: {}, templateIds: [tid('lat')] });
   const rangeChange = changesFromTargets(push, latIdx, tid('lat'), latTargets);
-  push = withRanges(apply(push, rangeChange, 'forward'), { [tid('lat')]: latRange });
+  const pushRaw = apply(push, rangeChange, 'forward'); // what Hevy holds: changes are built against this
+  push = withRanges(pushRaw, { [tid('lat')]: latRange });
   const mk = (id, kind, w, routine, summary, diff, createdAt, extra = {}) => ({
     id, routine_id: routine, workout_id: w ? w.id : null, kind, summary, diff, conflicts: [], created_at: createdAt, undone_at: null, undo_of: null, ...extra,
   });
@@ -126,9 +127,9 @@ export function buildSeed(now = new Date()) {
   const exerciseSettings = { [tid('lat')]: { jump_kg: 2, stall_reset_at: null } };
   let legs = routineOf('legs', legsW, { squat: 1, rdl: 1, press: 1, calf: 1, raise: 1 });
   const applied = {};
-  for (const [kind, routine, w] of [['push', push, pushW], ['legs', legs, legsW]]) {
+  for (const [kind, routine, w, raw] of [['push', push, pushW, pushRaw], ['legs', legs, legsW, legs]]) {
     const { plans } = planRoutine({ routine, workout: w, workouts: all, templates: tpls, exerciseSettings, openPromptTemplateIds: [tid('fly')] });
-    let cur = routine;
+    let cur = raw;
     plans.forEach((p, n) => {
       if (p.status === 'stall') {
         const ex = routine.exercises[p.exerciseIndex];
@@ -171,7 +172,7 @@ export function buildSeed(now = new Date()) {
     workouts: all,
     templates: tpls,
     routines: [
-      { id: 'demo-r-push', title: ROUTINES.push, enabled: true, data: applied.push, lastPerformed: last('push') },
+      { id: 'demo-r-push', title: ROUTINES.push, enabled: true, data: withRanges(applied.push, { [tid('lat')]: latRange }), lastPerformed: last('push') },
       { id: 'demo-r-pull', title: ROUTINES.pull, enabled: false, data: pull, lastPerformed: last('pull') },
       { id: 'demo-r-legs', title: ROUTINES.legs, enabled: true, data: applied.legs, lastPerformed: last('legs') },
     ],

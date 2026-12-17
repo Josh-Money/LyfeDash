@@ -158,13 +158,13 @@ export function deloadSummary(routineExercise, template, targets) {
 
 // Starting targets for an exercise whose range was just set: plan from the newest session as if
 // it had just ended; otherwise last session's reps clamped into the range, routine weight kept.
-export function setupTargets({ routineExercise, exerciseIndex, template, sessions, override }) {
+export function setupTargets({ routineExercise, exerciseIndex, template, sessions, override, stallResetAt = null }) {
   if (!isSupported(template)) return []
   const { range } = rangeOf(routineExercise)
   if (!range) return []
   const p = planExercise({
     routineExercise, exerciseIndex, template, sessions, override,
-    stallResetAt: null, workoutId: sessions?.[0]?.workoutId, seenBefore: false, openPrompt: false,
+    stallResetAt, workoutId: sessions?.[0]?.workoutId, seenBefore: false, openPrompt: false,
   })
   if (p.status === 'progress' || p.status === 'add_weight') return p.targets
   const P = workingSets(sessions?.[0]?.sets)
@@ -188,6 +188,7 @@ export function setupPlan({ routine, workouts, templates, exerciseSettings, temp
     const targets = setupTargets({
       routineExercise: e, exerciseIndex, template: templates[id],
       sessions: sessionsFor(workouts, id), override: (exerciseSettings && exerciseSettings[id]) || null,
+      stallResetAt: (exerciseSettings && exerciseSettings[id] && exerciseSettings[id].stall_reset_at) || null,
     })
     out.push({ exerciseIndex, templateId: id, targets })
   })

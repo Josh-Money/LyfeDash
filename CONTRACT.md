@@ -229,7 +229,7 @@ export function needsRange(routineExercise, template) // supported template AND 
 export function inferRange(templateId, workouts)      // { start, end, basis: 'history' | 'default' }
 export function setupCard(routine, workouts, templates) // { routineId, title, rows: [{ exerciseIndex, templateId, title, start, end, basis }] } rows only for needsRange
 export function newExercises(routine, seenTemplateIds, templates) // templateIds now in routine, not in seen, and needsRange
-export function rangeTargets(routineExercise, range)  // [{ setIndex, rep_range: {start, end} }] for every working-type set
+// rangeTargets: removed in Wave 5 option B (see the last section)
 ```
 
 **`inferRange`:**
@@ -242,7 +242,7 @@ export function rangeTargets(routineExercise, range)  // [{ setIndex, rep_range:
 ```js
 export function toPutBody(routineGet)        // exact PUT shape; see mapping
 export function changesFromPlan(routineGet, plan)   // Change[] for add_weight/progress targets, only where a value differs
-export function changesFromRanges(routineGet, exerciseIndex, templateId, rangeTargets) // Change[]
+// changesFromRanges: removed in Wave 5 option B; ranges are stored in LyfeDash, Hevy gets fixed reps
 export function changesFromTargets(routineGet, exerciseIndex, templateId, targets) // Change[] (used for deload)
 export function applyChanges(routineGet, changes, mode /* 'forward' | 'undo' */) -> { body, applied: Change[], conflicts: Change[] }
 ```
@@ -377,8 +377,8 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 | Route | Does |
 |---|---|
 | `GET /api/state` | `State` (below) |
-| `POST /api/routines/:id/setup` `{ enabled: bool, ranges?: { [exerciseIndex]: {start, end} } }` | When `enabled`, re-reads the routine and writes the confirmed ranges (`changesFromRanges`, kind `range`) in one PUT. Sets `enabled` and resolves the `range_setup` prompt. `enabled:false` just resolves the prompt and keeps the routine off |
-| `POST /api/prompts/:id` `{ choice: 'deload' \| 'hold' \| 'range', range? }` | **stall:** deload writes the deload targets (kind `deload`); hold writes nothing (kind `hold`, `diff []`); range writes the new range (kind `range`). Every choice sets `exercise_settings.stall_reset_at = now()`. **new_exercise:** `range` only. Resolves the prompt |
+| `POST /api/routines/:id/setup` `{ enabled: bool, ranges?: { [exerciseIndex]: {start, end} } }` | When `enabled`, re-reads the routine and stores the confirmed ranges and writes starting targets (kind `range`) in one PUT; see Wave 5 option B. Sets `enabled` and resolves the `range_setup` prompt. `enabled:false` just resolves the prompt and keeps the routine off |
+| `POST /api/prompts/:id` `{ choice: 'deload' \| 'hold' \| 'range', range? }` | **stall:** deload writes the deload targets (kind `deload`); hold writes nothing (kind `hold`, `diff []`); range stores the new range and writes starting targets (kind `range`, Wave 5 option B). Every choice sets `exercise_settings.stall_reset_at = now()`. **new_exercise:** `range` only. Resolves the prompt |
 | `POST /api/changes/:id/undo` | Re-reads, `applyChanges(undo)`, PUTs, inserts kind `undo` with `undo_of`, and sets `undone_at`. Returns `409 {conflicts}` if nothing could apply |
 | `POST /api/exercises/:templateId` `{ jump_kg: number \| null }` | Per-exercise jump override (combined kg) |
 | `PUT /api/goal` `{ goal }` | Goal 2–7. Upserts `{ goal, fromWeek: next Monday }` into `goal_history` (same `fromWeek` replaces) |
