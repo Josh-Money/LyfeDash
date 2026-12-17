@@ -333,7 +333,8 @@ All `hevy_user_id` columns reference `users on delete cascade`.
   3. **Saves the new refresh + access token, then** uses them.
 - A 401 triggers one refresh and one retry.
 - A 429 throws `RateLimited`.
-- A refresh rejected with 400/401 deletes all the user's data (the `users` row, which cascades, plus their `rate_windows` keys; shared as `_shared/forget.ts` `forgetUser`) and throws `Reauth`. Callers treat `Reauth` as "user gone": cron skips the user, the webhook returns 200 and records nothing.
+- A refresh rejected with 400/401 **and body `error: "invalid_grant"`** deletes all the user's data (the `users` row, which cascades, plus their `rate_windows` keys; shared as `_shared/forget.ts` `forgetUser`) and throws `Reauth`. Callers treat `Reauth` as "user gone": cron skips the user, the webhook returns 200 and records nothing. Any other 400/401 (e.g. `invalid_client` from a wrong secret) is a plain error and erases nothing (audit fix, 2026-12-17).
+- Every Hevy GET has a 20 s timeout. Routine PUTs have none: a PUT that timed out after Hevy applied it would leave no `changes` row.
 
 **`oauth`:**
 - `GET /oauth/start` stores a random `state` and returns a 302 to the authorize URL.
@@ -357,19 +358,20 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 2. If `routine_id` is null, or the routine is not `enabled`, stop.
    - If the routine is not in `routines` at all (created in Hevy after the last sync), GET it, save it off, open its `range_setup` card and stop (same as on first connect).
 3. Claim the routine (see "Routine writes are serialized"), then **re-read it** (GET) and save it to `routines`.
+   - Still under the claim, if a stored workout of the same routine started later than this one, stop: that session already set the targets (a queued retry, a late webhook or a back-dated log must not write older targets over them). XP from step 1 stands (audit fix, 2026-12-17).
 4. Run `planRoutine`. For each `stall` plan, open a `stall` prompt with `payload = { count, deload, range:{start, end}, title }`.
 5. Build changes for each `add_weight`/`progress` plan, then `applyChanges(forward)` on the fresh GET.
 6. If any change applied, PUT, and insert one `changes` row per exercise with kind `target`, its summary, `diff` and `conflicts`.
 - On `RateLimited`, insert into `pending_writes` with `next_try_at = now()+5 min`. The sync retries it.
 
 **`sync` (cron):**
-- It runs every 3 hours **(Claude decision)**, at a minute picked at random (1–59) when the cron job is created, never on the hour. For each user it does an incremental sync, then retries due `pending_writes`, then re-runs `processWorkout` for every `webhook_events` row with `processed_at` null, `attempts < 5` and `claimed_until` null or past (claiming it the same way). A transient failure is retried, never skipped for good.
+- It runs every 3 hours **(Claude decision)**, at a minute picked at random (1–59) when the cron job is created, never on the hour. Users go least recently synced first (`last_sync_at` ascending, nulls first). No new user, pending write or webhook event is started once 100 s have passed (edge functions stop at 150 s); the next run carries on. For each user it does an incremental sync, then retries due `pending_writes`, then re-runs `processWorkout` for every `webhook_events` row with `processed_at` null, `attempts < 5` and `claimed_until` null or past (claiming it the same way). A transient failure is retried, never skipped for good.
 - Every sync sets `sync_started_at` when it starts and `last_sync_at` when it ends.
 - **Full sync** (first connect): every page of `/v1/workouts`, every page of `/v1/routines`, then the templates referenced.
   - Templates are fetched by id from `/v1/exercise_templates/{id}` for custom ones, and from the paged list otherwise. The implementer picks the cheaper option and documents it.
   - Then it inserts `eventsFor` over all workouts (no `workoutIds` limit) into `xp_events`. This is the full history replay.
   - Then it sets `events_since` to the newest workout `updated_at`.
-- **Incremental sync:** `/v1/workouts/events?since=events_since` pages; then `/v1/routines` (to spot new exercises and Hevy-side edits). For `updated` events it upserts the workout and inserts `eventsFor` limited to those ids. For `deleted` events it deletes the workout row; its XP rows stay.
+- **Incremental sync:** `/v1/workouts/events?since=events_since` pages; then `/v1/routines` (to spot new exercises and Hevy-side edits). For `updated` events it upserts the workout and inserts `eventsFor` limited to those ids. A workout with a `routine_id` that was not stored yet means its webhook never came: before the upsert it gets a `webhook_events` row (`on conflict do nothing`), which the cron's webhook retry then processes. For `deleted` events it deletes the workout row and any unprocessed `webhook_events` row for it (XP: see "deleting a workout" below).
 - Every sync, for each enabled routine, runs `newExercises` against `seen_template_ids`. It opens a `new_exercise` prompt for each new template, with payload `{ suggestion: inferRange(...), title }`. It sets `seen_template_ids` to the routine's current list.
 - After the first full sync, it opens one `range_setup` prompt for **every** routine, with payload = `setupCard(...)` (its `rows` may be empty), and sets `seen_template_ids`. All routines start off.
 - Once `first_sync_at` is set, a routine listed by `/v1/routines` that is not yet in `routines` gets the same `range_setup` card, saved off, with `seen_template_ids` set. A routine already known (e.g. via the webhook) opens none.
@@ -383,7 +385,7 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 | `POST /api/changes/:id/undo` | Re-reads, `applyChanges(undo)`, PUTs, inserts kind `undo` with `undo_of`, and sets `undone_at`. Returns `409 {conflicts}` if nothing could apply |
 | `POST /api/exercises/:templateId` `{ jump_kg: number \| null }` | Per-exercise jump override (combined kg) |
 | `PUT /api/goal` `{ goal }` | Goal 2–7. Upserts `{ goal, fromWeek: next Monday }` into `goal_history` (same `fromWeek` replaces) |
-| `POST /api/shop/buy` `{ id }` | `409` if it is already owned or `balance < price`. Otherwise it adds the id to `cosmetics.owned` |
+| `POST /api/shop/buy` `{ id }` | `409` if it is already owned or `balance < price`. Otherwise it adds the id to `cosmetics.owned` and answers with the State built once with it. Buy and equip write with compare-and-set on the `cosmetics` read, retrying up to 3 times, then `503 busy` |
 | `POST /api/shop/equip` `{ gainlingId, slot, id \| null }` | `id` must be owned and fit `slot`. `null` unequips |
 | `PUT /api/profile` `{ tz }` | Sets `users.tz`; must be a zone `Intl` accepts |
 | `POST /api/sync` | Incremental sync now. At most once per 60 s per user; otherwise `429` |
