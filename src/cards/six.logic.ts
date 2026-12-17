@@ -11,6 +11,6 @@ export const viewForm = (g: Pick<Gainling, 'legend' | 'form'>) => (g.legend ? 'l
 
 // Before the first sync: all six at level 1.
 export const waiting = (): Gainling[] => GAINLINGS.map((g) => ({
-  id: g.id, name: g.name, label: g.label, xp: 0, level: 1, stripes: 0, form: 'scrawny', legend: false, mood: 'ok', xpForLevel: 0, xpForNext: xpForLevel(2),
+  id: g.id, name: g.name, label: g.label, xp: 0, level: 1, stripes: 0, form: 'scrawny', legend: false, mood: 'ok', lastTrainedAt: null, bg: 'gym', xpForLevel: 0, xpForNext: xpForLevel(2),
   setsThisWeek: 0, setsLastWeek: 0, topLifts: [], equipped: {},
 }));

@@ -1,7 +1,7 @@
 // Shapes from CONTRACT.md ("Front end", "Gainlings", "Wave 4 seams") and the demo seed.
 export type GainlingId = 'chest' | 'back' | 'shoulders' | 'arms' | 'legs' | 'core';
 export type Form = 'scrawny' | 'toned' | 'buff' | 'swole';
-export type Mood = 'tired' | 'ok';
+export type Mood = 'tired' | 'ok' | 'weak'; // tired = recovering (trained in the last 48h), weak = neglected (nothing for 7 days)
 export type OnboardingStep = 'grow' | 'goal' | 'routines';
 export type Slot = 'head' | 'face' | 'neck' | 'hands' | 'back';
 
@@ -16,7 +16,7 @@ export interface HevyTemplate {
 }
 
 export interface Gainling {
-  id: GainlingId; name: string; label: string; xp: number; level: number; form: Form; legend: boolean; mood: Mood;
+  id: GainlingId; name: string; label: string; xp: number; level: number; form: Form; legend: boolean; mood: Mood; lastTrainedAt: string | null; bg: string;
   stripes: number; xpForLevel: number; xpForNext: number | null; setsThisWeek: number; setsLastWeek: number;
   topLifts: { templateId: string; title: string; best: { value: number; unit: 'kg' | 'reps' } }[];
   equipped: Partial<Record<Slot, string>>;
@@ -26,7 +26,7 @@ export interface Gainlings {
   gainlings: Gainling[]; goal: number; nextGoal: number | null; streak: number; sessionsThisWeek: number; volumeThisWeek: number;
   gains: { balance: number; earned: number; spent: number }; owned: string[]; milestones: Milestone[];
 }
-export interface XpEvent { kind: 'hit' | 'pb' | 'goal' | 'milestone' | 'first'; gainlingId: GainlingId | null; xp: number; gains: number; at: string }
+export interface XpEvent { kind: 'hit' | 'pb' | 'goal' | 'milestone' | 'first' | 'workout' | 'welcome'; gainlingId: GainlingId | null; xp: number; gains: number; at: string; key?: string; workoutId?: string | null }
 
 export interface RangeRow { exerciseIndex: number; templateId: string; title: string; start: number; end: number; basis: string }
 export interface Prompt {

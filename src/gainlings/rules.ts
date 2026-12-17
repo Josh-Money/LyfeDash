@@ -12,6 +12,21 @@ export const GAINLINGS: { id: GainlingId; name: string; label: string }[] = [
   { id: 'legs', name: 'Quadzilla', label: 'Legs' }, { id: 'core', name: 'Abby', label: 'Abs' },
 ];
 
+/** Nag shown on a Weak Gainling (nothing trained for 7 days). */
+export const WEAK_LINE: Record<GainlingId, string> = {
+  chest: "Chesty's pecs are filing a missing-persons report.",
+  back: 'Wingman is forgetting which way his wings go.',
+  shoulders: 'Boulder has gone a bit pebble.',
+  arms: "Guns are out of ammo. Rolled-up sleeves don't count.",
+  legs: "Skipping leg day again? Quadzilla's knees are shaking.",
+  core: "Abby can't find her abs. Neither can you.",
+};
+/** 'Trained today' / '1 day ago' for the Recovering line. */
+export const agoText = (iso: string | null, now = Date.now()) => {
+  const d = iso ? Math.floor((now - Date.parse(iso)) / 864e5) : -1;
+  return d < 0 ? '' : d === 0 ? 'today' : d === 1 ? '1 day ago' : d + ' days ago';
+};
+
 export const xpForLevel = (L: number) => 3 * (L - 1) * (L - 1);
 // Form starts at levels 1, 4, 6, 9 (legend is a flag from the server, after level 12). Same as formForLevel in xp.mjs.
 const FORM_START = [1, 4, 6, 9];

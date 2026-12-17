@@ -2,8 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { buy, equip, setGoal } from '@/lib/data';
 import { Gainling, PixelIcon } from '@/gainlings/Gainling';
-import { GOAL_MAX, GOAL_MIN, SLOTS } from '@/gainlings/rules';
-import { accessories, meta, renderGym } from '@/gainlings/sprites';
+import { agoText, GOAL_MAX, GOAL_MIN, SLOTS, WEAK_LINE } from '@/gainlings/rules';
+import { accessories, backgrounds, meta, renderScene } from '@/gainlings/sprites';
 import { Dialog } from '@/components/Dialog';
 import { Icon } from '@/components/Icons';
 import { errText, type Ctx } from './ctx';
@@ -12,12 +12,17 @@ import type { GainlingId } from '@/lib/types';
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
+/** A pixel-art backdrop on a canvas; fills its parent box (or `className` size). Stage and thumbnail share one 48x27 grid, so the stage is the preview scaled up. */
+function Scene({ id, big, className }: { id: string; big?: boolean; className?: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => { if (ref.current) try { renderScene(ref.current, id, { width: 48, height: 27, scale: big ? 12 : 3 }); } catch { /* ignore */ } }, [id, big]);
+  return <canvas ref={ref} aria-hidden="true" className={className} style={{ imageRendering: 'pixelated' }} />;
+}
+
 export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: GainlingId; setDressId: (id: GainlingId) => void }) {
   const G = ctx.state.gainlings;
   const [shop, setShop] = useState(false), [wardrobe, setWardrobe] = useState(false);
   const [err, setErr] = useState(''), [live, setLive] = useState('');
-  const gym = useRef<HTMLCanvasElement>(null);
-  useEffect(() => { if (gym.current) try { renderGym(gym.current, { width: 160, height: 90, scale: 4 }); } catch { /* ignore */ } }, []);
 
   const g = G.gainlings.find((x) => x.id === dressId) || G.gainlings[0];
   const announce = (m: string) => { setLive(''); setTimeout(() => setLive(m), 30); };
@@ -31,79 +36,117 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
   const own = groups.map(([s, l]) => [s, l.filter((a) => G.owned.includes(a.id))] as const).filter((x) => x[1].length);
   
   return (
-    <section className="card" aria-labelledby="sq-h">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 id="sq-h" className="h-pixel !mb-0 !text-2xl">Gainlings</h2>
-        <p className="flex items-center gap-1 font-semibold tabular-nums" aria-label={G.gains.balance + ' Gains'}><PixelIcon name="gains" size={28} />{G.gains.balance} <span className="text-sm font-medium text-muted">Gains</span></p>
+    <div className="grid gap-3" aria-labelledby="sq-h" role="region">
+      <div className="flex items-center justify-between gap-2 px-1">
+        <h2 id="sq-h" data-bg-text className="font-pixel text-3xl leading-tight">Gainlings</h2>
       </div>
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:flex sm:justify-end">
-        <button type="button" className="btn" onClick={() => setWardrobe(true)}><Icon name="wardrobe" size={20} />Wardrobe</button>
-        <button type="button" className="btn" onClick={() => setShop(true)}><Icon name="shop" size={20} />Shop</button>
-      </div>
-      {err && !shop && !wardrobe && <p role="alert" className="err mb-2">{err}</p>}
-      <div className="grid gap-4 md:grid-cols-2">
-        <section className="border-2 border-line p-3" aria-labelledby="sq-name">
-          <div className="relative mx-auto aspect-video w-full overflow-hidden border-2 border-line">
-            <canvas ref={gym} aria-hidden="true" className="absolute inset-0 size-full" style={{ imageRendering: 'pixelated' }} />
-            <Gainling type={g.id} form={viewForm(g)} mood={g.mood === 'tired' ? 'tired' : 'happy'} equipped={g.equipped} stripes={stripesOf(g)} size={140} className="absolute bottom-1 left-1/2 -translate-x-1/2" />
-          </div>
-          <h3 id="sq-name" className="mt-2">{g.name} <span className="chip" style={{ background: meta[g.id].color, color: '#14102b' }}>{viewForm(g)}</span>{g.mood === 'tired' && <span className="chip ml-1">tired</span>}</h3>
-          <p className="muted">{g.label} · LV {g.level} · {xpText(g)}</p>
-          <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Who to dress">
-            {G.gainlings.map((x) => (
-              <button key={x.id} type="button" className="btn min-h-9 text-sm" aria-pressed={x.id === dressId} style={x.id === dressId ? { background: meta[x.id].color, color: '#14102b' } : undefined}
-                onClick={() => { setDressId(x.id); announce('Dressing ' + x.name + '.'); }}>{x.name}</button>
-            ))}
-          </div>
-        </section>
-        <div className="grid content-start gap-4">
-          <section className="border-2 border-line p-3" aria-labelledby="sq-week">
-            <h3 id="sq-week">This week</h3>
-            <div className="flex justify-between"><span><b className="text-2xl font-semibold tabular-nums">{n}</b>/{G.goal} sessions</span><span className="muted">{n >= G.goal ? 'Goal hit' : (G.goal - n) + ' to go'}</span></div>
-            <div className="my-2 flex gap-1" aria-hidden="true">{Array.from({ length: G.goal }, (_, i) => <i key={i} className={'h-3 flex-1 border-2 border-line ' + (i < done ? 'bg-lime' : 'bg-track')} />)}</div>
-            <div className="flex items-center gap-2" role="group" aria-labelledby="sq-goal">
-              <span id="sq-goal" className="mr-auto">Weekly goal</span>
-              <button type="button" className="btn size-10 !px-0" aria-label="Lower weekly goal" disabled={shown <= GOAL_MIN} onClick={() => go(setGoal(shown - 1), 'Weekly goal updated. It applies from Monday.')}>−</button>
-              <output aria-live="polite" className="w-6 text-center text-lg font-semibold tabular-nums">{shown}</output>
-              <button type="button" className="btn size-10 !px-0" aria-label="Raise weekly goal" disabled={shown >= GOAL_MAX} onClick={() => go(setGoal(shown + 1), 'Weekly goal updated. It applies from Monday.')}>+</button>
-            </div>
-            <p className="muted mt-1">Changes apply from Monday.</p>
-            {G.nextGoal != null && <p className="mt-1 text-sm">{G.nextGoal} a week from Monday (this week stays {G.goal}). <button type="button" className="underline" onClick={() => go(setGoal(G.goal), 'Weekly goal updated. It applies from Monday.')}>Keep {G.goal}</button></p>}
-          </section>
-          <section className="border-2 border-line p-3" aria-labelledby="sq-miles">
-            <h3 id="sq-miles" className="mb-1">Milestones</h3>
-            <ul>{G.milestones.map((m) => (
-              <li key={m.id} className={'flex items-center gap-2 border-t-2 border-dash py-1 first:border-0 ' + (m.earned ? '' : 'opacity-70')}>
-                <PixelIcon name={m.earned ? 'trophy' : 'lock'} size={24} />
-                <span className="min-w-0 flex-1">{m.name}<span className="muted block">{m.earned ? 'Earned' : m.progress + '/' + m.at + (m.kind === 'volume' ? ' t' : '')}</span></span>
-                <span className="font-semibold tabular-nums">+{m.reward}<span className="sr-only"> Gains</span></span>
-              </li>))}
-            </ul>
-          </section>
+      {err && !shop && !wardrobe && <p role="alert" className="err px-1">{err}</p>}
+      <section className="glass min-w-0 rounded-[32px] p-2" aria-labelledby="sq-name">
+        <div className="relative mx-auto aspect-video w-full overflow-hidden rounded-[24px]">
+          <Scene id={g.bg || 'gym'} big className="absolute inset-0 size-full" />
+          <Gainling type={g.id} form={viewForm(g)} mood={g.mood === 'ok' ? 'happy' : g.mood} equipped={g.equipped} stripes={stripesOf(g)} size={140} className="absolute bottom-1 left-1/2 -translate-x-1/2" />
         </div>
+        <div className="flex flex-wrap items-center gap-2 px-2 pb-1 pt-2.5">
+          <h3 id="sq-name" className="font-pixel text-[22px] font-normal leading-tight">{g.name}</h3>
+          <span className="chip" style={{ background: meta[g.id].color, color: '#14102b' }}>{viewForm(g)} · LV <span className="font-num text-[.85em]">{g.level}</span></span>
+          {g.mood !== 'ok' && <span className={'chip ' + (g.mood === 'tired' ? 'chip-rec' : 'chip-weak')}>{g.mood === 'tired' ? 'Recovering' : 'Weak'}</span>}
+          <button type="button" className="btn btn-primary ml-auto min-h-9 text-sm" onClick={() => setWardrobe(true)}><Icon name="wardrobe" size={18} />Dress up</button>
+        </div>
+        <p className="muted px-2">{g.label} · <span className="font-num text-[.85em]">{xpText(g)}</span>{g.mood === 'tired' ? ' · Recovering: trained ' + agoText(g.lastTrainedAt) : ''}</p>
+        {g.mood === 'weak' && <p className="px-2 font-semibold">{WEAK_LINE[g.id]}</p>}
+        <div className="mt-2 flex flex-wrap gap-2 px-1 pb-1" role="group" aria-label="Who to dress">
+          {G.gainlings.map((x) => (
+            <button key={x.id} type="button" className="btn min-h-9 text-sm" aria-pressed={x.id === dressId} style={x.id === dressId ? { background: meta[x.id].color, color: '#14102b' } : undefined}
+              onClick={() => { setDressId(x.id); announce('Dressing ' + x.name + '.'); }}>{x.name}</button>
+          ))}
+        </div>
+      </section>
+
+      <section className="card !rounded-[26px]" role="group" aria-label={'Background for ' + g.name}>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h3 className="px-0.5 text-sm">Background</h3>
+          <button type="button" className="btn min-h-9 text-sm" onClick={() => setShop(true)}><Icon name="shop" size={18} />Shop</button>
+        </div>
+        <ul className="flex gap-2 overflow-x-auto p-1">{backgrounds.map((b) => {
+          const has = G.owned.includes(b.id), on = (g.bg || 'gym') === b.id;
+          return (
+            <li key={b.id} className="w-24 shrink-0">
+              <button type="button" aria-pressed={on} aria-label={has ? (on ? b.name + ', selected' : 'Use ' + b.name) : `${b.name}, ${b.price} Gains. Open shop`}
+                onClick={() => has ? go(equip(dressId, 'bg', b.id), b.name + ' background set.') : setShop(true)}
+                className="flex w-full flex-col items-center gap-1 p-0">
+                <Scene id={b.id} className={'block aspect-video w-full rounded-[14px] ' + (on ? 'outline outline-[3px] outline-offset-2 outline-ink ' : '') + (has ? '' : 'opacity-60')} />
+                <span className="flex items-center gap-1 text-[11px] font-semibold">{has ? (on ? 'On' : b.name) : <><PixelIcon name="gains" size={12} /><span className="font-num">{b.price}</span></>}</span>
+              </button>
+            </li>);
+        })}</ul>
+      </section>
+
+      <div className="grid gap-3 md:grid-cols-2">
+        <section className="card !rounded-[26px]" aria-labelledby="sq-week">
+          <h3 id="sq-week" className="text-sm">This week</h3>
+          <div className="flex items-baseline justify-between"><span><b className="font-num text-2xl font-normal">{n}</b>/<span className="font-num text-[.85em]">{G.goal}</span> sessions</span><span className="muted">{n >= G.goal ? 'Goal hit' : <><span className="font-num text-[.85em]">{G.goal - n}</span> to go</>}</span></div>
+          <div className="my-2 flex gap-1" aria-hidden="true">{Array.from({ length: G.goal }, (_, i) => <i key={i} className={'h-3 flex-1 rounded-full ' + (i < done ? 'bg-lime shadow-[inset_0_-2px_0_#7fc42e]' : 'bg-ink/10')} />)}</div>
+          <div className="flex items-center gap-2" role="group" aria-labelledby="sq-goal">
+            <span id="sq-goal" className="mr-auto">Weekly goal</span>
+            <button type="button" className="btn size-10 !rounded-full !px-0" aria-label="Lower weekly goal" disabled={shown <= GOAL_MIN} onClick={() => go(setGoal(shown - 1), 'Weekly goal updated. It applies from Monday.')}>−</button>
+            <output aria-live="polite" className="font-num w-6 text-center text-lg">{shown}</output>
+            <button type="button" className="btn size-10 !rounded-full !px-0" aria-label="Raise weekly goal" disabled={shown >= GOAL_MAX} onClick={() => go(setGoal(shown + 1), 'Weekly goal updated. It applies from Monday.')}>+</button>
+          </div>
+          <p className="muted mt-1">Changes apply from Monday.</p>
+          {G.nextGoal != null && <p className="mt-1 text-sm"><span className="font-num text-[.85em]">{G.nextGoal}</span> a week from Monday (this week stays <span className="font-num text-[.85em]">{G.goal}</span>). <button type="button" className="underline" onClick={() => go(setGoal(G.goal), 'Weekly goal updated. It applies from Monday.')}>Keep {G.goal}</button></p>}
+        </section>
+        <section className="card !rounded-[26px]" aria-labelledby="sq-miles">
+          <h3 id="sq-miles" className="mb-1 text-sm">Milestones</h3>
+          <ul>{G.milestones.map((m) => (
+            <li key={m.id} className={'flex items-center gap-2.5 border-t border-ink/10 py-2 first:border-0 ' + (m.earned ? '' : 'opacity-70')}>
+              <PixelIcon name={m.earned ? 'trophy' : 'lock'} size={24} />
+              <span className="min-w-0 flex-1">{m.name}<span className="muted block text-xs">{m.earned ? 'Earned' : <><span className="font-num">{m.progress}/{m.at}</span>{m.kind === 'volume' ? ' t' : ''}</>}</span></span>
+              <span className="flex items-center gap-1 rounded-full bg-[#ffd23f]/35 py-0.5 pl-1.5 pr-2.5"><PixelIcon name="gains" size={18} /><span className="font-num text-[13px]">+{m.reward}</span><span className="sr-only"> Gains</span></span>
+            </li>))}
+          </ul>
+        </section>
       </div>
       {shop && (
         <Dialog label="sq-shop-h" onClose={() => setShop(false)}>
-          <div className="mb-3 sticky -top-5 z-10 -mx-5 -mt-5 flex items-center justify-between gap-2 border-b-2 border-dash bg-card px-5 pt-5 pb-2">
+          <div className="mb-3 sticky -top-5 z-10 -mx-5 -mt-5 flex items-center justify-between gap-2 bg-card/85 px-5 pt-5 pb-2 backdrop-blur-md">
             <h2 id="sq-shop-h" className="h-pixel !mb-0 !text-2xl">Shop</h2>
             <div className="flex items-center gap-3">
-              <p className="flex items-center gap-1 font-semibold tabular-nums" aria-label={G.gains.balance + ' Gains'}><PixelIcon name="gains" size={24} />{G.gains.balance}</p>
+              <p className="glass-pill flex items-center gap-1.5 py-1 pl-1.5 pr-3" aria-label={G.gains.balance + ' Gains'}><PixelIcon name="gains" size={22} /><span className="font-num text-sm">{G.gains.balance}</span></p>
               <button type="button" className="btn min-h-9 text-sm" onClick={() => setShop(false)}>Close</button>
             </div>
           </div>
           <p className="muted mb-2">Previewing on {g.name}. Pick who to dress on the Squad page.</p>
           {err && <p role="alert" className="err mb-2">{err}</p>}
           <div className="grid gap-4">
+            <div><h3 className="mb-1">Backgrounds</h3>
+              <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">{backgrounds.map((b) => {
+                const has = G.owned.includes(b.id), short = b.price - G.gains.balance, on = (g.bg || 'gym') === b.id;
+                return (
+                  <li key={b.id} className={'flex flex-col items-center gap-1 rounded-[18px] p-2 text-center ' + (on ? 'bg-lime text-onlime' : 'bg-white/50 dark:bg-white/10')}>
+                    <div className="relative w-full overflow-hidden rounded-[12px]">
+                      <Scene id={b.id} className="block aspect-video w-full" />
+                      <Gainling type={dressId} form={viewForm(g)} still equipped={g.equipped} size={56} className="absolute bottom-0 left-1/2 -translate-x-1/2" />
+                    </div>
+                    <span className="text-sm font-semibold">{b.name}</span>
+                    {has ? <span className="sr-only">Owned</span> : <span className="flex items-center gap-1 rounded-full bg-[#ffd23f]/35 py-0.5 pl-1 pr-2"><PixelIcon name="gains" size={16} /><span className="font-num text-xs">{b.price}</span><span className="sr-only"> Gains</span></span>}
+                    {has ? (
+                      <button type="button" className="btn min-h-9 text-sm" aria-pressed={on} aria-label={(on ? 'Using ' : 'Use ') + b.name}
+                        onClick={() => go(equip(dressId, 'bg', b.id), b.name + ' background set.')}>{on ? 'In use' : 'Use'}</button>
+                    ) : (
+                      <button type="button" className="btn btn-primary min-h-9 text-sm" aria-disabled={short > 0} aria-label={`Buy ${b.name} for ${b.price} Gains${short > 0 ? ', need ' + short + ' more' : ''}`}
+                        onClick={() => short > 0 ? announce('Need ' + short + ' more Gains.') : go(buy(b.id), 'Bought ' + b.name + '. It is in your backgrounds.')}>{short > 0 ? 'Need ' + short : 'Buy'}</button>)}
+                  </li>);
+              })}</ul></div>
             {groups.map(([slot, list]) => (
               <div key={slot}><h3 className="mb-1">{cap(slot)}</h3>
                 <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">{list.map((a) => {
                   const has = G.owned.includes(a.id), short = a.price - G.gains.balance, on = g.equipped?.[slot] === a.id;
                   return (
-                    <li key={a.id} className={'flex flex-col items-center gap-1 border-2 p-2 text-center ' + (on ? 'border-line bg-lime text-onlime' : has ? 'border-dash' : 'border-line')}>
+                    <li key={a.id} className={'flex flex-col items-center gap-1 rounded-[18px] p-2 text-center ' + (on ? 'bg-lime text-onlime' : 'bg-white/50 dark:bg-white/10')}>
                       <Gainling type={dressId} form={viewForm(g)} still equipped={{ ...g.equipped, [a.slot]: a.id }} size={72} />
                       <span className="text-sm font-semibold">{a.name}</span>
                       <span className="muted">{cap(a.slot)}</span>
-                      {has ? <span className="sr-only">Owned</span> : <span className="flex items-center gap-1 text-sm font-semibold tabular-nums"><PixelIcon name="gains" size={16} />{a.price}<span className="sr-only"> Gains</span></span>}
+                      {has ? <span className="sr-only">Owned</span> : <span className="flex items-center gap-1 rounded-full bg-[#ffd23f]/35 py-0.5 pl-1 pr-2"><PixelIcon name="gains" size={16} /><span className="font-num text-xs">{a.price}</span><span className="sr-only"> Gains</span></span>}
                       {has ? (
                         <button type="button" className="btn min-h-9 text-sm" aria-pressed={on} aria-label={(on ? 'Take off ' : 'Equip ') + a.name}
                           onClick={() => go(equip(dressId, slot, on ? null : a.id), (on ? 'Took off ' : 'Wearing ') + a.name + '.')}>{on ? 'Equipped' : 'Equip'}</button>
@@ -118,10 +161,10 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
       )}
       {wardrobe && (
         <Dialog label="sq-ward-h" onClose={() => setWardrobe(false)}>
-          <div className="mb-3 sticky -top-5 z-10 -mx-5 -mt-5 flex items-center justify-between gap-2 border-b-2 border-dash bg-card px-5 pt-5 pb-2">
+          <div className="mb-3 sticky -top-5 z-10 -mx-5 -mt-5 flex items-center justify-between gap-2 bg-card/85 px-5 pt-5 pb-2 backdrop-blur-md">
             <h2 id="sq-ward-h" className="h-pixel !mb-0 !text-2xl">Wardrobe</h2>
             <div className="flex items-center gap-3">
-              <p className="flex items-center gap-1 font-semibold tabular-nums" aria-label={G.gains.balance + ' Gains'}><PixelIcon name="gains" size={24} />{G.gains.balance}</p>
+              <p className="glass-pill flex items-center gap-1.5 py-1 pl-1.5 pr-3" aria-label={G.gains.balance + ' Gains'}><PixelIcon name="gains" size={22} /><span className="font-num text-sm">{G.gains.balance}</span></p>
               <button type="button" className="btn min-h-9 text-sm" onClick={() => setWardrobe(false)}>Close</button>
             </div>
           </div>
@@ -133,7 +176,7 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
                 <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{list.map((a) => {
                   const on = g.equipped?.[slot] === a.id;
                   return (
-                    <li key={a.id} className={'flex flex-col items-center gap-1 border-2 p-2 text-center ' + (on ? 'border-line bg-lime text-onlime' : 'border-dash')}>
+                    <li key={a.id} className={'flex flex-col items-center gap-1 rounded-[18px] p-2 text-center ' + (on ? 'bg-lime text-onlime' : 'bg-white/50 dark:bg-white/10')}>
                       <Gainling type={dressId} form={viewForm(g)} still equipped={{ [a.slot]: a.id }} size={56} />
                       <span className="text-sm font-semibold">{a.name}</span>
                       <button type="button" className="btn min-h-9 text-sm" aria-pressed={on} aria-label={(on ? 'Take off ' : 'Wear ') + a.name}
@@ -145,6 +188,6 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
         </Dialog>
       )}
       <div className="sr-only" role="status" aria-live="polite">{live}</div>
-    </section>
+    </div>
   );
 }

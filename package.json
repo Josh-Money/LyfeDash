@@ -14,6 +14,7 @@
     "deploy:backend": "node scripts/deploy-backend.mjs",
     "deploy:web": "node scripts/deploy-web.mjs",
     "smoke": "node test/browser/smoke.mjs",
+    "test:bgtext": "node test/browser/bgtext.mjs",
     "ci": "npm run check:syntax && npm test && npm run build && npm run check:dist && npm run smoke"
   },
   "devDependencies": {

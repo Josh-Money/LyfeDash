@@ -8,23 +8,20 @@ const LINKS: { page: Page; icon: IconName; label: string }[] = [
 ];
 
 /**
- * Adapted from the 21st.dev "Bottom Nav Bar" (@arunachalam): icons only, and the active tab grows to show its
- * label. The spring is swapped for a CSS transition (no framer-motion) and the pill for a square pixel block.
- * Phone: fixed to the bottom. Wide screens: sits under the header.
+ * Adapted from the 21st.dev "Bottom Nav Bar" (@arunachalam): icons only, and the active tab's icon grows.
+ * CSS transition (no framer-motion); the label stays in aria-label/title only.
+ * Phone: a floating glass pill fixed to the bottom. Wide screens: centred under the header.
  */
 export function BottomNav({ page }: { page: Page }) {
   return (
-    <nav aria-label="Pages" className="fixed inset-x-0 bottom-0 z-10 flex items-center justify-around gap-1 border-t-2 border-line bg-card px-2 py-2 min-[720px]:static min-[720px]:mx-auto min-[720px]:mb-4 min-[720px]:max-w-6xl min-[720px]:justify-center min-[720px]:gap-4 min-[720px]:border-2 min-[720px]:shadow-pixel">
+    <nav aria-label="Pages" className="glass-pill fixed inset-x-3 bottom-[calc(.75rem+env(safe-area-inset-bottom))] z-10 mx-auto flex max-w-sm items-center justify-around gap-1 p-1.5 min-[720px]:static min-[720px]:mb-4 min-[720px]:max-w-md">
       {LINKS.map((l) => {
         const on = page === l.page;
         return (
           <a key={l.page} href={'#/' + l.page} data-testid={'nav-' + l.page} aria-current={on ? 'page' : undefined} aria-label={l.label} title={l.label}
-            className={'flex h-12 min-w-12 items-center justify-center border-2 px-2 transition-[background-color,border-color,box-shadow] duration-200 motion-reduce:transition-none active:translate-x-px active:translate-y-px '
-              + (on ? 'border-line bg-lime text-onlime shadow-[3px_3px_0_var(--color-line)]' : 'border-transparent hover:border-dash')}>
-            <Icon name={l.icon} size={30} />
-            <span aria-hidden="true" className={'grid transition-[grid-template-columns,opacity,margin] duration-200 motion-reduce:transition-none ' + (on ? 'ml-2 grid-cols-[1fr] opacity-100' : 'grid-cols-[0fr] opacity-0')}>
-              <span className="overflow-hidden whitespace-nowrap text-sm font-semibold">{l.label}</span>
-            </span>
+            className={'grid size-12 place-items-center rounded-full transition-[background-color,box-shadow] duration-200 motion-reduce:transition-none active:translate-y-px '
+              + (on ? 'bg-[#b8f06a] shadow-[inset_0_-3px_0_#7fc42e]' : 'hover:bg-white/40 dark:hover:bg-white/20')}>
+            <span className={'grid place-items-center transition-transform duration-200 motion-reduce:transition-none ' + (on ? 'scale-[1.2]' : '')}><Icon name={l.icon} size={28} /></span>
           </a>
         );
       })}

@@ -13,8 +13,9 @@ A guided flow takes over the screen until it is done. Steps, in order:
 
 1. **Connect** — the current welcome screen.
 2. **How they grow** — evolution parade while the first sync runs.
-3. **Weekly goal** — how many sessions a week.
-4. **Routines** — switch routines on, one at a time.
+3. **Pick your world** — choose the app background (see RESTYLE.md). Client-only like the explainer: it shows once, on the weekly-goal step before the goal itself, and is not a saved step. Back goes to How they grow; Next shows the goal. The choice is stored in `localStorage` `ld.bg` and is also in Settings.
+4. **Weekly goal** — how many sessions a week.
+5. **Routines** — switch routines on, one at a time.
 
 Then Home.
 
@@ -51,6 +52,7 @@ No XP replay: everyone starts at level 1 (see Progression). History is still rea
 
 ### 4. Routines
 
+- **Explainer first:** the step opens with one full screen: "We coach your Hevy routines. After every workout we nudge weights and reps up (progressive overload) and write them back to your routines in Hevy, so next session is already set." A tiny example shows Bench Press 60 kg x 8 -> 62.5 kg x 8. **Got it** goes on to the routines. It shows once per flow and is client-only: it is not a separate saved step.
 - **Which routines:** only routines done in the last 60 days, newest first. The rest sit behind "Show N older routines".
 - **No history:** show all routines, with every range at 8–12.
 - **No routines:** skip this step. Home shows "Make a routine in Hevy to get targets."
@@ -76,7 +78,7 @@ No XP replay: everyone starts at level 1 (see Progression). History is still rea
 
 ### Reset
 
-- Everyone starts at level 1 with 0 XP, 0 Gains and no cosmetics.
+- Everyone starts at level 1 with 0 XP and no cosmetics. They start with 100 Gains (a one-off `welcome` event dated at sign-up).
 - Only workouts after sign-up earn XP, Gains and milestones. Older workouts are still used to compare against: hits, PBs, stalls and starting targets.
 - Existing users are reset too.
 
@@ -87,7 +89,7 @@ No XP replay: everyone starts at level 1 (see Progression). History is still rea
 
 ### XP curve and pace
 
-- XP rules are unchanged: hit 1.0 / 0.5, PB +2 XP and +10 Gains, weekly goal +3 XP to all six and +5 Gains.
+- XP rules are unchanged: hit 1.0 / 0.5, PB +2 XP and +10 Gains, weekly goal +3 XP to all six and +15 Gains. Every workout after sign-up earns +5 Gains (`workout:<id>` event).
 - The curve is unchanged: level L needs `3 × (L−1)²` XP. Legend needs 432.
 - Pace: 4 sessions a week with each muscle twice is about 8 XP a week per Gainling, so Legend comes in about 52 weeks.
 

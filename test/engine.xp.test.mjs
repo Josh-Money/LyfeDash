@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import {
-  GAINLINGS, CATALOG, MILESTONES, weekKey, goalFor, eventsFor, summarize,
+  GAINLINGS, CATALOG, BACKGROUNDS, MILESTONES, weekKey, goalFor, eventsFor, summarize,
 } from '../supabase/functions/_shared/engine/xp.mjs'
 
 const require = createRequire(import.meta.url)
@@ -17,7 +17,7 @@ const SIX = ['chest', 'back', 'shoulders', 'arms', 'legs', 'core']
 const hit = (w, t, g, xp) => `hit:${w}:${t}:${g}|${g}|${xp}|0`
 const goal = (week) => [
   ...SIX.map((g) => `goal:${week}:${g}|${g}|3|0`),
-  `goal:${week}|null|0|5`,
+  `goal:${week}|null|0|15`,
 ]
 const bench = (w) => [hit(w, 'T-BENCH', 'chest', 1), hit(w, 'T-BENCH', 'arms', 0.5), hit(w, 'T-BENCH', 'shoulders', 0.5)]
 
@@ -42,6 +42,7 @@ const EXPECTED = [
   ...bench('w-adhoc-1'),
   'pb:w-adhoc-1:T-BENCH|chest|2|10',
   ...goal('2026-12-07'),
+  ...workouts.map((w) => `workout:${w.id}|null|0|5`),
 ].sort()
 
 test('eventsFor over the fixtures yields exactly the contract table', () => {
@@ -123,27 +124,32 @@ test('summarize: xp, level, balance, streak, mood, sets', () => {
   assert.deepEqual(s.gainlings.map((g) => g.id), SIX)
   // chest: hits 2.5 (push-2) + 2.5 (push-3) + 1 (adhoc), PB 2, two goal weeks 6
   assert.equal(gl(s, 'chest').xp, 17) // plus the first-session bonus, 3
-  assert.equal(s.gains.earned, 10 + 10 + 10 + 5 + 5)
+  assert.equal(s.gains.earned, 10 + 10 + 10 + 15 + 15 + 5 * workouts.length)
   assert.equal(s.gains.spent, 0)
-  assert.equal(s.gains.balance, 40)
+  assert.equal(s.gains.balance, 60 + 5 * workouts.length)
   assert.equal(s.goal, 3)
   assert.equal(s.nextGoal, null)
   assert.equal(s.sessionsThisWeek, 3)
   assert.equal(s.streak, 2)
 })
 
-test('summarize: mood and set counts follow the week', () => {
+test('summarize: mood is recovering within 48h, weak after 7 idle days, and timed sets count', () => {
   const s = sum()
-  assert.equal(gl(s, 'legs').mood, 'ok')
-  assert.equal(gl(s, 'chest').mood, 'ok')
-  assert.equal(gl(s, 'core').mood, 'tired')
+  assert.equal(gl(s, 'legs').mood, 'tired') // legs 2026-12-09 17:00, 43h ago
+  assert.equal(gl(s, 'chest').mood, 'tired')
+  assert.equal(gl(s, 'chest').lastTrainedAt, '2026-12-10T17:00:00.000Z')
+  assert.equal(gl(s, 'core').mood, 'ok') // only a plank (duration), four days ago
+  assert.equal(gl(sum({ now: new Date('2026-12-15T12:00:00Z') }), 'legs').mood, 'ok')
+  assert.equal(gl(sum({ workouts: [] }), 'legs').mood, 'weak')
+  assert.equal(gl(sum({ workouts: [] }), 'legs').lastTrainedAt, null)
   // this week chest: bench 3 sets x1 (push-3) + incline 3x1 + dip 3x.5 + adhoc bench 3x1
   assert.equal(gl(s, 'chest').setsThisWeek, 3 + 3 + 1.5 + 3)
   // last week back: pullups w-legs-2 (3 sets) + w-legs-3 (3 sets) at 1.0
   assert.equal(gl(s, 'back').setsLastWeek, 6)
   assert.ok(gl(s, 'chest').topLifts.length <= 3)
   const later = sum({ now: new Date('2026-12-30T12:00:00Z') })
-  assert.equal(gl(later, 'chest').mood, 'tired')
+  assert.equal(gl(later, 'chest').mood, 'weak')
+  assert.equal(gl(later, 'chest').bg, 'gym')
 })
 
 test('summarize: levels and legend thresholds', () => {
@@ -222,7 +228,7 @@ test('summarize: gains spent and balance, equipped filtered by ownership and slo
   const s = sum({ cosmetics: { owned: ['sweatband', 'cape'], equipped: { chest: { head: 'sweatband', back: 'backpack', face: 'cape' } } } })
   assert.equal(s.gains.spent, 330)
   assert.equal(s.gains.balance, s.gains.earned - 330)
-  assert.deepEqual(s.owned, ['sweatband', 'cape'])
+  assert.deepEqual(s.owned, ['gym', 'sweatband', 'cape'])
   assert.deepEqual(gl(s, 'chest').equipped, { head: 'sweatband' })
 })
 
@@ -259,4 +265,19 @@ test('CATALOG parity with sprites.ts, and GAINLINGS order', async () => {
   assert.deepEqual(GAINLINGS.map((g) => g.id), SIX)
   assert.equal(GAINLINGS[0].name, 'Chesty')
   assert.equal(GAINLINGS[5].label, 'Abs')
+})
+
+test('welcome grant: 100 Gains once, dated at xpSince; none without xpSince', () => {
+  const evs = run({ xpSince: '2026-12-07T00:00:00Z' }).filter((e) => e.key === 'welcome')
+  assert.deepEqual(evs.map((e) => [e.gains, e.at]), [[100, '2026-12-07T00:00:00.000Z']])
+  assert.equal(run().some((e) => e.key === 'welcome'), false)
+})
+
+test('BACKGROUNDS parity with sprites.ts; gym is owned and default', async () => {
+  const S = await import('../src/gainlings/sprites.ts')
+  assert.deepEqual(S.backgrounds.map(({ id, slot, price }) => ({ id, slot, price })), BACKGROUNDS)
+  const g = gl(sum({ cosmetics: { owned: ['beach'], equipped: { legs: { bg: 'beach' } } } }), 'legs')
+  assert.equal(g.bg, 'beach')
+  assert.equal(gl(sum(), 'legs').bg, 'gym')
+  assert.equal(sum().gains.spent, 0)
 })
