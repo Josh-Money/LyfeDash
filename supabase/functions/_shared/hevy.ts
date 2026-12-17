@@ -119,7 +119,9 @@ export function hevy(
         method,
         headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { 'content-type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(20_000), // a hung Hevy call must not run the cron past the platform's wall clock
+        // A hung GET must not run the cron past the platform's wall clock. Not on PUT: a write that timed out after
+        // Hevy applied it would leave no `changes` row, so no undo.
+        ...(method === 'GET' && { signal: AbortSignal.timeout(20_000) }),
       });
 
     await take();
