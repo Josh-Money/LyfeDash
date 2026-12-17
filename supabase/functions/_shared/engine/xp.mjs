@@ -37,7 +37,7 @@ const MAX_LEVEL = 12
 const LEGEND_XP = 432 // would-be L13: 3 * 12^2
 const FORMS = ['scrawny', 'toned', 'buff', 'swole']
 const GOAL_MIN = 2, GOAL_MAX = 7, DEFAULT_GOAL = 3
-const HIT_PRIMARY = 1, HIT_SECONDARY = 0.5, PB_XP = 2, PB_GAINS = 10, GOAL_XP = 3, GOAL_GAINS = 5
+const HIT_PRIMARY = 1, HIT_SECONDARY = 0.5, PB_XP = 2, PB_GAINS = 10, GOAL_XP = 3, GOAL_GAINS = 5, FIRST_XP = 3
 const EPS = 0.01
 
 // ---------- weeks ----------
@@ -63,7 +63,7 @@ export function weekKey(iso, tz) {
   return keyOfUTC(d)
 }
 
-function addWeeks(key, n) {
+export function addWeeks(key, n) {
   const [y, m, d] = key.split('-').map(Number)
   const dt = new Date(Date.UTC(y, m - 1, d))
   dt.setUTCDate(dt.getUTCDate() + 7 * n)
@@ -137,12 +137,15 @@ function groupWeeks(workouts, tz) {
 }
 
 // ---------- events ----------
-export function eventsFor({ workouts, templates, goalHistory, tz, workoutIds }) {
+export function eventsFor({ workouts, templates, goalHistory, tz, workoutIds, xpSince }) {
   workouts = workouts || []
   templates = templates || {}
   const events = []
   const only = workoutIds ? new Set(workoutIds) : null
   const sorted = [...workouts].sort(byStart)
+  // Older workouts are only what newer ones are compared against; they earn nothing.
+  const cut = xpSince ? Date.parse(xpSince) : -Infinity
+  const earning = sorted.filter((w) => Date.parse(w.start_time) >= cut)
 
   // hits and PBs
   const sessionCache = new Map()
@@ -150,7 +153,7 @@ export function eventsFor({ workouts, templates, goalHistory, tz, workoutIds }) 
     if (!sessionCache.has(tid)) sessionCache.set(tid, sessionsFor(workouts, tid))
     return sessionCache.get(tid)
   }
-  for (const w of sorted) {
+  for (const w of earning) {
     if (only && !only.has(w.id)) continue
     const seen = new Set()
     for (const e of w.exercises || []) {
@@ -176,8 +179,17 @@ export function eventsFor({ workouts, templates, goalHistory, tz, workoutIds }) 
     }
   }
 
+  // first session bonus: the earliest earning workout that trains the Gainling's muscle, primary or secondary
+  for (const g of GAINLINGS) {
+    const w = earning.find((w) => (w.exercises || []).some((e) => {
+      const tpl = templates[e.exercise_template_id]
+      return isSupported(tpl) && g.id in creditsFor(tpl)
+    }))
+    if (w && (!only || only.has(w.id))) events.push({ key: `first:${g.id}`, kind: 'first', gainlingId: g.id, xp: FIRST_XP, gains: 0, at: w.start_time, workoutId: w.id })
+  }
+
   // goal weeks + streak milestones, replayed week by week
-  const weeks = groupWeeks(workouts, tz)
+  const weeks = groupWeeks(earning, tz)
   const keys = [...weeks.keys()]
   const milestoneAt = {}
   if (keys.length) {
@@ -199,7 +211,7 @@ export function eventsFor({ workouts, templates, goalHistory, tz, workoutIds }) 
 
   // session and volume milestones
   let n = 0, vol = 0
-  for (const w of sorted) {
+  for (const w of earning) {
     n++
     vol += volumeOf(w, templates)
     for (const m of MILESTONES) {
@@ -223,7 +235,10 @@ function levelFor(xp) {
   while (L < MAX_LEVEL && xp >= xpForLevel(L + 1)) L++
   return L
 }
-const formForLevel = (L) => FORMS[Math.min(3, Math.floor((Math.max(1, L) - 1) / 3))]
+// Forms last 3, 2, 3 then 4 levels (about weeks 0, 3, 9, 24 at four sessions a week); a stripe per level gained within a form.
+const FORM_FROM = [1, 4, 6, 9]
+const formIndex = (L) => FORM_FROM.filter((from) => Math.max(1, L) >= from).length - 1
+const formForLevel = (L) => FORMS[formIndex(L)]
 
 function bestFor(sets, tpl) {
   if (isWeighted(tpl)) {
@@ -235,7 +250,7 @@ function bestFor(sets, tpl) {
   return r > 0 ? { value: r, unit: 'reps' } : null
 }
 
-export function summarize({ events, workouts, templates, goalHistory, cosmetics, tz, now }) {
+export function summarize({ events, workouts, templates, goalHistory, cosmetics, tz, now, xpSince }) {
   events = events || []
   workouts = workouts || []
   templates = templates || {}
@@ -256,7 +271,8 @@ export function summarize({ events, workouts, templates, goalHistory, cosmetics,
 
   // workouts up to now
   const past = workouts.filter((w) => Date.parse(w.start_time) <= nowD.getTime())
-  const weeks = groupWeeks(past, tz)
+  const counted = xpSince ? past.filter((w) => Date.parse(w.start_time) >= Date.parse(xpSince)) : past // goals, streak and totals count only these
+  const weeks = groupWeeks(counted, tz)
 
   const setsThis = {}, setsLast = {}, touched = {}
   const sessionsThisWeek = (weeks.get(cur) || []).length
@@ -311,6 +327,7 @@ export function summarize({ events, workouts, templates, goalHistory, cosmetics,
       .map((s) => ({ templateId: s.templateId, title: s.title, best: s.best }))
     return {
       id: g.id, name: g.name, label: g.label, xp, level, form: formForLevel(level), legend: xp >= LEGEND_XP,
+      stripes: xp >= LEGEND_XP ? 0 : level - FORM_FROM[formIndex(level)],
       mood: touched[g.id] ? 'ok' : 'tired',
       xpForLevel: xpForLevel(level), xpForNext: level < MAX_LEVEL ? xpForLevel(level + 1) : null,
       setsThisWeek: setsThis[g.id] || 0, setsLastWeek: setsLast[g.id] || 0,
@@ -326,8 +343,8 @@ export function summarize({ events, workouts, templates, goalHistory, cosmetics,
   const goal = goalFor(goalHistory, cur)
   const ng = goalFor(goalHistory, addWeeks(cur, 1))
   const have = new Set(events.map((e) => e.key))
-  let totalSessions = past.length, totalVolume = 0
-  for (const w of past) totalVolume += volumeOf(w, templates)
+  let totalSessions = counted.length, totalVolume = 0
+  for (const w of counted) totalVolume += volumeOf(w, templates)
   const milestones = MILESTONES.map((m) => {
     const progress = m.kind === 'streak' ? streak : m.kind === 'sessions' ? totalSessions : Math.floor(totalVolume / 1000)
     return { id: m.id, name: m.name, kind: m.kind, at: m.at, reward: m.reward, progress: Math.min(progress, m.at), earned: have.has(`ms:${m.id}`) }

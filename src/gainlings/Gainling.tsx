@@ -41,10 +41,10 @@ function safeForm(type: string, form: string) {
   return 'scrawny';
 }
 
-interface Props { type: string; form?: string; mood?: Mood | 'happy'; equipped?: Partial<Record<Slot, string>>; size?: number; still?: boolean; className?: string }
+interface Props { type: string; form?: string; mood?: Mood | 'happy'; equipped?: Partial<Record<Slot, string>>; size?: number; still?: boolean; className?: string; stripes?: number }
 
-/** A Gainling drawn on a canvas, `size` CSS px square. */
-export function Gainling({ type, form = 'scrawny', mood = 'happy', equipped, size = 96, still, className }: Props) {
+/** A Gainling drawn on a canvas, `size` CSS px square. `stripes` adds the rank wristband (gold for a legend). */
+export function Gainling({ type, form = 'scrawny', mood = 'happy', equipped, size = 96, still, className, stripes }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const f = useFrame();
   const eq = JSON.stringify(equipped || {});
@@ -52,8 +52,8 @@ export function Gainling({ type, form = 'scrawny', mood = 'happy', equipped, siz
     const cv = ref.current;
     if (!cv) return;
     const scale = Math.max(1, Math.round(size * (window.devicePixelRatio || 1) / GRID));
-    try { render(cv, { type, form: safeForm(type, form), frame: still ? 0 : f, mood, equipped: JSON.parse(eq), scale }); } catch { /* a broken sprite never breaks the page */ }
-  }, [type, form, mood, eq, size, still, f]);
+    try { render(cv, { type, form: safeForm(type, form), frame: still ? 0 : f, mood, equipped: JSON.parse(eq), scale, stripes }); } catch { /* a broken sprite never breaks the page */ }
+  }, [type, form, mood, eq, size, still, f, stripes]);
   return <canvas ref={ref} aria-hidden="true" className={className} style={{ width: size, height: size, imageRendering: 'pixelated' }} />;
 }
 

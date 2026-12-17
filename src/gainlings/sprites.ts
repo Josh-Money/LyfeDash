@@ -1501,6 +1501,14 @@ const ACC_BY_ID: Record<string, (typeof ACCESSORIES)[number]> = {};
     }
   }
 
+  // Rank wristband on both wrists, over any outfit: white rows split by one ink row per stripe; legend is solid gold.
+  function drawBand(buf: Buf, sp: Sprite, stripes: number, gold: boolean) {
+    var rows = gold ? 3 : 2 * stripes + 1, hands = [sp.anchors.handL, sp.anchors.handR], i, r, c;
+    for (i = 0; i < 2; i++) for (r = 0; r < rows; r++) for (c = -1; c <= 1; c++) {
+      put(buf, hands[i][0] + c, hands[i][1] - r, gold ? (r === 1 ? '#fff1a8' : '#ffcf3f') : (r % 2 ? '#14102b' : '#ffffff'));
+    }
+  }
+
   function drawSparkles(buf: Buf, sp: Sprite, frame: number) {
     var s = sp.anchors.sparkles; if (!s) return;
     for (var i = 0; i < s.length; i++) {
@@ -1535,7 +1543,7 @@ const ACC_BY_ID: Record<string, (typeof ACCESSORIES)[number]> = {};
   }
 
   // ---------- public: render ----------
-  export interface RenderOpts { type?: string; form?: string; mood?: string; equipped?: Partial<Record<Slot, string>>; scale?: number; frame?: number | boolean }
+  export interface RenderOpts { type?: string; form?: string; mood?: string; equipped?: Partial<Record<Slot, string>>; scale?: number; frame?: number | boolean; stripes?: number }
   function render(canvas: HTMLCanvasElement, opts?: RenderOpts) {
     opts = opts || {};
     var type = opts.type && SPRITES[opts.type] ? opts.type : 'arms';
@@ -1563,6 +1571,7 @@ const ACC_BY_ID: Record<string, (typeof ACCESSORIES)[number]> = {};
     if (eq.head) drawAccessory(buf, sp, eq.head, type, 'head');
     if (eq.hands) drawAccessory(buf, sp, eq.hands, type, 'hands');
     if (tired) drawSweat(buf, sp);
+    if (opts.stripes != null) drawBand(buf, sp, opts.stripes, form === 'legend');
 
     // idle bob: everything above the hip sinks 1px on frame 1; tired droops 1px more
     var sink = frame + (tired ? 1 : 0), hip = sp.anchors.hip;

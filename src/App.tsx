@@ -9,7 +9,10 @@ import { Squad } from '@/cards/Squad';
 import type { Ctx } from '@/cards/ctx';
 import { BottomNav } from '@/components/BottomNav';
 import { Header } from '@/components/Header';
+import { Onboarding } from '@/components/Onboarding';
+import { Privacy } from '@/components/Privacy';
 import { Settings } from '@/components/Settings';
+import { SignupPreview } from '@/components/SignupPreview';
 import { Welcome } from '@/components/Welcome';
 import { useLyfe } from '@/lib/useLyfe';
 import { useRoute, type Page } from '@/lib/route';
@@ -34,16 +37,16 @@ export default function App() {
   const [theme, setTheme] = useTheme();
   const route = useRoute();
   const { state, model, status, signedOut } = L;
-  const ctx: Ctx | null = state && model ? { state, model, phase: L.phase, showSetup: L.showSetup, finishReplay: L.finishReplay, act: L.act } : null;
+  const ctx: Ctx | null = state && model ? { state, model, act: L.act } : null;
   const message = L.flash || (!signedOut && status.message) || (status.state === 'syncing' ? 'Syncing…' : '');
   const [dress, setDress] = useState<GainlingId>('chest');
   const dressId = (GAINLING_IDS.includes(route.arg) ? route.arg : dress) as GainlingId;
 
-  // Each page is a list of cards; the first-connect replay lives on Home (Six), which every new user lands on.
+  // Each page is a list of cards.
   const card = (id: string, node: ReactNode, wide = false) => (
     <div key={id} id={'card-' + id} data-testid={'card-' + id} className={'min-w-0 ' + (wide ? 'min-[720px]:col-span-full' : '')}><Boundary>{node}</Boundary></div>
   );
-  const pages: Record<Page, (c: Ctx) => ReactNode[]> = {
+  const pages: Record<Exclude<Page, 'privacy' | 'preview'>, (c: Ctx) => ReactNode[]> = {
     home: (c) => [card('six', <Six ctx={c} />, true), card('next', <Next ctx={c} />, true), card('changes', <Changes ctx={c} />, true)],
     lifts: (c) => [card('history', <History ctx={c} />, true)],
     squad: (c) => c.state.gainlings && c.state.sync?.firstSyncAt
@@ -53,14 +56,18 @@ export default function App() {
     settings: (c) => [card('settings', <Settings ctx={c} theme={theme} setTheme={setTheme} />, true)],
   };
 
+  // The guided flow takes over the screen until the server says it is done (never in demo).
+  if (ctx && !L.demo && !signedOut && state?.onboarding?.done === false && route.page !== 'privacy') return <div id="top"><Onboarding ctx={ctx} /></div>;
+  if (ctx && !L.demo && !signedOut && route.page === 'preview') return <div id="top"><SignupPreview ctx={ctx} /></div>;
+
   return (
     <div id="top">
       <Header message={message} demo={L.demo} connectUrl={L.connectUrl} theme={theme} setTheme={setTheme} />
-      {signedOut ? <Welcome connectUrl={L.connectUrl} message={status.message} /> : (
+      {route.page === 'privacy' ? <Privacy /> : signedOut ? <Welcome connectUrl={L.connectUrl} message={status.message} /> : (
         <>
           {ctx && <BottomNav page={route.page} />}
           <main data-testid="home" data-page={route.page} className="mx-auto grid max-w-6xl grid-cols-1 gap-4 px-4 pb-24 min-[720px]:grid-cols-2 min-[720px]:pb-8">
-            {ctx ? pages[route.page](ctx) : <p className="muted">Loading…</p>}
+            {ctx ? pages[route.page === 'preview' ? 'home' : route.page](ctx) : <p className="muted">Loading…</p>}
           </main>
         </>
       )}

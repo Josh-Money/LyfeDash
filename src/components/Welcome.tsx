@@ -14,6 +14,7 @@ export function Welcome({ connectUrl, message }: { connectUrl: string; message?:
         {GAINLINGS.map((g, i) => <span key={g.id} className="hop" style={{ animationDelay: i * 0.15 + 's' }}><Gainling type={g.id} form="buff" size={wide ? 80 : 48} /></span>)}
       </div>
       <HevyLogin href={connectUrl} size="xl" testId="connect-link" />
+      <p className="muted">By connecting you agree to our <a href="#/privacy" className="underline">Privacy policy</a>.</p>
       <a href="?demo" className="underline">Look around first</a>
       <p className="muted max-w-sm">We read your workouts and update your routines. Nothing else. Disconnect any time in Settings.</p>
       {message && <p role="alert" className="err">{message}</p>}

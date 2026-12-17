@@ -1,5 +1,5 @@
 /* Gainlings display helpers. The server calculates XP, levels, Gains and cosmetics (see CONTRACT.md "Gainlings");
-   these only name things and drive the first-connect replay animation. */
+   these only name things and show forms and stripes. */
 import type { Form, GainlingId, Slot } from '@/lib/types';
 
 export const MAX_LEVEL = 12, GOAL_MIN = 2, GOAL_MAX = 7;
@@ -12,16 +12,13 @@ export const GAINLINGS: { id: GainlingId; name: string; label: string }[] = [
   { id: 'legs', name: 'Quadzilla', label: 'Legs' }, { id: 'core', name: 'Abby', label: 'Abs' },
 ];
 
-// Animation only: the replay needs levels along the way; the final numbers always come from the server.
 export const xpForLevel = (L: number) => 3 * (L - 1) * (L - 1);
-export function levelFor(xp: number) { let L = 1; while (L < MAX_LEVEL && xp >= xpForLevel(L + 1)) L++; return L; }
-export const formForLevel = (L: number): Form => FORMS[Math.min(3, Math.floor((Math.max(1, L) - 1) / 3))];
-// Split events (kept in order) into n time slices, so a replay lasts the same however many events there are.
-export function batches<T>(events: T[], n: number): T[][] {
-  const out: T[][] = [], len = events.length;
-  for (let i = 0; i < n; i++) out.push(events.slice(Math.floor(i * len / n), Math.floor((i + 1) * len / n)));
-  return out;
-}
+// Form starts at levels 1, 4, 6, 9 (legend is a flag from the server, after level 12). Same as formForLevel in xp.mjs.
+const FORM_START = [1, 4, 6, 9];
+const formIndex = (L: number) => FORM_START.filter((s) => s <= Math.max(1, L)).length - 1;
+export const formForLevel = (L: number): Form => FORMS[formIndex(L)];
+/** Rank stripes on the wristband: levels gained since the current form began (scrawny 0-2, toned 0-1, buff 0-2, swole 0-3). */
+export const stripesFor = (L: number) => Math.max(1, L) - FORM_START[formIndex(L)];
 
 // Muscle group -> Gainling, same as GROUP_OF in supabase/functions/_shared/engine/common.mjs (a test checks).
 export const GROUP_OF: Record<string, GainlingId> = {

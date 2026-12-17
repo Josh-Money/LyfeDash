@@ -10,7 +10,7 @@ const routine = { id: 'R1', title: 'Push', exercises: [{ exercise_template_id: '
 async function setup(extra: Record<string, any[]> = {}, o: { rate?: boolean; write?: any; sync?: any; routine?: any } = {}) {
   const tables: Record<string, any[]> = {
     sessions: [{ token_hash: await sha256hex('tok'), hevy_user_id: 'u1', expires_at: '2027-01-01T00:00:00Z' }],
-    users: [{ hevy_user_id: 'u1', username: 'jo', profile_pic: null, tz: 'UTC', goal_history: [], cosmetics: { owned: [], equipped: {} }, first_sync_at: 'x', last_sync_at: null, sync_started_at: '2026-12-16T11:58:00Z' }],
+    users: [{ hevy_user_id: 'u1', username: 'jo', profile_pic: null, tz: 'UTC', goal_history: [], cosmetics: { owned: [], equipped: {} }, first_sync_at: 'x', last_sync_at: null, sync_started_at: '2026-12-16T11:58:00Z', onboarding_step: 'grow', onboarded_at: null }],
     templates: [{ hevy_user_id: 'u1', id: 'T1', data: { id: 'T1', title: 'Bench', type: 'weight_reps', equipment: 'barbell', primary_muscle_group: 'chest', secondary_muscle_groups: [] } }],
     routines: [{ hevy_user_id: 'u1', id: 'R1', data: routine, enabled: false }],
     workouts: [
@@ -59,6 +59,51 @@ Deno.test('goal validates and stores next Monday', async () => {
   assertEquals((await call('PUT', '/goal', { goal: 8 })).status, 400);
   assertEquals((await call('PUT', '/goal', { goal: 4 })).status, 200);
   assertEquals(tables.users[0].goal_history, [{ goal: 4, fromWeek: '2026-12-21' }]);
+});
+
+Deno.test('goal immediate applies this week, and only during onboarding', async () => {
+  const { call, tables } = await setup();
+  assertEquals((await call('PUT', '/goal', { goal: 5, immediate: true })).status, 200);
+  assertEquals(tables.users[0].goal_history, [{ goal: 5, fromWeek: '2026-12-14' }]);
+  tables.users[0].onboarded_at = '2026-12-01T00:00:00Z';
+  const r = await call('PUT', '/goal', { goal: 4, immediate: true });
+  assertEquals([r.status, (await r.json()).error], [400, 'not_onboarding']);
+  assertEquals((await call('PUT', '/goal', { goal: 4 })).status, 200); // the Monday rule still works
+});
+
+Deno.test('onboarding: step moves either way while open, is frozen once done, done is set once', async () => {
+  const { call, tables } = await setup();
+  const step = async (b: unknown) => (await call('POST', '/onboarding', b)).status;
+  assertEquals(await step({ step: 'nope' }), 400);
+  assertEquals(await step({ step: 'routines' }), 200);
+  assertEquals(await step({ step: 'goal' }), 200); // Back from routines
+  assertEquals(tables.users[0].onboarding_step, 'goal');
+  assertEquals(await step({ step: 'grow' }), 200); // Back from the goal
+  assertEquals(tables.users[0].onboarding_step, 'grow');
+  await step({ step: 'routines' });
+  const s = await (await call('POST', '/onboarding', { done: true })).json();
+  assertEquals([s.onboarding.done, s.onboarding.step], [true, 'routines']);
+  await step({ step: 'goal' }); // finished: no change
+  assertEquals(tables.users[0].onboarding_step, 'routines');
+  const at = tables.users[0].onboarded_at;
+  assertEquals(at, NOW.toISOString());
+  await call('POST', '/onboarding', { done: true });
+  assertEquals(tables.users[0].onboarded_at, at);
+});
+
+Deno.test('State: onboarding, suggestedGoal, stripes and sync progress', async () => {
+  const { call, tables } = await setup();
+  let s = await (await call('GET', '/state')).json();
+  assertEquals(s.onboarding, { done: false, step: 'grow', suggestedGoal: 2 }); // 2 workouts in the last 8 weeks, clamped up
+  assertEquals(s.sync.progress, null); // first sync already done
+  assertEquals(s.gainlings.gainlings[0].stripes, 0);
+  Object.assign(tables.users[0], { first_sync_at: null, sync_done: 40, sync_total: 100 });
+  s = await (await call('GET', '/state')).json();
+  assertEquals(s.sync.progress, { done: 40, total: 100 });
+  tables.users[0].sync_total = null;
+  assertEquals((await (await call('GET', '/state')).json()).sync.progress, { done: 40, total: null });
+  tables.workouts.length = 0;
+  assertEquals((await (await call('GET', '/state')).json()).onboarding.suggestedGoal, 3);
 });
 
 Deno.test('profile tz and jump validation', async () => {
@@ -270,4 +315,12 @@ Deno.test('State routine data has the stored ranges overlaid', async () => {
   const t = await setup({ routines: [{ hevy_user_id: 'u1', id: 'R1', data: bare, enabled: true, ranges: { T1: { start: 6, end: 10 } } }] });
   const s = await (await t.call('GET', '/state')).json();
   assertEquals(s.routines[0].data.exercises[0].sets[0].rep_range, { start: 6, end: 10 });
+});
+
+Deno.test('setup disabled turns an enabled routine off, without writing to Hevy', async () => {
+  const { call, tables, calls } = await setup();
+  tables.routines[0].enabled = true;
+  assertEquals((await call('POST', '/routines/R1/setup', { enabled: false })).status, 200);
+  assertEquals(calls.length, 0);
+  assertEquals(tables.routines[0].enabled, false);
 });

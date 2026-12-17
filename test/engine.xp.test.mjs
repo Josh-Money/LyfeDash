@@ -21,7 +21,9 @@ const goal = (week) => [
 ]
 const bench = (w) => [hit(w, 'T-BENCH', 'chest', 1), hit(w, 'T-BENCH', 'arms', 0.5), hit(w, 'T-BENCH', 'shoulders', 0.5)]
 
+const first = (g, w) => `first:${g}|${g}|3|0`
 const EXPECTED = [
+  ...['back', 'arms', 'legs', 'chest', 'shoulders'].map((g) => first(g)), // core: only an unsupported exercise trains it
   ...bench('w-push-2'),
   hit('w-push-2', 'T-INCDB', 'chest', 1), hit('w-push-2', 'T-INCDB', 'shoulders', 0.5), hit('w-push-2', 'T-INCDB', 'arms', 0.5),
   hit('w-push-2', 'T-ADIP', 'arms', 1), hit('w-push-2', 'T-ADIP', 'chest', 0.5), hit('w-push-2', 'T-ADIP', 'shoulders', 0.5),
@@ -67,9 +69,9 @@ test('workoutIds limits hit and pb only; goals are still checked', () => {
   assert.deepEqual(run({ workoutIds: [] }).filter((e) => e.kind !== 'goal'), [])
 })
 
-test('first sessions earn nothing; unsupported exercises earn nothing', () => {
+test('a first-ever session earns no hit or PB; unsupported exercises earn nothing', () => {
   const evs = run()
-  assert.equal(evs.some((e) => e.workoutId === 'w-push-1' || e.workoutId === 'w-legs-1'), false)
+  assert.equal(evs.some((e) => (e.kind === 'hit' || e.kind === 'pb') && (e.workoutId === 'w-push-1' || e.workoutId === 'w-legs-1')), false)
   assert.equal(evs.some((e) => /T-PLANK|T-SQUAT/.test(e.key)), false)
 })
 
@@ -120,7 +122,7 @@ test('summarize: xp, level, balance, streak, mood, sets', () => {
   const s = sum()
   assert.deepEqual(s.gainlings.map((g) => g.id), SIX)
   // chest: hits 2.5 (push-2) + 2.5 (push-3) + 1 (adhoc), PB 2, two goal weeks 6
-  assert.equal(gl(s, 'chest').xp, 14)
+  assert.equal(gl(s, 'chest').xp, 17) // plus the first-session bonus, 3
   assert.equal(s.gains.earned, 10 + 10 + 10 + 5 + 5)
   assert.equal(s.gains.spent, 0)
   assert.equal(s.gains.balance, 40)
@@ -159,6 +161,11 @@ test('summarize: levels and legend thresholds', () => {
   assert.equal(at(3).xpForNext, 12)
   assert.equal(at(27).level, 4)
   assert.equal(at(27).form, 'toned')
+  assert.equal(at(74.5).form, 'toned')
+  assert.equal(at(75).form, 'buff')
+  assert.equal(at(191.5).form, 'buff')
+  assert.equal(at(192).form, 'swole')
+  assert.equal(at(192).level, 9)
   assert.equal(at(26.5).level, 3)
   assert.equal(at(108).level, 7)
   assert.equal(at(243).level, 10)
@@ -169,6 +176,46 @@ test('summarize: levels and legend thresholds', () => {
   assert.equal(at(431.5).legend, false)
   assert.equal(at(432).legend, true)
   assert.equal(at(432).level, 12)
+})
+
+test('stripes: levels gained within the current form; none for a legend', () => {
+  const stripes = (xp) => {
+    const s = summarize({
+      events: [{ key: 'x', kind: 'hit', gainlingId: 'chest', xp, gains: 0, at: '2026-12-01T00:00:00Z', workoutId: null }],
+      workouts: [], templates: {}, goalHistory: [], tz: 'UTC', now: NOW,
+    })
+    return gl(s, 'chest').stripes
+  }
+  // L1-3 scrawny 0-2, L4-5 toned 0-1, L6-8 buff 0-2, L9-12 swole 0-3
+  assert.deepEqual([0, 3, 12, 27, 48, 75, 108, 147, 192, 243, 300, 363].map(stripes), [0, 1, 2, 0, 1, 0, 1, 2, 0, 1, 2, 3])
+  assert.equal(stripes(432), 0)
+})
+
+test('xpSince: older workouts earn nothing but are still compared against', () => {
+  const evs = run({ xpSince: '2026-12-07T00:00:00Z' })
+  assert.equal(evs.some((e) => ['w-push-1', 'w-legs-1', 'w-legs-2', 'w-push-2', 'w-legs-3'].includes(e.workoutId)), false)
+  // w-push-3's bench is compared against w-push-2, so it still hits; goal weeks before the cutoff are gone
+  assert.ok(evs.some((e) => e.key === hit('w-push-3', 'T-BENCH', 'chest', 1).split('|')[0]))
+  assert.deepEqual(evs.filter((e) => e.kind === 'goal').map((e) => e.key.slice(5, 15)).filter((k, i, a) => a.indexOf(k) === i), ['2026-12-07'])
+  // week 11-30 had 2 earning sessions at most: no goal; week 12-07 has w-push-3, w-legs-4, w-adhoc-1 = 3
+  assert.equal(evs.filter((e) => e.kind === 'goal' && e.key === 'goal:2026-12-07').length, 1)
+})
+
+test('xpSince: first bonus lands on the earliest workout that trains the muscle; sessions milestones count earning ones only', () => {
+  const evs = run({ xpSince: '2026-12-07T00:00:00Z' })
+  const f = Object.fromEntries(evs.filter((e) => e.kind === 'first').map((e) => [e.gainlingId, e.workoutId]))
+  assert.deepEqual(f, { chest: 'w-push-3', shoulders: 'w-push-3', arms: 'w-push-3', back: 'w-legs-4', legs: 'w-legs-4' })
+  assert.equal(evs.filter((e) => e.kind === 'first').every((e) => e.xp === 3 && e.gains === 0), true)
+  const many = Array.from({ length: 50 }, (_, i) => ({ id: 'm' + i, start_time: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(), exercises: [] }))
+  assert.equal(eventsFor({ workouts: many, templates: {}, goalHistory: [], tz: 'UTC' }).some((e) => e.key === 'ms:sessions50'), true)
+  assert.equal(eventsFor({ workouts: many, templates: {}, goalHistory: [], tz: 'UTC', xpSince: many[1].start_time }).some((e) => e.key === 'ms:sessions50'), false)
+})
+
+test('first bonus follows a workoutIds limit', () => {
+  const only = (ids) => run({ workoutIds: ids }).filter((e) => e.kind === 'first').map((e) => e.key).sort()
+  assert.deepEqual(only(['w-legs-1']), ['first:arms', 'first:back', 'first:legs'])
+  assert.deepEqual(only(['w-push-1']), ['first:chest', 'first:shoulders'])
+  assert.deepEqual(only(['w-adhoc-1']), [])
 })
 
 test('summarize: gains spent and balance, equipped filtered by ownership and slot', () => {

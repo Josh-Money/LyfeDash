@@ -35,12 +35,13 @@ async function ctx(deps: Deps, uid: string) {
 // shortcut: a backlog that alone takes longer than the budget never finishes (Hevy does not promise oldest-first events, so a
 // partial run cannot move events_since). Takes ~1,000+ events since the last sync. Full syncs
 // are not bounded (see incrementalSyncRun).
-async function pages(h: Hevy, path: string, key: string, query: Record<string, string | number> = {}, past = () => false): Promise<any[]> {
+async function pages(h: Hevy, path: string, key: string, query: Record<string, string | number> = {}, past = () => false, onPage?: (n: number) => Promise<void>): Promise<any[]> {
   const out: any[] = [];
   for (let page = 1;; page++) {
     if (page > 1 && past()) throw new Deadline('cron budget used up');
     const r = await h.get(path, { ...query, page, pageSize: 10 });
     out.push(...(r?.[key] ?? []));
+    await onPage?.(out.length);
     if (page >= (r?.page_count ?? 1)) return out;
   }
 }
@@ -56,12 +57,18 @@ async function openPrompt(d: Db, row: Record<string, unknown>): Promise<void> {
 const setUser = async (d: Db, uid: string, patch: Record<string, unknown>) =>
   ok(await d.from('users').update(patch).eq('hevy_user_id', uid), 'update user');
 
-// First connect: every workout + routine page, templates, full XP replay, events_since, range_setup prompts.
+const NO_PROGRESS = { sync_done: null, sync_total: null };
+
+// First connect: every workout + routine page, templates, XP (from users.xp_since on), events_since, range_setup prompts.
 async function fullSyncRun(uid: string, deps: Deps = {}): Promise<void> {
   const { d, h, now, past } = await ctx(deps, uid);
   await setUser(d, uid, { sync_started_at: now().toISOString() });
   const u = ok(await d.from('users').select('first_sync_at').eq('hevy_user_id', uid).maybeSingle(), 'read user') as any;
-  const workouts = await pages(h, '/v1/workouts', 'workouts', {}, past);
+  // Progress for the sign-up screen; the total is best effort, null when the count call fails.
+  let total: number | null = null;
+  try { const r = await h.get('/v1/workouts/count'); if (Number.isInteger(r?.workout_count)) total = r.workout_count; } catch { /* progress without a total */ }
+  await setUser(d, uid, { sync_done: 0, sync_total: total });
+  const workouts = await pages(h, '/v1/workouts', 'workouts', {}, past, async (n) => { await setUser(d, uid, { sync_done: n }); });
   const routines = await pages(h, '/v1/routines', 'routines', {}, past);
   await upsertWorkouts(d, uid, workouts);
   for (const r of routines) await saveRoutine(d, uid, r);
@@ -77,7 +84,7 @@ async function fullSyncRun(uid: string, deps: Deps = {}): Promise<void> {
   }
   const t = now().toISOString();
   const newest = workouts.map((w) => w.updated_at).sort().pop() ?? t;
-  await setUser(d, uid, { events_since: newest, first_sync_at: u?.first_sync_at ?? t, last_sync_at: t });
+  await setUser(d, uid, { events_since: newest, first_sync_at: u?.first_sync_at ?? t, last_sync_at: t, ...NO_PROGRESS });
 }
 
 // A deleted workout takes back what it caused: routine writes (newest first), open cards, hit/pb XP. Idempotent; Busy/RateLimited propagate so events_since stays put.
@@ -85,7 +92,9 @@ async function undoDeleted(d: Db, h: Hevy, uid: string, ids: string[], write: De
   const cs = ok(await d.from('changes').select('*').eq('hevy_user_id', uid).in('workout_id', ids).is('undone_at', null).order('created_at', { ascending: false }), 'read changes') as any[];
   for (const c of cs) if (c.diff?.length) await undoChange(d, h, uid, c, 'Undid (workout deleted)', write, now);
   ok(await d.from('prompts').update({ resolved_at: now().toISOString(), resolution: { dismissed: 'workout deleted' } }).eq('hevy_user_id', uid).in('workout_id', ids).is('resolved_at', null), 'resolve prompts');
-  ok(await d.from('xp_events').delete().eq('hevy_user_id', uid).in('workout_id', ids), 'delete xp');
+  const gone = ok(await d.from('xp_events').delete().eq('hevy_user_id', uid).in('workout_id', ids).select('kind'), 'delete xp') as any[];
+  // A first-session bonus moves to the Gainling's next qualifying workout; a full pass re-emits it (keys make the rest no-ops).
+  if (gone?.some((e) => e.kind === 'first')) await insertXp(d, uid, null);
 }
 
 // Workout events since events_since, routines, new_exercise prompts. Sets sync_started_at / last_sync_at.
@@ -147,7 +156,7 @@ async function clearingStart(run: () => Promise<void>, uid: string, deps: Deps):
     await run();
   } catch (e) {
     if (e instanceof Deadline) throw e;
-    try { const { d } = await ctx(deps, uid); await setUser(d, uid, { sync_started_at: null }); } catch { /* the user may be gone (Reauth) */ }
+    try { const { d } = await ctx(deps, uid); await setUser(d, uid, { sync_started_at: null, ...NO_PROGRESS }); } catch { /* the user may be gone (Reauth) */ }
     throw e;
   }
 }

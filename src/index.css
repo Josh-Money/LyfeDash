@@ -45,6 +45,9 @@ body {
 a, button, [role="button"], summary, select, input[type="range"] { cursor: url("/cursor.svg") 1 1, pointer; }
 
 canvas { image-rendering: pixelated; }
+/* Pixel text is never bold: only Pixelify's regular weight is loaded, and the browser may not fake a bold from it
+   (a faked bold smears the pixels). A `font-bold` class on pixel text therefore draws the regular glyphs. */
+.font-pixel, .h-pixel, .card > h2 { font-synthesis: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
@@ -54,7 +57,7 @@ canvas { image-rendering: pixelated; }
 
 @layer components {
   .card { @apply bg-card border-2 border-line shadow-pixel p-4 min-w-0; }
-  .card > h2, .h-pixel { @apply font-pixel text-xl font-bold mb-3 leading-tight; }
+  .card > h2, .h-pixel { @apply font-pixel text-xl mb-3 leading-tight; }
   .card h3 { @apply font-sans font-semibold; }
   .btn { @apply font-sans font-semibold border-2 border-line bg-card text-ink px-3 min-h-10 inline-flex items-center justify-center gap-2 shadow-[3px_3px_0_var(--color-line)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:opacity-50 aria-disabled:opacity-60; }
   .btn-primary { @apply bg-lime text-onlime border-[#14102b]; }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { answerPrompt, setupRoutine } from '@/lib/data';
 import { fmt } from '@/lib/fmt';
+import { Glyph } from '@/components/Icons';
 import { defaultChoice, nextRoutine, rangeText, setText, validRange, weightText } from './next.logic';
 import { errText, type Ctx } from './ctx';
 import type { Prompt, RangeRow, State } from '@/lib/types';
@@ -8,7 +9,7 @@ import type { Prompt, RangeRow, State } from '@/lib/types';
 const RANGE_ERR = 'Use whole numbers from 1 to 50, start no more than end';
 type Rng = { start: string; end: string };
 
-function RangeInputs({ v, set, label }: { v: Rng; set: (v: Rng) => void; label: string }) {
+export function RangeInputs({ v, set, label }: { v: Rng; set: (v: Rng) => void; label: string }) {
   return (
     <div className="my-2 flex items-center gap-2">
       {(['start', 'end'] as const).map((k, i) => (
@@ -22,16 +23,17 @@ function RangeInputs({ v, set, label }: { v: Rng; set: (v: Rng) => void; label: 
 }
 
 // Runs the prompt's write; on success the new State drops this prompt, so there is nothing to reset.
-function useRun(ctx: Ctx) {
+export function useRun(ctx: Ctx) {
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const run = async (p: Promise<State | null>) => {
     setBusy(true); setErr('');
     const r = await ctx.act(p, { quiet: true });
     if (!r.ok) { setBusy(false); setErr(errText(r)); }
+    return r.ok;
   };
   return { busy, err, setErr, run };
 }
-const Err = ({ msg }: { msg: string }) => (msg ? <p role="alert" className="err my-1">{msg}</p> : null);
+export const Err = ({ msg }: { msg: string }) => (msg ? <p role="alert" className="err my-1">{msg}</p> : null);
 
 function Stall({ p, ctx }: { p: Prompt; ctx: Ctx }) {
   const pl = p.payload, tpl = ctx.state.templates[p.template_id || ''];
@@ -82,7 +84,8 @@ function NewExercise({ p, ctx }: { p: Prompt; ctx: Ctx }) {
   );
 }
 
-function Setup({ p, ctx }: { p: Prompt; ctx: Ctx }) {
+// onNo (the guided flow): "Not this one" just moves on and the prompt stays open for Home; onDone runs after Turn on was saved.
+export function Setup({ p, ctx, onNo, onDone }: { p: Prompt; ctx: Ctx; onNo?: () => void; onDone?: () => void }) {
   const pl = p.payload, rows: RangeRow[] = pl.rows || [];
   const [ranges, setRanges] = useState<Record<number, Rng>>({});
   const [editing, setEditing] = useState<number | null>(null);
@@ -95,20 +98,21 @@ function Setup({ p, ctx }: { p: Prompt; ctx: Ctx }) {
       if (!validRange(v.start, v.end)) { setEditing(r.exerciseIndex); return setErr(RANGE_ERR); }
       out[r.exerciseIndex] = { start: +v.start, end: +v.end };
     }
-    run(setupRoutine(p.routine_id || pl.routineId || '', { enabled: on, ranges: out }));
+    run(setupRoutine(p.routine_id || pl.routineId || '', { enabled: on, ranges: out })).then((ok) => { if (ok && onDone) onDone(); });
   }
   return (
     <div className="mb-4 border-2 border-line bg-track p-3">
       <h3>{rows.length ? 'Set up ' + pl.title : pl.title + ': Ranges already set'}</h3>
       {rows.length > 0 && (
         <>
-          <p className="muted mb-2">Rep ranges from your recent history. Confirming writes them into the routine.</p>
+          <p className="muted mb-2">Tap an exercise to change its rep range.</p>
           <ul>
             {rows.map((r) => (
               <li key={r.exerciseIndex}>
                 <button type="button" className="flex min-h-10 w-full items-center justify-between gap-2 border-b-2 border-dash text-left" disabled={busy} aria-expanded={editing === r.exerciseIndex}
                   onClick={() => setEditing(editing === r.exerciseIndex ? null : r.exerciseIndex)}>
-                  <span>{r.title}</span><b className="tabular-nums">{val(r).start}–{val(r).end}</b>
+                  <span>{r.title}</span>
+                  <span className="flex items-center gap-2"><b className="tabular-nums underline decoration-dashed decoration-2 underline-offset-4">{val(r).start}–{val(r).end}</b><Glyph name="pencil" size={14} /></span>
                 </button>
                 {editing === r.exerciseIndex && <RangeInputs v={val(r)} set={(v) => setRanges({ ...ranges, [r.exerciseIndex]: v })} label={r.title} />}
               </li>
@@ -118,8 +122,8 @@ function Setup({ p, ctx }: { p: Prompt; ctx: Ctx }) {
       )}
       <Err msg={err} />
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => send(true)}>{rows.length ? 'Looks right' : 'Turn on'}</button>
-        <button type="button" className="btn" disabled={busy} onClick={() => send(false)}>Not now</button>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => send(true)}>{onNo || !rows.length ? 'Turn on' : 'Looks right'}</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => (onNo ? onNo() : send(false))}>{onNo ? 'Not this one' : 'Not now'}</button>
       </div>
     </div>
   );
@@ -130,7 +134,7 @@ export function Next({ ctx }: { ctx: Ctx }) {
   const body = () => {
     if (!st.sync?.firstSyncAt) return <p className="muted">Reading your Hevy history…</p>;
     const open = st.prompts || [];
-    const setups = ctx.showSetup ? open.filter((p) => p.kind === 'range_setup') : [];
+    const setups = open.filter((p) => p.kind === 'range_setup');
     const rt = nextRoutine(st.routines, Date.now());
     return (
       <>
@@ -158,7 +162,7 @@ export function Next({ ctx }: { ctx: Ctx }) {
               );
             })}
           </>
-        ) : !setups.length && <p className="muted">No routine is on yet. Set up a routine to get targets.</p>}
+        ) : !setups.length && <p className="muted">{st.routines.length ? 'No routine is on yet. Set up a routine to get targets.' : 'Make a routine in Hevy to get targets.'}</p>}
       </>
     );
   };
