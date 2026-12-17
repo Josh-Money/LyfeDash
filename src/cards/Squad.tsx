@@ -12,10 +12,10 @@ import type { GainlingId } from '@/lib/types';
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
-/** A pixel-art backdrop on a canvas; fills its parent box (or `className` size). */
+/** A pixel-art backdrop on a canvas; fills its parent box (or `className` size). Stage and thumbnail share one 48x27 grid, so the stage is the preview scaled up. */
 function Scene({ id, big, className }: { id: string; big?: boolean; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => { if (ref.current) try { renderScene(ref.current, id, big ? { width: 160, height: 90, scale: 4 } : { width: 48, height: 27, scale: 3 }); } catch { /* ignore */ } }, [id, big]);
+  useEffect(() => { if (ref.current) try { renderScene(ref.current, id, { width: 48, height: 27, scale: big ? 12 : 3 }); } catch { /* ignore */ } }, [id, big]);
   return <canvas ref={ref} aria-hidden="true" className={className} style={{ imageRendering: 'pixelated' }} />;
 }
 
