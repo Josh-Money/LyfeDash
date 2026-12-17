@@ -31,8 +31,15 @@ const before = unwrap(await h.get(path));
 await Deno.mkdir('scratch', { recursive: true });
 await Deno.writeTextFile('scratch/live-check-before.json', JSON.stringify(before, null, 2));
 
-await h.put(path, toPutBody(before));
-const diff = diffRoutines(before, unwrap(await h.get(path)));
+let diff: string[];
+try {
+  await h.put(path, toPutBody(before));
+  diff = diffRoutines(before, unwrap(await h.get(path)));
+} catch (e) {
+  console.log(`Error after the write: ${(e as Error).message}. Restoring from scratch/live-check-before.json.`);
+  await h.put(path, toPutBody(before));
+  throw e;
+}
 
 if (diff.length) {
   diff.forEach((l) => console.log(l));

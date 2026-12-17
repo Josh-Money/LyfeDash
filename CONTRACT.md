@@ -624,7 +624,7 @@ Wave 5 puts the app on real infrastructure and runs it against a real Hevy accou
 | Hevy webhook URL | `https://djteoxyhhtuxckrzdryh.supabase.co/functions/v1/webhook` |
 | Cloudflare Pages project | `lyfedash`; `LD_APP_ORIGIN` is `https://lyfedash.pages.dev` unless that name is taken |
 
-`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided by the hosted runtime. The human sets `HEVY_CLIENT_ID`, `HEVY_CLIENT_SECRET`, `HEVY_REDIRECT_URI` and `LD_APP_ORIGIN` with `npx supabase secrets set`. No secret is ever committed, printed or passed on a command line by Claude.
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided by the hosted runtime. The human sets `HEVY_CLIENT_ID`, `HEVY_CLIENT_SECRET`, `HEVY_REDIRECT_URI` and `LD_APP_ORIGIN` with `npx supabase secrets set --env-file .env.functions` (a file holding only those four). No secret is ever committed, printed or passed on a command line by Claude.
 
 | Piece | Owns |
 |---|---|
@@ -633,8 +633,8 @@ Wave 5 puts the app on real infrastructure and runs it against a real Hevy accou
 
 **5a deploy:**
 - `npm run deploy:backend` runs, in order, and stops on the first failure: `npx supabase link --project-ref djteoxyhhtuxckrzdryh` (only when `supabase/.temp/project-ref` differs), `npx supabase db push`, `npx supabase functions deploy oauth webhook api sync --no-verify-jwt`. It never sets secrets. It prints one line per step.
-- `npm run deploy:web` builds with `LD_API_BASE` set to the value above (override with the env var), runs `check:dist`, then `npx wrangler pages deploy dist --project-name lyfedash --branch main`. It does not use `dist/seed.json` demo mode for anything else.
-- `DEPLOY.md` is the runbook, in order: Supabase login and link; Hevy OAuth app registration (scopes, redirect URI, webhook URL from the table); setting secrets from a local `.env` the human fills (`npx supabase secrets set --env-file .env`); backend deploy; Cloudflare login and web deploy; scheduling the sync cron (the SQL from `sync/index.ts`, with the service role key read from Vault, not pasted inline: `vault.create_secret` once, then `(select decrypted_secret from vault.decrypted_secrets where name = 'lyfedash_service_role')` in the header); and the live checklist below.
+- `npm run deploy:web` builds with `LD_API_BASE` set to the value above (override with the env var), runs `check:dist`, then `npx wrangler@4 pages deploy dist --project-name lyfedash --branch main`. It does not use `dist/seed.json` demo mode for anything else.
+- `DEPLOY.md` is the runbook, in order: Supabase login and link; Hevy OAuth app registration (scopes, redirect URI, webhook URL from the table); setting secrets from a local `.env.functions` the human fills (`npx supabase secrets set --env-file .env.functions`); backend deploy; Cloudflare login and web deploy; scheduling the sync cron (with the service role key read from Vault, not pasted inline: `vault.create_secret` once, then `(select decrypted_secret from vault.decrypted_secrets where name = 'lyfedash_service_role')` in the header); and the live checklist below.
 
 **5b live check** (`deno run -A --env-file=.env scripts/live-check.ts <hevy_user_id>`):
 - Needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` of the hosted project in the local `.env`. It uses `hevy(uid)` from `_shared/hevy.ts`, so it goes through the same token refresh and rate limits as the functions.

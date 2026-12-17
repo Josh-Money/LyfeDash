@@ -1,13 +1,6 @@
-// Cron entry. Schedule it (a human runs this once in the SQL editor; no migration does it) every 3 h at a fixed
-// random minute M in 1-59, never on the hour. Replace <M>, <PROJECT_REF> and <SERVICE_ROLE_KEY>:
-//
-//   select cron.schedule('lyfedash-sync', '<M> */3 * * *', $$
-//     select net.http_post(
-//       url := 'https://<PROJECT_REF>.supabase.co/functions/v1/sync',
-//       headers := jsonb_build_object('Authorization', 'Bearer <SERVICE_ROLE_KEY>'),
-//       timeout_milliseconds := 120000
-//     );
-//   $$);
+// Cron entry. A human schedules it once in the SQL editor (no migration does it): every 3 h at a fixed
+// random minute in 1-59, never on the hour, with the service role key read from Vault. The SQL is in
+// DEPLOY.md, step 6.
 //
 // Needs the pg_cron and pg_net extensions enabled. The function rejects any other caller with 401.
 import { runCron } from '../_shared/sync.ts';
