@@ -50,7 +50,7 @@
     var pl=p.payload||{},tpl=ctx.state.templates[p.template_id],s=ui[p.id]=ui[p.id]||{};
     var canDeload=!!(pl.deload&&pl.deload.length);
     if(!s.choice)s.choice=defaultChoice(pl);
-    if(!s.start)s.start=String(pl.range.start),s.end=String(pl.range.end);
+    if(!s.start&&pl.range)s.start=String(pl.range.start),s.end=String(pl.range.end); // range is null when none was known
     var c=h('div','nx-prompt');
     c.appendChild(h('h3',null,pl.title+' has stalled for '+pl.count+' sessions'));
     c.appendChild(h('p','muted','No extra rep or weight in that time. Pick what happens next. Nothing is written until you confirm.'));
