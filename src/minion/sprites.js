@@ -1,7 +1,7 @@
 /*
  * minion-sprites.js — pixel-art "muscle minions" for LyfeDash.
  * Plain JS, no modules, no dependencies. Exposes LD.minionSprites (alias window.MinionSprites).
- * Ported as-is from design-trials/minion-sprites.js; only the export changed (and sprite rows are
+ * Ported as-is from the December 2026 design trial's minion-sprites.js; only the export changed (and sprite rows are
  * unindented to save page bytes).
  *
  * Sprites are 32x32 grids authored as arrays of 32-char strings.

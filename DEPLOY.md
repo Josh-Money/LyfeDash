@@ -24,9 +24,7 @@ Keep the client ID and client secret. You need them in the next step.
 
 ## 3. Fill in your secrets
 
-Make two local files. Both are already gitignored (`.env.*` and `.env`).
-
-`.env.functions` holds what the functions need. Push only this file:
+Make a local file `.env.functions` (already gitignored) with what the functions need:
 
 ```
 HEVY_CLIENT_ID=...
@@ -35,7 +33,7 @@ HEVY_REDIRECT_URI=https://djteoxyhhtuxckrzdryh.supabase.co/functions/v1/oauth/ca
 LD_APP_ORIGIN=https://lyfedash.pages.dev
 ```
 
-`.env` holds the same four lines plus `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Those last two are only for the live check in step 7. Do not push `.env` with `secrets set`: the hosted runtime already provides those two, and setting them yourself is not allowed.
+Do not add `SUPABASE_URL` or `SUPABASE_SERVICE_ROLE_KEY`: the hosted runtime already provides those two, and setting them yourself is not allowed.
 
 Push the function secrets:
 
@@ -87,21 +85,9 @@ select cron.schedule('lyfedash-sync', '<M> */3 * * *', $$
 $$);
 ```
 
-## 7. Run the live check
+## 7. Live checklist
 
-First open the app and press Connect Hevy, so the database holds your tokens. Leave every routine off: nothing is written until a routine is turned on.
-
-In the Hevy app, make a routine titled exactly `LyfeDash test` with a routine note, one exercise note, a superset pair and a non-default rest time. Then run it with your Hevy user id (the `hevy_user_id` column of the `users` table in the dashboard):
-
-```powershell
-deno run -A --env-file=.env scripts/live-check.ts <hevy_user_id>
-```
-
-It reads the routine, writes it back unchanged, reads it again and prints `PASS` or `FAIL` with the differences. On `FAIL` it restores the exercises. It cannot see routine notes, so open `LyfeDash test` in Hevy and check the note is still there, then tell Claude.
-
-## 8. Live checklist
-
-Do these on the hosted app once the live check passes.
+Do these on the hosted app.
 
 1. Connect Hevy: you land back signed in, the six Gainlings replay, `firstSyncAt` is set.
 2. Range setup: press "Looks right" on one routine. The ranges show in the Hevy app and the routine is enabled.
