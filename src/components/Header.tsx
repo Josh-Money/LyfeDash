@@ -11,7 +11,7 @@ export function Header({ message, demo, connectUrl, gains, theme, setTheme }: Pr
     <header className="mx-auto w-full max-w-6xl px-4 py-3">
       <div className="flex items-center gap-3">
         <Gainling type="back" form="buff" size={44} />
-        <h1 className="on-bg font-pixel text-2xl leading-none">LyfeDash</h1>
+        <h1 data-bg-text className="font-pixel text-2xl leading-none">LyfeDash</h1>
         <div className="ml-auto flex items-center gap-2">
           {gains != null && <span className="glass-pill flex items-center gap-1.5 py-1.5 pr-3 pl-2" aria-label={gains + ' Gains'}><PixelIcon name="gains" size={22} /><span className="font-num text-base">{gains}</span></span>}
           <DaylightDial size={52} scene={false} value={theme} onChange={setTheme} label="Light theme" style={{ overflow: 'visible' }} />

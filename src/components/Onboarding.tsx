@@ -228,7 +228,7 @@ export function Onboarding({ ctx, preview }: { ctx: Ctx; preview?: boolean }) {
     <main data-testid="onboarding" data-step={ctx.state.onboarding?.step} className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-3 px-4 py-8">
       {preview && <p className="glass-pill self-center px-3 py-1 text-center text-sm">Preview: nothing is saved. <a className="underline" href="#/settings">Leave preview</a></p>}
       <p className="chip chip-lime self-center">Step <span className="font-num text-[.85em]">{s.n}</span> of <span className="font-num text-[.85em]">3</span></p>
-      <h1 className="on-bg font-pixel text-center text-3xl font-normal leading-tight">{pick ? 'Pick your world' : s.title}</h1>
+      <h1 data-bg-text className="font-pixel text-center text-3xl font-normal leading-tight">{pick ? 'Pick your world' : s.title}</h1>
       <section className="card" aria-label={pick ? 'Pick your world' : s.title}>{pick ? <World ctx={ctx} onDone={() => { flow.world = true; setWorld(true); }} /> : s.body(ctx)}</section>
     </main>
   );

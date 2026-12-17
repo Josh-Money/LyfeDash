@@ -38,7 +38,7 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
   return (
     <div className="grid gap-3" aria-labelledby="sq-h" role="region">
       <div className="flex items-center justify-between gap-2 px-1">
-        <h2 id="sq-h" className="on-bg font-pixel text-3xl leading-tight">Gainlings</h2>
+        <h2 id="sq-h" data-bg-text className="font-pixel text-3xl leading-tight">Gainlings</h2>
       </div>
       {err && !shop && !wardrobe && <p role="alert" className="err px-1">{err}</p>}
       <section className="glass min-w-0 rounded-[32px] p-2" aria-labelledby="sq-name">

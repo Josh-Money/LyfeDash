@@ -43,8 +43,6 @@ body {
   /* pixel arrow, 22x34, hotspot 1 1 */
   cursor: url("/cursor.svg") 1 1, auto;
 }
-/* The halo is opt-in (`on-bg`) on text drawn straight on the backdrop; text on glass or a solid surface has none. */
-.glass, .glass-pill, .card, .btn, dialog, .chip, .field, .bar, [class*="backdrop-blur"] { text-shadow: none; }
 a, button, [role="button"], summary, select, input[type="range"] { cursor: url("/cursor.svg") 1 1, pointer; }
 
 canvas { image-rendering: pixelated; }
@@ -62,11 +60,6 @@ canvas { image-rendering: pixelated; }
 @utility glass {
   background: rgba(255,255,255,.52); backdrop-filter: blur(18px) saturate(1.7); border: 1px solid rgba(255,255,255,.8); box-shadow: 0 12px 32px rgba(20,16,43,.14), inset 0 1px 0 rgba(255,255,255,.95);
   &:where(.dark, .dark *) { background: rgba(36,28,80,.55); border-color: rgba(255,255,255,.16); box-shadow: 0 12px 32px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.18); }
-}
-
-/* Text drawn straight on the backdrop: a soft halo in the sky colour (--halo, set by Backdrop) blots out any star, cloud or bubble behind the glyphs. */
-@utility on-bg {
-  text-shadow: 0 0 1px var(--halo), 0 0 2px var(--halo), 0 0 3px var(--halo), 0 0 5px var(--halo), 0 0 7px var(--halo), 0 0 9px var(--halo), 0 0 12px var(--halo);
 }
 
 @utility glass-pill { @apply glass rounded-full; }

@@ -1,7 +1,7 @@
 // Browser test: no background decor (stars, clouds, bubbles, windows) may obstruct any text.
 // Every visible text node, for every background in both themes at 375x812 and 1280x800, on the preloader, the five app pages,
 // the signed-out pages and the sign-up steps, at the top, middle and bottom of each page, must sit on glass (backdrop-filter),
-// on an opaque surface, or carry the `on-bg` halo (a text-shadow). Decor must also stay out of the top 150px header band.
+// on an opaque surface, or have no decor rect intersecting it. No visible text may have a text-shadow. Decor must also stay out of the top 150px header band.
 // Needs a build: npm run build. Local run without Playwright's Chromium: LD_BROWSER_CHANNEL=msedge npm run test:bgtext
 import { chromium } from 'playwright';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -34,7 +34,7 @@ const scanInPage = () => {
   const opaque = (cs) => { const m = /rgba?\(([^)]*)\)/.exec(cs.backgroundColor); if (!m) return cs.backgroundColor !== 'transparent'; const p = m[1].split(/[ ,\/]+/).filter(Boolean); return p.length < 4 || +p[3] >= 0.85; };
   const covered = (el) => {
     for (let e = el; e && e !== document.body; e = e.parentElement) { const cs = getComputedStyle(e); if ((cs.backdropFilter && cs.backdropFilter !== 'none') || opaque(cs)) return 'surface'; }
-    return getComputedStyle(el).textShadow !== 'none' ? 'on-bg' : '';
+    return '';
   };
   const decor = [...document.querySelectorAll('[data-decor] rect')].map((r) => r.getBoundingClientRect());
   const bad = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -46,15 +46,18 @@ const scanInPage = () => {
     const rs = [...r.getClientRects()].filter((q) => q.width > 2 && q.height > 2 && q.bottom > 0 && q.top < innerHeight && q.right > 0 && q.left < innerWidth);
     if (!rs.length) continue;
     n++;
+    if (getComputedStyle(el).textShadow !== 'none') bad.push('text-shadow on text: ' + JSON.stringify(s.slice(0, 40)));
     if (covered(el)) continue;
     const hit = decor.some((d) => rs.some((q) => d.left < q.right && d.right > q.left && d.top < q.bottom && d.bottom > q.top));
+    if (!hit) continue;
     const ch = []; for (let e = el; e && ch.length < 6; e = e.parentElement) ch.push(getComputedStyle(e).backdropFilter + e.tagName + '.' + String(e.className?.baseVal ?? e.className).slice(0, 20));
-    bad.push((hit ? 'decor behind uncovered text: ' : 'uncovered text: ') + JSON.stringify(s.slice(0, 40)) + ' in ' + ch.join('<'));
+    bad.push('decor behind uncovered text: ' + JSON.stringify(s.slice(0, 40)) + ' in ' + ch.join('<'));
   }
   return { bad, n, band: decor.filter((d) => d.top < 148).length };
 };
 
-const frame = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+// a few frames: Backdrop recomputes its keep-out zones on the frame after a DOM change
+const frame = (page) => page.evaluate(() => new Promise((r) => { let n = 0; const f = () => (++n > 5 ? r() : requestAnimationFrame(f)); f(); }));
 const setBg = async (page, bg) => { await page.evaluate((b) => { localStorage.setItem('ld.bg', b); dispatchEvent(new Event('ld-bg')); }, bg); await frame(page); };
 
 // Scan at the top, middle and bottom of the current page, for every background.
@@ -117,7 +120,7 @@ try {
     await x.page.goto(ORIGIN + '/?demo');
     for (const bg of BGS) {
       await x.page.evaluate((b) => { sessionStorage.removeItem('ld.pre'); localStorage.setItem('ld.bg', b); }, bg);
-      await x.page.reload(); await wait(x.page, '[data-testid=preloader]');
+      await x.page.reload(); await wait(x.page, '[data-testid=preloader]'); await frame(x.page);
       const r = await x.page.evaluate(scanInPage); scans++; texts += r.n;
       if (r.band) r.bad.push(`${r.band} decor rect(s) in the top ${BAND}px band`);
       for (const b of [...new Set(r.bad)]) failures.push(`preloader | bg ${bg} | ${theme} | ${w}x${h} | ${b}`);
