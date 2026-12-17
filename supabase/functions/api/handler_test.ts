@@ -229,7 +229,17 @@ Deno.test('setup opens a stall card for an exercise stalled 3+ sessions, and sti
   const stalls = (tables.prompts ?? []).filter((p: any) => p.kind === 'stall');
   assertEquals(stalls.length, 1);
   assertEquals([stalls[0].template_id, stalls[0].payload.range, stalls[0].payload.title], ['T1', { start: 6, end: 10 }, 'Bench']);
+  assertEquals(stalls[0].workout_id, 'w6'); // the newest session: deleting it closes the card
   assertEquals(calls[0].groups[0].changes[0].after, { weight_kg: 80, reps: 7, rep_range: null }); // held at last reps
+});
+
+Deno.test('setup rejects different ranges for two rows of the same exercise', async () => {
+  const dup = { ...routine, exercises: [routine.exercises[0], { ...routine.exercises[0] }] };
+  const { call, calls } = await setup({}, { routine: dup });
+  const res = await call('POST', '/routines/R1/setup', { enabled: true, ranges: { 0: { start: 6, end: 10 }, 1: { start: 8, end: 12 } } });
+  assertEquals(res.status, 400);
+  assertEquals((await res.json()).error, 'conflicting_ranges');
+  assertEquals(calls.length, 0);
 });
 
 Deno.test('answer range stores the range and writes targets for only that template', async () => {

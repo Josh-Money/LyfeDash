@@ -110,7 +110,7 @@ export function makeHandler(deps: Deps) {
     for (const p of plan) {
       if (openStalls && p.stall) {
         const { error } = await d.from('prompts').insert({
-          hevy_user_id: uid, kind: 'stall', routine_id: raw.id, template_id: p.templateId,
+          hevy_user_id: uid, kind: 'stall', routine_id: raw.id, template_id: p.templateId, workout_id: p.stall.workoutId ?? null,
           payload: { count: p.stall.count, deload: p.stall.deload, range: merged[p.templateId] ?? null, title: templates[p.templateId]?.title },
         });
         if (error && error.code !== '23505') throw new Error(`insert prompt: ${error.message}`); // 23505: already open
@@ -136,7 +136,11 @@ export function makeHandler(deps: Deps) {
         const byTemplate: Record<string, { start: number; end: number }> = {};
         for (const [i, r] of Object.entries(ranges)) {
           const ex = raw.exercises?.[+i];
-          if (ex) byTemplate[ex.exercise_template_id] = r as { start: number; end: number };
+          if (!ex) continue;
+          const prev = byTemplate[ex.exercise_template_id], cur = r as { start: number; end: number };
+          // Ranges are stored per template, so rows for the same exercise must agree.
+          if (prev && (prev.start !== cur.start || prev.end !== cur.end)) throw bad('conflicting_ranges');
+          byTemplate[ex.exercise_template_id] = cur;
         }
         merged = { ...(row.ranges ?? {}), ...rangesInHevy(raw), ...byTemplate };
         return rangeGroups(uid, raw, merged);

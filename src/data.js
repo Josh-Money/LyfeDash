@@ -23,6 +23,7 @@
   function messageFor(status, error, path) {
     if (error === 'rate_limited') return MESSAGES[429];
     if (error === 'too_soon') return 'Synced a moment ago. Try again in a minute';
+    if (error === 'conflicting_ranges') return 'The same exercise is in this routine twice. Give both rows the same range';
     if (status === 409 && /\/undo$/.test(path)) return 'Nothing to undo: the routine changed in Hevy';
     if (status === 409) return 'That is not possible right now';
     return MESSAGES[status] || 'Something went wrong. Try again';

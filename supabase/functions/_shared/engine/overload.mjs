@@ -178,7 +178,8 @@ function setupFor({ routineExercise, exerciseIndex, template, sessions, override
     weight_kg: s.weight_kg ?? null,
     reps: P.length ? clamp(P[i]?.reps ?? range.start, range.start, range.end) : range.start,
   }))
-  return { targets, stall: p.status === 'stall' ? p.stall : null }
+  // workoutId: the session that ends the stall, so deleting it in Hevy closes the card
+  return { targets, stall: p.status === 'stall' ? { ...p.stall, workoutId: sessions[0].workoutId } : null }
 }
 
 export function setupPlan({ routine, workouts, templates, exerciseSettings, templateIds }) {

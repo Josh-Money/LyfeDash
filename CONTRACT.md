@@ -715,6 +715,8 @@ Decided 2026-12-17 after a live test: a deleted test workout left its stall card
 4. A `RateLimited` or `Busy` from an undo throws out of the run before `events_since` moves, so the next sync retries; steps 1–3 are idempotent.
 - The Next session card needs no change: it is computed from `state.workouts`, which no longer holds `W`.
 
-**Schema:** migration `20261217000100_prompt_workout.sql`: `alter table prompts add column workout_id text`. `pipeline.ts` sets it on the stall prompts it opens. Setup and `new_exercise` prompts have none.
+**Schema:** migration `20261217000100_prompt_workout.sql`: `alter table prompts add column workout_id text`. `pipeline.ts` sets it on the stall prompts it opens; a stall card opened at setup gets the newest session's id (the one that ended the stall). Setup and `new_exercise` prompts have none.
+
+**Setup ranges per template:** two rows for the same exercise with different ranges are rejected with `400 conflicting_ranges`, since ranges are stored per template.
 
 **Code:** move the body of `api` `undo` into `_shared/routine_write.ts` as `undoChange(d, h, uid, change, label?) -> { applied, conflicts }` (marks `undone_at` when anything applied). `api` keeps its 404/409 checks and calls it.
