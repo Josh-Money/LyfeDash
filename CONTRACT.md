@@ -654,3 +654,50 @@ Wave 5 puts the app on real infrastructure and runs it against a real Hevy accou
 6. Settings: Sync now; a weight jump override; Log out; Connect again.
 7. Wait for one cron run: `sync_started_at` clears and nothing errors in the function logs.
 8. Delete my data on a second test account only.
+
+## Wave 5 change — ranges live in LyfeDash, Hevy gets fixed reps (option B)
+
+Decided 2026-12-17 after the live run. With a `rep_range` on a set, the Hevy app shows the range and hides `reps`, so rep targets were invisible in Hevy. Hevy's "Previous" column already shows the last workout, so the reps box can carry the target without losing anything. Routine writes never touch logged workouts (no `modify-workout` scope), so history and Hevy stats stay real.
+
+**Rules:**
+- The rep range of each exercise in an enabled routine is stored in LyfeDash: `routines.ranges` jsonb, `{ [exercise_template_id]: {start, end} }`. An exercise that appears twice in one routine shares one range.
+- Every LyfeDash write sets fixed `reps` (and `weight_kg` where the plan changes it) and sets `rep_range` to `null` on the sets it changes. Sets it does not change are left exactly as they are.
+- **Hevy wins:** if every working set of an exercise in the routine as read from Hevy has the same full `rep_range`, that range replaces the stored one and is saved. LyfeDash cleared it on its last write, so a range there now was put there by the user.
+- The engine still reads `rep_range` from routine sets. The server gives it `withRanges(routine, stored)`, a copy with ranges laid over. Changes are always built against the raw Hevy GET (`changesFrom*(raw, …)`), so `before` and conflict checks are against what is really in Hevy, and undo restores exactly that, ranges included.
+- **Starting targets** (setup "Looks right", a new-exercise range, a stall "change range"): from the user's last session of that exercise, not the bottom of the range:
+  - The engine plans from the newest session as if that workout had just ended. `progress` or `add_weight` → its targets.
+  - Any other result with history (stall, at top with no jump, no weight) → last session's reps clamped into the range, routine weight unchanged.
+  - No history → `reps = start`, weight unchanged.
+  - Unsupported exercise types get no targets.
+- `State.routines[].data` is the overlaid routine, so the page shows ranges from the store.
+
+| Piece | Owns |
+|---|---|
+| **B1** engine | `_shared/engine/ranges.mjs`, `overload.mjs`, `routine.mjs`, `test/engine.*.test.mjs` |
+| **B2** server | `supabase/migrations/20261217000000_ranges.sql` (new), `_shared/pipeline.ts`, `api/index.ts`, `_shared/fake_db.ts`, their `*_test.ts` |
+| **B3** page | `src/cards/next.js` + `.css`, `test/cards.test.mjs` |
+
+**B1 signatures** (B2 builds against these):
+- `ranges.mjs`
+  - `rangesInHevy(routine) -> { [templateId]: {start, end} }`: exercises whose working sets all carry one identical full range.
+  - `withRanges(routine, stored) -> routine`: deep copy. Effective map is `{ ...stored, ...rangesInHevy(routine) }`. Every working set of an exercise in the map gets that `rep_range`; other sets unchanged.
+  - Remove `rangeTargets` (no longer used).
+- `overload.mjs`
+  - `setupTargets({ routineExercise, exerciseIndex, template, sessions, override }) -> [{ setIndex, weight_kg, reps }]`: the starting-targets rule above. `routineExercise` is already overlaid; `sessions` is `sessionsFor(workouts, templateId)`, newest first.
+  - `setupPlan({ routine, workouts, templates, exerciseSettings, templateIds? }) -> [{ exerciseIndex, templateId, targets }]`: `setupTargets` for every exercise (or only `templateIds`), skipping duplicates and exercises with no range.
+  - `rangeSummary(template, range, targets)` → `"Iso-Lateral Row (Machine) 10–14, targets 13, 12, 12"` (reps only; add `" @ 60 kg"` when the weight changes).
+- `routine.mjs`
+  - `changesFromTargets`: `after.rep_range` is always `null`.
+  - Remove `changesFromRanges`.
+
+**B2 server:**
+- Migration: `alter table routines add column ranges jsonb not null default '{}'`. No backfill: PULL B's ranges are still in Hevy and the "Hevy wins" rule picks them up.
+- `pipeline.ts`: inside the write callback, `merged = { ...row.ranges, ...rangesInHevy(routine) }`; save it when it differs; plan with `withRanges(routine, merged)`; build changes against the raw `routine`. The stall prompt's `range` comes from the overlaid routine.
+- `api` setup: body `ranges` stays keyed by exercise index. Map to template ids; merged = `{ ...stored, ...rangesInHevy(raw), ...body }`. With `enabled: true`, one write with `setupPlan` on the overlaid routine, one `kind: 'range'` group per exercise with targets and the new `rangeSummary`. Save `ranges`, `enabled`, `seen_template_ids`. An exercise with a range and no targets (unsupported, or targets already equal) is saved with no change row.
+- `api` answer with `choice: 'range'` (stall or new_exercise): save that template's range, then one write with `setupPlan(..., templateIds: [templateId])`. The stall answer keeps its other effects (`stall_reset_at`).
+- `State`: each routine's `data` is `withRanges(data, ranges)`.
+- `fake_db.ts` must support whatever the server uses (jsonb column is a plain object there).
+
+**B3 page:** Next session rows show `weight × reps` (the target) and the range after it, faint: `59 kg × 13 · 10–14`. With no range, just `weight × reps`. Setup and prompt cards are unchanged.
+
+**PULL B:** after deploy, reopen its `range_setup` prompt (SQL), and the user presses "Looks right" again to write its first fixed-rep targets.
