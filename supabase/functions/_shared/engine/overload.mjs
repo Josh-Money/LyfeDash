@@ -156,8 +156,56 @@ export function deloadSummary(routineExercise, template, targets) {
   return `${template.title} deload ${b} → ${a} ${unitOf(template)}, reps back to ${targets[0].reps}`
 }
 
-export function rangeSummary(template, range) {
-  return `${template.title} rep range set to ${range.start}–${range.end}`
+// Starting targets for an exercise whose range was just set: plan from the newest session as if
+// it had just ended; otherwise last session's reps clamped into the range, routine weight kept.
+export function setupTargets({ routineExercise, exerciseIndex, template, sessions, override }) {
+  if (!isSupported(template)) return []
+  const { range } = rangeOf(routineExercise)
+  if (!range) return []
+  const p = planExercise({
+    routineExercise, exerciseIndex, template, sessions, override,
+    stallResetAt: null, workoutId: sessions?.[0]?.workoutId, seenBefore: false, openPrompt: false,
+  })
+  if (p.status === 'progress' || p.status === 'add_weight') return p.targets
+  const P = workingSets(sessions?.[0]?.sets)
+  return workingRoutineSets(routineExercise).map((s, i) => ({
+    setIndex: s.index,
+    weight_kg: s.weight_kg ?? null,
+    reps: P.length ? clamp(P[i]?.reps ?? range.start, range.start, range.end) : range.start,
+  }))
+}
+
+export function setupPlan({ routine, workouts, templates, exerciseSettings, templateIds }) {
+  const only = templateIds ? new Set(templateIds) : null
+  const seen = new Set()
+  const out = []
+  routine.exercises.forEach((e, i) => {
+    const id = e.exercise_template_id
+    if (seen.has(id) || (only && !only.has(id))) return
+    seen.add(id)
+    if (!rangeOf(e).range) return
+    const exerciseIndex = e.index ?? i
+    const targets = setupTargets({
+      routineExercise: e, exerciseIndex, template: templates[id],
+      sessions: sessionsFor(workouts, id), override: (exerciseSettings && exerciseSettings[id]) || null,
+    })
+    out.push({ exerciseIndex, templateId: id, targets })
+  })
+  return out
+}
+
+// routineExercise (optional) lets the summary show a weight change.
+export function rangeSummary(template, range, targets, routineExercise) {
+  let s = `${template.title} ${range.start}–${range.end}`
+  if (!targets?.length) return s
+  s += `, targets ${targets.map((t) => t.reps).join(', ')}`
+  const R = workingRoutineSets(routineExercise || {})
+  const ws = targets.map((t) => t.weight_kg).filter((w) => w !== null && w !== undefined)
+  const changed = targets.some((t) => {
+    const r = R.find((x) => x.index === t.setIndex)
+    return r && t.weight_kg !== null && t.weight_kg !== undefined && Math.abs(t.weight_kg - (r.weight_kg ?? 0)) > EPS
+  })
+  return changed ? `${s} @ ${fmtKg(perHand(topW(ws, template), template))} ${unitOf(template)}` : s
 }
 
 export function planRoutine({ routine, workout, workouts, templates, exerciseSettings, openPromptTemplateIds }) {

@@ -77,7 +77,7 @@ export function changesFromTargets(routineGet, exerciseIndex, templateId, target
     const after = {
       weight_kg: t.weight_kg === undefined || t.weight_kg === null ? before.weight_kg : round2(t.weight_kg),
       reps: t.reps === undefined ? before.reps : t.reps,
-      rep_range: before.rep_range,
+      rep_range: null, // ranges live in LyfeDash; Hevy shows the fixed reps
     }
     if (!tripleEq(before, after)) out.push(makeChange(exerciseIndex, templateId, t.setIndex, before, after))
   }
@@ -87,20 +87,6 @@ export function changesFromTargets(routineGet, exerciseIndex, templateId, target
 export function changesFromPlan(routineGet, plan) {
   if (!plan || (plan.status !== 'add_weight' && plan.status !== 'progress')) return []
   return changesFromTargets(routineGet, plan.exerciseIndex, plan.templateId, plan.targets)
-}
-
-export function changesFromRanges(routineGet, exerciseIndex, templateId, rangeTargets) {
-  const ex = exerciseAt(routineGet, exerciseIndex)
-  if (!ex || ex.exercise_template_id !== templateId) return []
-  const out = []
-  for (const t of rangeTargets || []) {
-    const set = setAt(ex, t.setIndex)
-    if (!set) continue
-    const before = tripleOf(set)
-    const after = { weight_kg: before.weight_kg, reps: before.reps, rep_range: rangeCopy(t.rep_range) }
-    if (!tripleEq(before, after)) out.push(makeChange(exerciseIndex, templateId, t.setIndex, before, after))
-  }
-  return out
 }
 
 export function applyChanges(routineGet, changes, mode) {

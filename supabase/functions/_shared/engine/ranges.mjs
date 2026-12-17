@@ -61,9 +61,25 @@ export function newExercises(routine, seenTemplateIds, templates) {
   return out
 }
 
-export function rangeTargets(routineExercise, range) {
-  return workingRoutineSets(routineExercise).map((s) => ({
-    setIndex: s.index,
-    rep_range: { start: range.start, end: range.end },
-  }))
+// Ranges Hevy itself carries: every working set of the exercise has the same full range.
+export function rangesInHevy(routine) {
+  const out = {}
+  for (const e of routine.exercises || []) {
+    const R = workingRoutineSets(e)
+    if (!R.length || !R.every(fullRange)) continue
+    const { start, end } = R[0].rep_range
+    if (R.every((s) => s.rep_range.start === start && s.rep_range.end === end)) out[e.exercise_template_id] = { start, end }
+  }
+  return out
+}
+
+// Deep copy with stored ranges laid over working sets; Hevy's own ranges win.
+export function withRanges(routine, stored) {
+  const map = { ...stored, ...rangesInHevy(routine) }
+  const out = JSON.parse(JSON.stringify(routine))
+  for (const e of out.exercises || []) {
+    const r = map[e.exercise_template_id]
+    if (r) for (const s of workingRoutineSets(e)) s.rep_range = { start: r.start, end: r.end }
+  }
+  return out
 }

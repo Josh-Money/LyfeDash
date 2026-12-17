@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { planRoutine } from '../supabase/functions/_shared/engine/overload.mjs'
 import {
-  toPutBody, changesFromPlan, changesFromRanges, changesFromTargets, applyChanges,
+  toPutBody, changesFromPlan, changesFromTargets, applyChanges,
 } from '../supabase/functions/_shared/engine/routine.mjs'
 
 const routines = JSON.parse(readFileSync(new URL('./fixtures/hevy/routines.json', import.meta.url), 'utf8'))
@@ -74,12 +74,14 @@ test('pinned_notes vs notes cases', () => {
   assert.ok(!('notes' in e) && !('pinned_notes' in e))
 })
 
-test('changesFromPlan returns [] when routine already at the targets (w-push-2 bench)', () => {
+test('changesFromPlan at the targets only clears the range (w-push-2 bench)', () => {
   const plan = {
     exerciseIndex: 0, templateId: 'T-BENCH', status: 'progress',
     targets: [1, 2, 3].map((setIndex) => ({ setIndex, weight_kg: 80, reps: 8 })),
   }
-  assert.deepEqual(changesFromPlan(fresh('r-push'), plan), [])
+  const ch = changesFromPlan(fresh('r-push'), plan)
+  assert.equal(ch.length, 3)
+  assert.ok(ch.every((c) => c.before.weight_kg === c.after.weight_kg && c.before.reps === c.after.reps && c.after.rep_range === null))
 })
 
 test('changesFromPlan ignores non-actionable statuses', () => {
@@ -98,7 +100,7 @@ test('changesFromPlan add_weight: full triples, warm-up untouched', () => {
   assert.deepEqual(ch[0], {
     exerciseIndex: 0, templateId: 'T-BENCH', setIndex: 1,
     before: { weight_kg: 80, reps: 8, rep_range: { start: 6, end: 8 } },
-    after: { weight_kg: 82.5, reps: 6, rep_range: { start: 6, end: 8 } },
+    after: { weight_kg: 82.5, reps: 6, rep_range: null },
   })
   assert.ok(!ch.some((c) => c.setIndex === 0))
 })
@@ -111,7 +113,7 @@ test('forward apply updates only target sets and keeps the rest of the body', ()
   const sets = body.routine.exercises[0].sets
   assert.deepEqual(sets.map((s) => s.weight_kg), [40, 82.5, 82.5, 82.5])
   assert.deepEqual(sets.map((s) => s.reps), [10, 6, 6, 6])
-  assert.deepEqual(sets[1].rep_range, { start: 6, end: 8 })
+  assert.deepEqual(sets.map((s) => s.rep_range), [null, null, null, null])
   // input untouched
   assert.equal(r.exercises[0].sets[1].weight_kg, 80)
   // other exercises identical to plain toPutBody
@@ -153,7 +155,7 @@ test('undo restores before; undo conflicts if edited since', () => {
   const fwd = applyChanges(r, ch, 'forward')
   // rebuild a GET from the PUT body view: apply onto a GET-shaped copy
   const after = fresh('r-push')
-  for (const c of ch) { const s = after.exercises[0].sets[c.setIndex]; s.weight_kg = c.after.weight_kg; s.reps = c.after.reps }
+  for (const c of ch) { const s = after.exercises[0].sets[c.setIndex]; s.weight_kg = c.after.weight_kg; s.reps = c.after.reps; s.rep_range = c.after.rep_range }
   const back = applyChanges(after, ch, 'undo')
   assert.equal(back.conflicts.length, 0)
   assert.deepEqual(back.body, toPutBody(r))
@@ -165,20 +167,20 @@ test('undo restores before; undo conflicts if edited since', () => {
   assert.deepEqual(applyChanges(after, ch, 'undo').conflicts.map((c) => c.setIndex), [3])
 })
 
-test('changesFromRanges sets range on every target set, undo works', () => {
+test('changesFromTargets clears the range; undo restores it', () => {
   const r = fresh('r-push')
-  const rt = [0, 1, 2].map((setIndex) => ({ setIndex, rep_range: { start: 8, end: 12 } }))
-  const ch = changesFromRanges(r, 1, 'T-INCDB', rt)
-  assert.equal(ch.length, 3)
-  assert.deepEqual(ch[0].before, { weight_kg: 48, reps: 10, rep_range: null })
-  assert.deepEqual(ch[0].after, { weight_kg: 48, reps: 10, rep_range: { start: 8, end: 12 } })
-  const { body, conflicts } = applyChanges(r, ch, 'forward')
-  assert.equal(conflicts.length, 0)
-  assert.ok(body.routine.exercises[1].sets.every((s) => s.rep_range.start === 8 && s.rep_range.end === 12))
-  // no-op when already set
-  assert.deepEqual(changesFromRanges(r, 0, 'T-BENCH', [{ setIndex: 1, rep_range: { start: 6, end: 8 } }]), [])
-  // wrong template -> nothing
-  assert.deepEqual(changesFromRanges(r, 1, 'T-BENCH', rt), [])
+  const ex = r.exercises[1]
+  ex.sets.forEach((s) => { s.rep_range = { start: 8, end: 12 } })
+  const ch = changesFromTargets(r, 1, 'T-INCDB', [{ setIndex: 0, weight_kg: 50, reps: 11 }])
+  assert.equal(ch.length, 1)
+  assert.deepEqual(ch[0].before.rep_range, { start: 8, end: 12 })
+  assert.equal(ch[0].after.rep_range, null)
+  const fwd = applyChanges(r, ch, 'forward')
+  assert.equal(fwd.body.routine.exercises[1].sets[0].rep_range, null)
+  assert.deepEqual(fwd.body.routine.exercises[1].sets[1].rep_range, { start: 8, end: 12 })
+  const back = JSON.parse(JSON.stringify(r))
+  back.exercises[1].sets[0] = { ...back.exercises[1].sets[0], weight_kg: 50, reps: 11, rep_range: null }
+  assert.deepEqual(applyChanges(back, ch, 'undo').body.routine.exercises[1].sets[0].rep_range, { start: 8, end: 12 })
 })
 
 test('changesFromTargets (deload) on legs squat', () => {
@@ -201,12 +203,13 @@ test('null target weight (reps-only) keeps routine weight', () => {
   assert.equal(ch[0].after.reps, 10)
 })
 
-test('integration: w-push-2 bench plan against the push routine yields no changes', () => {
+test('integration: w-push-2 bench plan against the push routine only clears the range', () => {
   const fx = (n) => JSON.parse(readFileSync(new URL(`./fixtures/hevy/${n}.json`, import.meta.url), 'utf8'))
   const workouts = fx('workouts')
   const templates = Object.fromEntries(fx('templates').map((t) => [t.id, t]))
   const routine = fresh('r-push')
   const rp = planRoutine({ routine, workout: workouts.find((w) => w.id === 'w-push-2'), workouts, templates, exerciseSettings: {}, openPromptTemplateIds: [] })
   assert.equal(rp.plans[0].status, 'progress')
-  assert.deepEqual(changesFromPlan(routine, rp.plans[0]), [])
+  const ch = changesFromPlan(routine, rp.plans[0])
+  assert.ok(ch.every((c) => c.after.rep_range === null && c.before.reps === c.after.reps))
 })
