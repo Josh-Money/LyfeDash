@@ -2,6 +2,12 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 export type Db = SupabaseClient;
 
+// Unwrap a supabase-js result: its data, or throw with the error (prefixed with `what` when given).
+export function ok<T>(r: { data: T; error: { message: string } | null }, what?: string): T {
+  if (r.error) throw new Error(what ? `${what}: ${r.error.message}` : r.error.message);
+  return r.data;
+}
+
 let client: Db | null = null;
 
 export function db(): Db {

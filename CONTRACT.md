@@ -333,7 +333,8 @@ All `hevy_user_id` columns reference `users on delete cascade`.
   3. **Saves the new refresh + access token, then** uses them.
 - A 401 triggers one refresh and one retry.
 - A 429 throws `RateLimited`.
-- A refresh rejected with 400/401 deletes all the user's data (the `users` row, which cascades, plus their `rate_windows` keys; shared as `_shared/forget.ts` `forgetUser`) and throws `Reauth`. Callers treat `Reauth` as "user gone": cron skips the user, the webhook returns 200 and records nothing.
+- A refresh rejected with 400/401 **and body `error: "invalid_grant"`** deletes all the user's data (the `users` row, which cascades, plus their `rate_windows` keys; shared as `_shared/forget.ts` `forgetUser`) and throws `Reauth`. Callers treat `Reauth` as "user gone": cron skips the user, the webhook returns 200 and records nothing. Any other 400/401 (e.g. `invalid_client` from a wrong secret) is a plain error and erases nothing (audit fix, 2026-12-17).
+- Every Hevy GET has a 20 s timeout. Routine PUTs have none: a PUT that timed out after Hevy applied it would leave no `changes` row.
 
 **`oauth`:**
 - `GET /oauth/start` stores a random `state` and returns a 302 to the authorize URL.
@@ -357,19 +358,20 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 2. If `routine_id` is null, or the routine is not `enabled`, stop.
    - If the routine is not in `routines` at all (created in Hevy after the last sync), GET it, save it off, open its `range_setup` card and stop (same as on first connect).
 3. Claim the routine (see "Routine writes are serialized"), then **re-read it** (GET) and save it to `routines`.
+   - Still under the claim, drop from the plan every exercise done in a stored workout of the same routine that started later than this one: that session already set its targets (a queued retry, a late webhook or a back-dated log must not write older targets over them). Exercises the newer session skipped still move on from this one. XP from step 1 stands (audit fix, 2026-12-17).
 4. Run `planRoutine`. For each `stall` plan, open a `stall` prompt with `payload = { count, deload, range:{start, end}, title }`.
 5. Build changes for each `add_weight`/`progress` plan, then `applyChanges(forward)` on the fresh GET.
 6. If any change applied, PUT, and insert one `changes` row per exercise with kind `target`, its summary, `diff` and `conflicts`.
 - On `RateLimited`, insert into `pending_writes` with `next_try_at = now()+5 min`. The sync retries it.
 
 **`sync` (cron):**
-- It runs every 3 hours **(Claude decision)**, at a minute picked at random (1–59) when the cron job is created, never on the hour. For each user it does an incremental sync, then retries due `pending_writes`, then re-runs `processWorkout` for every `webhook_events` row with `processed_at` null, `attempts < 5` and `claimed_until` null or past (claiming it the same way). A transient failure is retried, never skipped for good.
+- It runs every 3 hours **(Claude decision)**, at a minute picked at random (1–59) when the cron job is created, never on the hour. Users go least recently started first (`sync_started_at` ascending, nulls first; a failed sync clears it). No new user, events page, pending write or webhook event is started once 100 s have passed (edge functions stop at 150 s): a sync cut that way throws `Deadline`, keeps `sync_started_at` and `events_since`, and goes to the back of the next run. For each user it does an incremental sync, then retries due `pending_writes`, then re-runs `processWorkout` for every `webhook_events` row with `processed_at` null, `attempts < 5` and `claimed_until` null or past (claiming it the same way). A transient failure is retried, never skipped for good.
 - Every sync sets `sync_started_at` when it starts and `last_sync_at` when it ends.
 - **Full sync** (first connect): every page of `/v1/workouts`, every page of `/v1/routines`, then the templates referenced.
   - Templates are fetched by id from `/v1/exercise_templates/{id}` for custom ones, and from the paged list otherwise. The implementer picks the cheaper option and documents it.
   - Then it inserts `eventsFor` over all workouts (no `workoutIds` limit) into `xp_events`. This is the full history replay.
   - Then it sets `events_since` to the newest workout `updated_at`.
-- **Incremental sync:** `/v1/workouts/events?since=events_since` pages; then `/v1/routines` (to spot new exercises and Hevy-side edits). For `updated` events it upserts the workout and inserts `eventsFor` limited to those ids. For `deleted` events it deletes the workout row; its XP rows stay.
+- **Incremental sync:** `/v1/workouts/events?since=events_since` pages; then `/v1/routines` (to spot new exercises and Hevy-side edits). For `updated` events it upserts the workout and inserts `eventsFor` limited to those ids. A workout with a `routine_id` that was not stored yet means its webhook never came: before the upsert it gets a `webhook_events` row (`on conflict do nothing`), which the cron's webhook retry then processes. For `deleted` events it deletes the workout row and any unprocessed `webhook_events` row for it (XP: see "deleting a workout" below).
 - Every sync, for each enabled routine, runs `newExercises` against `seen_template_ids`. It opens a `new_exercise` prompt for each new template, with payload `{ suggestion: inferRange(...), title }`. It sets `seen_template_ids` to the routine's current list.
 - After the first full sync, it opens one `range_setup` prompt for **every** routine, with payload = `setupCard(...)` (its `rows` may be empty), and sets `seen_template_ids`. All routines start off.
 - Once `first_sync_at` is set, a routine listed by `/v1/routines` that is not yet in `routines` gets the same `range_setup` card, saved off, with `seen_template_ids` set. A routine already known (e.g. via the webhook) opens none.
@@ -383,7 +385,7 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 | `POST /api/changes/:id/undo` | Re-reads, `applyChanges(undo)`, PUTs, inserts kind `undo` with `undo_of`, and sets `undone_at`. Returns `409 {conflicts}` if nothing could apply |
 | `POST /api/exercises/:templateId` `{ jump_kg: number \| null }` | Per-exercise jump override (combined kg) |
 | `PUT /api/goal` `{ goal }` | Goal 2–7. Upserts `{ goal, fromWeek: next Monday }` into `goal_history` (same `fromWeek` replaces) |
-| `POST /api/shop/buy` `{ id }` | `409` if it is already owned or `balance < price`. Otherwise it adds the id to `cosmetics.owned` |
+| `POST /api/shop/buy` `{ id }` | `409` if it is already owned or `balance < price`. Otherwise it adds the id to `cosmetics.owned` and answers with the State built once with it. Buy and equip write with compare-and-set on the `cosmetics` read, retrying up to 3 times, then `503 busy` |
 | `POST /api/shop/equip` `{ gainlingId, slot, id \| null }` | `id` must be owned and fit `slot`. `null` unequips |
 | `PUT /api/profile` `{ tz }` | Sets `users.tz`; must be a zone `Intl` accepts |
 | `POST /api/sync` | Incremental sync now. At most once per 60 s per user; otherwise `429` |
@@ -630,23 +632,16 @@ Wave 5 puts the app on real infrastructure and runs it against a real Hevy accou
 | Piece | Owns |
 |---|---|
 | **5a** deploy | `scripts/deploy-backend.mjs`, `scripts/deploy-web.mjs`, `DEPLOY.md`, `package.json` (scripts only) |
-| **5b** live check | `scripts/live-check.ts`, `supabase/functions/_shared/livecheck_test.ts` |
+| **5b** live check | removed after the live run (see below) |
 
 **5a deploy:**
 - `npm run deploy:backend` runs, in order, and stops on the first failure: `npx supabase link --project-ref djteoxyhhtuxckrzdryh` (only when `supabase/.temp/project-ref` differs), `npx supabase db push --remote` (the CLI targets the local stack without it), `npx supabase functions deploy oauth webhook api sync --no-verify-jwt`. It never sets secrets. It prints one line per step.
 - `npm run deploy:web` builds with `LD_API_BASE` set to the value above (override with the env var), runs `check:dist`, then `npx wrangler@4 pages deploy dist --project-name lyfedash --branch main`. It does not use `dist/seed.json` demo mode for anything else.
 - `DEPLOY.md` is the runbook, in order: Supabase login and link; Hevy OAuth app registration (scopes, redirect URI, webhook URL from the table); setting secrets from a local `.env.functions` the human fills (`npx supabase secrets set --env-file .env.functions`); backend deploy; Cloudflare login and web deploy; scheduling the sync cron (with the service role key read from Vault, not pasted inline: `vault.create_secret` once, then `(select decrypted_secret from vault.decrypted_secrets where name = 'lyfedash_service_role')` in the header); and the live checklist below.
 
-**5b live check** (`deno run -A --env-file=.env scripts/live-check.ts <hevy_user_id>`):
-- Needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` of the hosted project in the local `.env`. It uses `hevy(uid)` from `_shared/hevy.ts`, so it goes through the same token refresh and rate limits as the functions.
-- It only touches a routine titled exactly `LyfeDash test`, which the human makes in the Hevy app first, with a routine note, one exercise note, a superset pair and a non-default rest time. If there is none, or more than one, it stops.
-- Steps: GET the routine and save it to `scratch/live-check-before.json`; PUT `toPutBody(get)` unchanged; GET again; compare. It prints one line per field that changed. It compares exercise `pinned_notes` by content (ids change on every update), `notes`, `superset_id`, `rest_seconds`, `exercise_template_id`, and every set field including `rep_range`.
-- Result `PASS` when nothing changed. Otherwise `FAIL` with the diff, and it restores the exercises with a PUT built from the saved GET.
-- GET has no routine-level notes, so the script cannot see them. It ends by printing: "Open LyfeDash test in the Hevy app. Is the routine note still there?" The human answers in chat.
-- The pure compare lives in an exported `diffRoutines(before, after) -> string[]`, tested in `livecheck_test.ts` with fixture routines. No network in the test.
-- If routine notes are lost, the fix (Wave 5 follow-up) is to send `notes` in every PUT. `toPutBody` cannot read them from GET, so the pipeline must keep the last-known notes; that design is decided after the result.
+**5b live check:** a one-time script that PUT the `LyfeDash test` routine back unchanged and compared it, run before any real write. It passed and was removed in the audit fixes (2026-12-17).
 
-**Live checklist** (human plus Claude in the browser, on the hosted app, after the live check passes):
+**Live checklist** (human plus Claude in the browser, on the hosted app):
 1. Connect Hevy: lands back signed in; the six replay; `firstSyncAt` set.
 2. Range setup: "Looks right" on one routine; the ranges appear in the Hevy app; the routine is enabled.
 3. Log a short workout from that routine in Hevy: the webhook arrives within a minute; a change shows in Recent changes; the new targets are in the Hevy routine; notes, supersets and rests are intact.

@@ -131,3 +131,32 @@ Deno.test('stored range drives the plan when Hevy has none', async () => {
   assertEquals(s.puts[0].routine.exercises[0].sets[0].weight_kg, 82.5);
   assertEquals(s.d.tables.routines[0].ranges, { T1: rr });
 });
+
+Deno.test('an older workout processed after a newer one of the same routine writes nothing', async () => {
+  // W2 (newer) already raised the targets; a queued retry of W1 must not put them back.
+  const s = setup({ workouts: [wk('W1', 1, 12), wk('W2', 2, 12, 82.5)], get: (p) => p.includes('workouts') ? wk('W1', 1, 12) : structuredClone(routine) });
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.calls.includes('xp'), true); // XP still counts
+  assertEquals(s.puts.length, 0);
+  assertEquals(s.d.tables.changes.length, 0);
+  assertEquals(s.d.tables.prompts.length, 0);
+});
+
+Deno.test('a newer workout of another routine does not block the write', async () => {
+  const other = { ...wk('W9', 5, 8), routine_id: 'R9' };
+  const s = setup({ workouts: [wk('W1', 1, 12), other], get: (p) => p.includes('workouts') ? wk('W1', 1, 12) : structuredClone(routine) });
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.puts.length, 1);
+});
+
+Deno.test('an exercise the newer workout skipped still moves on from the older one', async () => {
+  // Routine has bench (T1) and row (T2). W2 (newer) did only the row; a late W1 with both must still write bench, not row.
+  const two = { ...structuredClone(routine), exercises: [routine.exercises[0], { ...structuredClone(routine.exercises[0]), index: 1, exercise_template_id: 'T2' }] };
+  const both = (id: string, day: number) => ({ ...wk(id, day, 12), exercises: [wk(id, day, 12).exercises[0], { index: 1, exercise_template_id: 'T2', sets: [{ index: 0, type: 'normal', weight_kg: 80, reps: 12 }] }] });
+  const rowOnly = { ...wk('W2', 2, 12), exercises: [{ index: 0, exercise_template_id: 'T2', sets: [{ index: 0, type: 'normal', weight_kg: 82.5, reps: 8 }] }] };
+  const s = setup({ workouts: [both('W1', 1), rowOnly], get: (p) => p.includes('workouts') ? both('W1', 1) : structuredClone(two) });
+  s.store.loadTemplates = () => Promise.resolve({ ...tpl, T2: { ...tpl.T1, id: 'T2', title: 'Row' } });
+  await processWorkout('u1', 'W1', s.deps);
+  const sets = s.puts[0].routine.exercises.map((e: any) => e.sets[0].weight_kg);
+  assertEquals(sets, [82.5, 80]); // bench raised from W1; row left as W2 set it
+});

@@ -1,4 +1,4 @@
-import { db as realDb, type Db } from '../_shared/db.ts';
+import { db as realDb, type Db, ok } from '../_shared/db.ts';
 import { forgetUser } from '../_shared/forget.ts';
 import { hevy as realHevy, RateLimited, Reauth } from '../_shared/hevy.ts';
 import { json, preflight } from '../_shared/http.ts';
@@ -10,7 +10,7 @@ import { CATALOG, GAINLINGS, summarize, weekKey } from '../_shared/engine/xp.mjs
 import { rangesInHevy, withRanges } from '../_shared/engine/ranges.mjs';
 import { changesFromTargets } from '../_shared/engine/routine.mjs';
 import { deloadSummary, rangeSummary, setupPlan } from '../_shared/engine/overload.mjs';
-import { loadTemplates, loadWorkouts } from '../_shared/store.ts';
+import { allRows, loadTemplates, loadWorkouts } from '../_shared/store.ts';
 
 export type Deps = {
   db: Db;
@@ -33,23 +33,12 @@ const validTz = (tz: unknown) => {
 
 export function makeHandler(deps: Deps) {
   const { db: d, now } = deps;
-  const ok = <T>(r: { data: T; error: { message: string } | null }): T => {
-    if (r.error) throw new Error(r.error.message);
-    return r.data;
-  };
 
-  async function buildState(uid: string) {
+  // `cosmetics` lays a not-yet-saved wardrobe over the stored one (a purchase checks its balance on it).
+  async function buildState(uid: string, cosmetics?: unknown) {
     const mine = (t: string, cols = '*') => d.from(t).select(cols).eq('hevy_user_id', uid);
-    // Every row, paged past PostgREST's 1000-row cap; `pk` gives a stable order across pages.
-    const all = async (t: string, cols: string, pk: string, by: string, asc: boolean) => {
-      const out: any[] = [];
-      for (let from = 0;; from += 1000) {
-        const rows = ok(await mine(t, cols).order(pk).range(from, from + 999)) as any[];
-        out.push(...rows);
-        if (rows.length < 1000) break;
-      }
-      return out.sort((a, b) => (a[by] < b[by] ? -1 : a[by] > b[by] ? 1 : 0) * (asc ? 1 : -1));
-    };
+    const all = async (t: string, cols: string, pk: string, by: string, asc: boolean) =>
+      (await allRows(d, t, cols, uid, pk)).sort((a, b) => (a[by] < b[by] ? -1 : a[by] > b[by] ? 1 : 0) * (asc ? 1 : -1));
     const [u, ev, wk, tp, rt, es, ch, pr]: any[] = await Promise.all([
       mine('users').maybeSingle().then(ok),
       all('xp_events', '*', 'key', 'at', true),
@@ -70,7 +59,7 @@ export function makeHandler(deps: Deps) {
     return {
       user: { id: u.hevy_user_id, username: u.username, profile_pic: u.profile_pic, tz: u.tz },
       sync: { firstSyncAt: u.first_sync_at, lastSyncAt: u.last_sync_at, running },
-      gainlings: summarize({ events, workouts, templates, goalHistory: u.goal_history, cosmetics: u.cosmetics, tz: u.tz, now: t }),
+      gainlings: summarize({ events, workouts, templates, goalHistory: u.goal_history, cosmetics: cosmetics ?? u.cosmetics, tz: u.tz, now: t }),
       xpEvents: events.map(({ kind, gainlingId, xp, gains, at }: any) => ({ kind, gainlingId, xp, gains, at })),
       workouts,
       templates,
@@ -199,27 +188,35 @@ export function makeHandler(deps: Deps) {
     await setUser(uid, { goal_history: [...hist, { goal: body.goal, fromWeek }] });
   }
 
-  async function shop(uid: string, kind: 'buy' | 'equip', body: any) {
-    const u = ok(await d.from('users').select('cosmetics').eq('hevy_user_id', uid).maybeSingle())!;
-    const cos = { owned: [] as string[], equipped: {} as Record<string, Record<string, string>>, ...u.cosmetics };
-    const item = CATALOG.find((c: any) => c.id === body.id);
-    if (kind === 'buy') {
-      if (!item) throw bad('bad_item');
-      if (cos.owned.includes(item.id)) throw bad('owned', 409);
-      if ((await buildState(uid)).gainlings.gains.balance < item.price) throw bad('too_expensive', 409);
-      cos.owned = [...cos.owned, item.id];
-    } else {
-      const slots = new Set(CATALOG.map((c: any) => c.slot));
-      if (!GAINLINGS.some((g: any) => g.id === body.gainlingId) || !slots.has(body.slot)) throw bad('bad_target');
-      if (body.id !== null) {
-        if (!item || item.slot !== body.slot) throw bad('bad_item');
-        if (!cos.owned.includes(item.id)) throw bad('not_owned', 409);
+  // Compare-and-set on the cosmetics read: a concurrent buy or equip makes the write miss, and we retry on the new value.
+  // Returns the State after a purchase (built once, with the new wardrobe); equip returns nothing.
+  async function shop(uid: string, kind: 'buy' | 'equip', body: any): Promise<unknown> {
+    for (let i = 0; i < 3; i++) {
+      const read = ok(await d.from('users').select('cosmetics').eq('hevy_user_id', uid).maybeSingle())!.cosmetics;
+      const cos = { owned: [] as string[], equipped: {} as Record<string, Record<string, string>>, ...read };
+      const item = CATALOG.find((c: any) => c.id === body.id);
+      let state: any;
+      if (kind === 'buy') {
+        if (!item) throw bad('bad_item');
+        if (cos.owned.includes(item.id)) throw bad('owned', 409);
+        cos.owned = [...cos.owned, item.id];
+        state = await buildState(uid, cos); // spent counts owned items, so a negative balance means too expensive
+        if (state.gainlings.gains.balance < 0) throw bad('too_expensive', 409);
+      } else {
+        const slots = new Set(CATALOG.map((c: any) => c.slot));
+        if (!GAINLINGS.some((g: any) => g.id === body.gainlingId) || !slots.has(body.slot)) throw bad('bad_target');
+        if (body.id !== null) {
+          if (!item || item.slot !== body.slot) throw bad('bad_item');
+          if (!cos.owned.includes(item.id)) throw bad('not_owned', 409);
+        }
+        const eq = { ...cos.equipped[body.gainlingId] };
+        if (body.id === null) delete eq[body.slot]; else eq[body.slot] = body.id;
+        cos.equipped = { ...cos.equipped, [body.gainlingId]: eq };
       }
-      const eq = { ...cos.equipped[body.gainlingId] };
-      if (body.id === null) delete eq[body.slot]; else eq[body.slot] = body.id;
-      cos.equipped = { ...cos.equipped, [body.gainlingId]: eq };
+      const won = ok(await d.from('users').update({ cosmetics: cos }).eq('hevy_user_id', uid).eq('cosmetics', JSON.stringify(read)).select('hevy_user_id'));
+      if (won?.length) return state;
     }
-    await setUser(uid, { cosmetics: cos });
+    throw new Busy('cosmetics busy');
   }
 
   async function route(req: Request, uid: string): Promise<Response> {
@@ -236,7 +233,10 @@ export function makeHandler(deps: Deps) {
       if (body.jump_kg !== null && !(typeof body.jump_kg === 'number' && body.jump_kg >= 0 && isFinite(body.jump_kg))) throw bad('bad_jump'); // 0 = no weight progression
       ok(await d.from('exercise_settings').upsert({ hevy_user_id: uid, template_id: b, jump_kg: body.jump_kg }, { onConflict: 'hevy_user_id,template_id' }));
     } else if (m === 'PUT' && a === 'goal') await setGoal(uid, body);
-    else if (m === 'POST' && a === 'shop' && (b === 'buy' || b === 'equip')) await shop(uid, b, body);
+    else if (m === 'POST' && a === 'shop' && (b === 'buy' || b === 'equip')) {
+      const st = await shop(uid, b, body);
+      if (st) return json(200, st);
+    }
     else if (m === 'PUT' && a === 'profile') {
       if (!validTz(body.tz)) throw bad('bad_tz');
       await setUser(uid, { tz: body.tz });

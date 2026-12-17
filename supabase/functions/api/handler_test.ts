@@ -87,6 +87,21 @@ Deno.test('shop buy and equip', async () => {
   assertEquals(tables.users[0].cosmetics.equipped, { chest: {} });
 });
 
+Deno.test('two buys at once cannot both pass on the same balance', async () => {
+  const { call, tables } = await setup(); // 60 Gains: sweatband 30 + towel 40 do not both fit
+  const st = (await Promise.all([call('POST', '/shop/buy', { id: 'sweatband' }), call('POST', '/shop/buy', { id: 'towel' })])).map((r) => r.status).sort();
+  assertEquals(st, [200, 409]);
+  assertEquals(tables.users[0].cosmetics.owned.length, 1);
+});
+
+Deno.test('a buy answers with the State showing the new item and balance', async () => {
+  const { call } = await setup();
+  const r = await call('POST', '/shop/buy', { id: 'sweatband' });
+  const j = await r.json();
+  assertEquals(j.gainlings.gains.balance, 30);
+  assert(j.gainlings.owned.includes('sweatband'));
+});
+
 const stall = (payload: any) => ({ prompts: [{ hevy_user_id: 'u1', id: 'p1', kind: 'stall', routine_id: 'R1', template_id: 'T1', payload, resolved_at: null }] });
 
 Deno.test('stall: deload without targets is 400, hold resets stall and resolves', async () => {

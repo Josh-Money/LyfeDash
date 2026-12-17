@@ -1,6 +1,6 @@
 // CONTRACT "pipeline.processWorkout". Throws on failure (callers record the error); RateLimited and Busy are queued
 // into pending_writes here and not rethrown.
-import { db, type Db } from './db.ts';
+import { db, type Db, ok } from './db.ts';
 import { hevy, RateLimited } from './hevy.ts';
 import { Busy, type Group, unwrap, writeRoutine } from './routine_write.ts';
 import { ensureTemplates, type Hevy, insertXp, loadTemplates, loadWorkouts, openSetupForNewRoutines, upsertWorkouts } from './store.ts';
@@ -21,10 +21,6 @@ export async function processWorkout(uid: string, workoutId: string, deps: Deps 
   const h = deps.h ?? hevy(uid);
   const write = deps.write ?? writeRoutine;
   const s = deps.store ?? { upsertWorkouts, ensureTemplates, loadWorkouts, loadTemplates, insertXp };
-  const ok = <T>(r: { data: T; error: { message: string } | null }, what: string) => {
-    if (r.error) throw new Error(`${what}: ${r.error.message}`);
-    return r.data;
-  };
   let routineId: string | null = null;
   try {
     const workout = await h.get(`/v1/workouts/${workoutId}`);
@@ -42,13 +38,22 @@ export async function processWorkout(uid: string, workoutId: string, deps: Deps 
     if (!row.enabled) return;
 
     await write(d, h, uid, routineId, async (raw) => {
+      // Loaded under the routine claim, so a newer workout written meanwhile is seen. An exercise done in a newer
+      // session of this routine (a queued retry, a late webhook, a back-dated log) already got its targets from it:
+      // planning it from this one would write older targets over them. Exercises the newer session skipped still
+      // move on from this one. XP above still counts.
+      const workouts = await s.loadWorkouts(d, uid);
+      const start = Date.parse(workout.start_time);
+      const newer = new Set(workouts.filter((w: any) => w.id !== workoutId && w.routine_id === routineId && Date.parse(w.start_time) > start)
+        .flatMap((w: any) => (w.exercises ?? []).map((e: any) => e.exercise_template_id)));
+
       // Hevy wins: a range on the routine in Hevy replaces the stored one (LyfeDash clears it on its own writes).
       const merged = { ...(row.ranges ?? {}), ...rangesInHevy(raw) };
       if (JSON.stringify(merged) !== JSON.stringify(row.ranges ?? {})) {
         ok(await d.from('routines').update({ ranges: merged }).eq('hevy_user_id', uid).eq('id', routineId), 'save ranges');
       }
       const routine = withRanges(raw, merged);
-      const [workouts, templates] = await Promise.all([s.loadWorkouts(d, uid), s.loadTemplates(d, uid)]);
+      const templates = await s.loadTemplates(d, uid);
       const settings = ok(await d.from('exercise_settings').select('template_id, jump_kg, stall_reset_at').eq('hevy_user_id', uid), 'read settings') ?? [];
       const open = ok(await d.from('prompts').select('template_id').eq('hevy_user_id', uid).eq('routine_id', routineId).is('resolved_at', null), 'read prompts') ?? [];
       const plan = planRoutine({
@@ -58,6 +63,7 @@ export async function processWorkout(uid: string, workoutId: string, deps: Deps 
       });
       const groups: Group[] = [];
       for (const p of plan.plans) {
+        if (newer.has(p.templateId)) continue;
         if (p.status === 'stall') {
           const rr = workingSets(routine.exercises.find((e: any) => e.index === p.exerciseIndex)?.sets ?? []).find((x: any) => x.rep_range?.start != null && x.rep_range?.end != null)?.rep_range;
           const { error } = await d.from('prompts').insert({

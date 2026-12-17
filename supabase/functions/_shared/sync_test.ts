@@ -251,3 +251,111 @@ Deno.test('incrementalSync: RateLimited from the undo leaves events_since where 
   assertEquals(db.tables.users[0].events_since, '2026-05-01T00:00:00Z');
   assertEquals(db.tables.changes[0].undone_at, null);
 });
+
+Deno.test('incrementalSync: a new routine workout is queued as a webhook event; known, edited or ad-hoc ones are not', async () => {
+  const db = fakeDb({
+    users: [{ ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' }],
+    workouts: [{ hevy_user_id: 'u1', id: 'old', data: wk('old', '2026-04-01T10:00:00Z') }],
+    templates: [{ hevy_user_id: 'u1', id: 'T1', data: tpl('T1') }],
+    routines: [{ hevy_user_id: 'u1', id: 'r1', data: {}, enabled: true, seen_template_ids: ['T1'] }],
+    webhook_events: [{ workout_id: 'seen', hevy_user_id: 'u1', attempts: 0, processed_at: '2026-05-10T00:00:00Z' }],
+  });
+  const adhoc = { ...wk('adhoc', '2026-05-21T10:00:00Z'), routine_id: null };
+  const { hevy } = fakeHevy({
+    '/v1/workouts/events': () => ({ page_count: 1, events: [wk('new', '2026-05-20T10:00:00Z'), wk('old', '2026-04-01T10:00:00Z'), adhoc, wk('seen', '2026-05-10T10:00:00Z')].map((w) => ({ type: 'updated', workout: w })) }),
+    '/v1/routines': () => ({ page_count: 1, routines: [routine(['T1'])] }),
+  });
+  await incrementalSync('u1', deps(db, hevy));
+  const ev = db.tables.webhook_events;
+  assertEquals(ev.map((e) => e.workout_id).sort(), ['new', 'seen']);
+  assertEquals(ev.find((e) => e.workout_id === 'seen')!.processed_at, '2026-05-10T00:00:00Z'); // left alone
+  // the cron run then processes it
+  const done: string[] = [];
+  await runCron({ d: db, hevy, now: () => NOW, process: (_u, w) => (done.push(w), Promise.resolve()) });
+  assertEquals(done, ['new']);
+});
+
+Deno.test('runCron: least recently started first, and starts no user after the time budget', async () => {
+  const usr = { ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' };
+  const db = fakeDb({
+    users: [
+      { ...usr, hevy_user_id: 'recent', sync_started_at: '2026-06-01T09:00:00Z' },
+      { ...usr, hevy_user_id: 'never', sync_started_at: null },
+      { ...usr, hevy_user_id: 'old', sync_started_at: '2026-05-01T00:00:00Z' },
+    ],
+  });
+  const order: string[] = [];
+  let t = NOW.getTime();
+  const hevy = (uid: string) => ({
+    get: (p: string) => {
+      if (p === '/v1/workouts/events') { order.push(uid); t += 60_000; } // each user takes a minute
+      return Promise.resolve(p === '/v1/workouts/events' ? { page_count: 1, events: [] } : { page_count: 1, routines: [] });
+    },
+  }) as any;
+  await runCron({ d: db, hevy, now: () => new Date(t), process: () => Promise.resolve() });
+  assertEquals(order, ['never', 'old']); // 'recent' waits for the next run
+});
+
+Deno.test('runCron: a sync still paging at the deadline stops, keeps events_since, and goes to the back next run', async () => {
+  const usr = { ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' };
+  const db = fakeDb({
+    users: [
+      { ...usr, hevy_user_id: 'big', sync_started_at: '2026-05-01T00:00:00Z' },
+      { ...usr, hevy_user_id: 'small', sync_started_at: '2026-05-02T00:00:00Z' },
+    ],
+  });
+  let t = NOW.getTime();
+  const pagesSeen: Record<string, number> = {};
+  const hevy = (uid: string) => ({
+    get: (p: string, q: any) => {
+      if (p === '/v1/workouts/events') {
+        pagesSeen[uid] = (pagesSeen[uid] ?? 0) + 1;
+        t += 30_000; // each page is slow
+        return Promise.resolve({ page_count: uid === 'big' ? 50 : 1, events: [] });
+      }
+      return Promise.resolve({ page_count: 1, routines: [] });
+    },
+  }) as any;
+  const run = () => runCron({ d: db, hevy, now: () => new Date(t), process: () => Promise.resolve() });
+  await run();
+  const big = db.tables.users.find((u) => u.hevy_user_id === 'big')!;
+  assertEquals(pagesSeen.big, 4); // pages 1-4 by 120 s; page 5 not started (budget 100 s)
+  assertEquals(big.events_since, '2026-05-01T00:00:00Z'); // unchanged: the next run redoes it
+  assert(big.sync_started_at > '2026-05-02T00:00:00Z'); // kept, so it is now the most recent start
+  assertEquals(pagesSeen.small, undefined);
+  t += 3 * 3600_000;
+  await run(); // next run: 'small' first
+  assertEquals(pagesSeen.small, 1);
+});
+
+Deno.test('incrementalSync: a queued webhook row for a workout deleted since is dropped', async () => {
+  const db = fakeDb({
+    users: [{ ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' }],
+    webhook_events: [
+      { workout_id: 'gone', hevy_user_id: 'u1', attempts: 0, processed_at: null },
+      { workout_id: 'done', hevy_user_id: 'u1', attempts: 1, processed_at: '2026-05-02T00:00:00Z' },
+    ],
+  });
+  const { hevy } = fakeHevy({
+    '/v1/workouts/events': () => ({ page_count: 1, events: [{ type: 'deleted', id: 'gone', deleted_at: '2026-05-21T00:00:00Z' }, { type: 'deleted', id: 'done', deleted_at: '2026-05-21T00:00:00Z' }] }),
+    '/v1/routines': () => ({ page_count: 1, routines: [] }),
+  });
+  await incrementalSync('u1', deps(db, hevy));
+  assertEquals(db.tables.webhook_events.map((e) => e.workout_id), ['done']);
+});
+
+Deno.test('runCron: a first sync retried by the cron is not cut by the deadline', async () => {
+  const db = fakeDb({ users: [{ ...user, hevy_user_id: 'u1', first_sync_at: null }] });
+  let t = NOW.getTime();
+  const seen: number[] = [];
+  const hevy = () => ({
+    get: (p: string, q: any) => {
+      t += 30_000;
+      if (p === '/v1/workouts') { seen.push(q.page); return Promise.resolve({ page_count: 6, workouts: [] }); }
+      return Promise.resolve({ page_count: 1, routines: [] });
+    },
+  }) as any;
+  await runCron({ d: db, hevy, now: () => new Date(t), process: () => Promise.resolve() });
+  assertEquals(seen, [1, 2, 3, 4, 5, 6]);
+  assert(db.tables.users[0].first_sync_at);
+});

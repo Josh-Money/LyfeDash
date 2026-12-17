@@ -1,4 +1,4 @@
-import type { Db } from './db.ts';
+import { db, type Db, ok } from './db.ts';
 import { forgetUser } from './forget.ts';
 
 export class RateLimited extends Error {}
@@ -16,27 +16,22 @@ export interface Store {
 const BASE = 'https://api.hevyapp.com';
 const TOKEN_URL = 'https://hevy.com/api/token';
 
-function check<T>(r: { data: T; error: { message: string } | null }, what: string): T {
-  if (r.error) throw new Error(`${what}: ${r.error.message}`);
-  return r.data;
-}
-
 export function dbStore(d: Db): Store {
   return {
     async takeRate(key, max, windowS) {
-      return check(await d.rpc('take_rate', { p_key: key, p_max: max, p_window_s: windowS }), 'take_rate') === true;
+      return ok(await d.rpc('take_rate', { p_key: key, p_max: max, p_window_s: windowS }), 'take_rate') === true;
     },
     async claimRefresh(uid, leaseS) {
-      return check(await d.rpc('claim_refresh', { p_uid: uid, p_lease_s: leaseS }), 'claim_refresh') === true;
+      return ok(await d.rpc('claim_refresh', { p_uid: uid, p_lease_s: leaseS }), 'claim_refresh') === true;
     },
     async readTokens(uid) {
-      return check(
+      return ok(
         await d.from('tokens').select('access_token, access_expires_at, refresh_token, refreshing_until').eq('hevy_user_id', uid).maybeSingle(),
         'read tokens',
       ) as Tokens | null;
     },
     async saveTokens(uid, t, now) {
-      check(
+      ok(
         await d.from('tokens').upsert({
           hevy_user_id: uid,
           access_token: t.access_token,
@@ -79,7 +74,7 @@ export function hevy(
   const now = deps.now ?? (() => new Date());
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let store = deps.store;
-  const st = async () => store ??= dbStore((await import('./db.ts')).db());
+  const st = async () => store ??= dbStore(db());
 
   const fresh = (t: Tokens, stale?: string) =>
     t.access_token !== stale && new Date(t.access_expires_at).getTime() > now().getTime() + 60_000;
@@ -98,7 +93,9 @@ export function hevy(
     if (!cur) throw new Reauth('no tokens');
     if (fresh(cur, stale)) return cur.access_token; // another worker refreshed just before our claim
     const r = await tokenPost({ grant_type: 'refresh_token', refresh_token: cur.refresh_token }, f);
-    if (r.status === 400 || r.status === 401) {
+    // Only invalid_grant means the user's grant is gone (revoked or expired). Other 400/401s (invalid_client from a
+    // mistyped secret, invalid_request) are our fault: erasing on them would wipe every user on the next cron.
+    if ((r.status === 400 || r.status === 401) && (await r.json().catch(() => null))?.error === 'invalid_grant') {
       await s.forgetUser(uid);
       throw new Reauth('refresh rejected');
     }
@@ -122,6 +119,9 @@ export function hevy(
         method,
         headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { 'content-type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
+        // A hung GET must not run the cron past the platform's wall clock. Not on PUT: a write that timed out after
+        // Hevy applied it would leave no `changes` row, so no undo.
+        ...(method === 'GET' && { signal: AbortSignal.timeout(20_000) }),
       });
 
     await take();
