@@ -11,11 +11,15 @@ export type Deps = {
   now?: () => Date;
   write?: typeof writeRoutine;
   process?: (uid: string, workoutId: string) => Promise<void>;
+  stopAt?: number; // cron deadline (ms): paging stops with Deadline once it has passed
 };
 
+// The cron's time budget ran out mid-sync. events_since has not moved, so the next run redoes this user's sync.
+export class Deadline extends Error {}
+
 const MAX_ATTEMPTS = 5;
-// Edge functions are stopped at 150 s wall clock on the free plan. Start no new user after this; the next run
-// carries on, longest-waiting users first.
+// Edge functions are stopped at 150 s wall clock on the free plan. Start no new user, page or retry after this; the
+// next run carries on, longest-waiting users first.
 const CRON_BUDGET_MS = 100_000;
 const CLAIM_MS = 2 * 60_000;
 
@@ -24,12 +28,17 @@ async function ctx(deps: Deps, uid: string) {
     d: deps.d ?? db(),
     h: deps.hevy?.(uid) ?? hevy(uid),
     now: deps.now ?? (() => new Date()),
+    past: () => (deps.now ?? (() => new Date()))().getTime() >= (deps.stopAt ?? Infinity),
   };
 }
 
-async function pages(h: Hevy, path: string, key: string, query: Record<string, string | number> = {}): Promise<any[]> {
+// shortcut: a backlog that alone takes longer than the budget never finishes (Hevy does not promise oldest-first events, so a
+// partial run cannot move events_since). Takes ~1,000+ events since the last sync. Full syncs
+// are not bounded (see incrementalSyncRun).
+async function pages(h: Hevy, path: string, key: string, query: Record<string, string | number> = {}, past = () => false): Promise<any[]> {
   const out: any[] = [];
   for (let page = 1;; page++) {
+    if (page > 1 && past()) throw new Deadline('cron budget used up');
     const r = await h.get(path, { ...query, page, pageSize: 10 });
     out.push(...(r?.[key] ?? []));
     if (page >= (r?.page_count ?? 1)) return out;
@@ -49,11 +58,11 @@ const setUser = async (d: Db, uid: string, patch: Record<string, unknown>) =>
 
 // First connect: every workout + routine page, templates, full XP replay, events_since, range_setup prompts.
 async function fullSyncRun(uid: string, deps: Deps = {}): Promise<void> {
-  const { d, h, now } = await ctx(deps, uid);
+  const { d, h, now, past } = await ctx(deps, uid);
   await setUser(d, uid, { sync_started_at: now().toISOString() });
   const u = ok(await d.from('users').select('first_sync_at').eq('hevy_user_id', uid).maybeSingle(), 'read user') as any;
-  const workouts = await pages(h, '/v1/workouts', 'workouts');
-  const routines = await pages(h, '/v1/routines', 'routines');
+  const workouts = await pages(h, '/v1/workouts', 'workouts', {}, past);
+  const routines = await pages(h, '/v1/routines', 'routines', {}, past);
   await upsertWorkouts(d, uid, workouts);
   for (const r of routines) await saveRoutine(d, uid, r);
   await ensureTemplates(d, h, uid, templateIdsOf([...workouts, ...routines]));
@@ -81,19 +90,21 @@ async function undoDeleted(d: Db, h: Hevy, uid: string, ids: string[], write: De
 
 // Workout events since events_since, routines, new_exercise prompts. Sets sync_started_at / last_sync_at.
 async function incrementalSyncRun(uid: string, deps: Deps = {}): Promise<void> {
-  const { d, h, now } = await ctx(deps, uid);
+  const { d, h, now, past } = await ctx(deps, uid);
   const u = ok(await d.from('users').select('first_sync_at, events_since').eq('hevy_user_id', uid).maybeSingle(), 'read user') as any;
   if (!u) return;
-  if (!u.first_sync_at) return fullSyncRun(uid, deps); // the first sync failed or never ran: retry it
+  // The first sync failed or never ran: retry it, without the cron deadline (it restarts from page 1 each time, so a
+  // cut one would never finish; one full history is allowed to run on to the platform's limit).
+  if (!u.first_sync_at) return fullSyncRun(uid, { ...deps, stopAt: undefined });
   await setUser(d, uid, { sync_started_at: now().toISOString() });
 
-  const events = await pages(h, '/v1/workouts/events', 'events', { since: u.events_since ?? '1970-01-01T00:00:00Z' });
+  const events = await pages(h, '/v1/workouts/events', 'events', { since: u.events_since ?? '1970-01-01T00:00:00Z' }, past);
   const updated = events.filter((e) => e.type === 'updated').map((e) => e.workout);
   const deleted = events.filter((e) => e.type === 'deleted').map((e) => e.id);
   if (deleted.length) ok(await d.from('workouts').delete().eq('hevy_user_id', uid).in('id', deleted), 'delete workouts');
   if (deleted.length) await undoDeleted(d, h, uid, deleted, deps.write, now);
   if (deleted.length) ok(await d.from('webhook_events').delete().eq('hevy_user_id', uid).in('workout_id', deleted).is('processed_at', null), 'drop queued deleted');
-  const routines = await pages(h, '/v1/routines', 'routines');
+  const routines = await pages(h, '/v1/routines', 'routines', {}, past);
   await ensureTemplates(d, h, uid, templateIdsOf([...updated, ...routines]));
   if (updated.length) {
     // A routine workout new to us means its webhook never came (or has not yet). Queue it as one, so retryWebhooks
@@ -129,11 +140,13 @@ async function incrementalSyncRun(uid: string, deps: Deps = {}): Promise<void> {
   await setUser(d, uid, { last_sync_at: now().toISOString(), ...(stamps.length && { events_since: stamps.pop() }) });
 }
 
-// A failed sync clears sync_started_at, so State.sync.running goes false at once instead of after 10 min.
+// A failed sync clears sync_started_at, so State.sync.running goes false at once instead of after 10 min. A sync cut
+// by the cron deadline keeps it: the cron orders users by it, so the cut user goes to the back instead of starving the rest.
 async function clearingStart(run: () => Promise<void>, uid: string, deps: Deps): Promise<void> {
   try {
     await run();
   } catch (e) {
+    if (e instanceof Deadline) throw e;
     try { const { d } = await ctx(deps, uid); await setUser(d, uid, { sync_started_at: null }); } catch { /* the user may be gone (Reauth) */ }
     throw e;
   }
@@ -178,21 +191,23 @@ async function retryWebhooks(d: Db, uid: string, now: () => Date, process: NonNu
   }
 }
 
-// Cron body: for each user (least recently synced first, until the time budget runs out), incrementalSync, retry due pending_writes, re-run unprocessed webhook_events. Never throws.
+// Cron body: for each user (least recently started first, until the time budget runs out), incrementalSync, retry due pending_writes, re-run unprocessed webhook_events. Never throws.
 export async function runCron(deps: Deps = {}): Promise<void> {
   try {
     const d = deps.d ?? db();
     const now = deps.now ?? (() => new Date());
     const process = deps.process ?? (await import('./pipeline.ts')).processWorkout;
-    const users = ok(await d.from('users').select('hevy_user_id').order('last_sync_at', { ascending: true, nullsFirst: true }), 'list users') as any[];
+    // Least recently started first: every sync sets sync_started_at, and only a failed one clears it.
+    const users = ok(await d.from('users').select('hevy_user_id').order('sync_started_at', { ascending: true, nullsFirst: true }), 'list users') as any[];
     const stopAt = now().getTime() + CRON_BUDGET_MS;
     for (const { hevy_user_id: uid } of users) {
       if (now().getTime() >= stopAt) break;
       try {
-        await incrementalSync(uid, { ...deps, d });
+        await incrementalSync(uid, { ...deps, d, stopAt });
         await retryPending(d, uid, now, process, stopAt);
         await retryWebhooks(d, uid, now, process, stopAt);
       } catch (e) {
+        if (e instanceof Deadline) break; // budget used up; this user goes to the back of the next run
         if (!(e instanceof Reauth)) console.error('cron failed for a user', (e as Error)?.message); // Reauth: signed out, skip quietly
       }
     }

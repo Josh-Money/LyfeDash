@@ -275,13 +275,13 @@ Deno.test('incrementalSync: a new routine workout is queued as a webhook event; 
   assertEquals(done, ['new']);
 });
 
-Deno.test('runCron: least recently synced first, and starts no user after the time budget', async () => {
+Deno.test('runCron: least recently started first, and starts no user after the time budget', async () => {
   const usr = { ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' };
   const db = fakeDb({
     users: [
-      { ...usr, hevy_user_id: 'recent', last_sync_at: '2026-06-01T09:00:00Z' },
-      { ...usr, hevy_user_id: 'never', last_sync_at: null },
-      { ...usr, hevy_user_id: 'old', last_sync_at: '2026-05-01T00:00:00Z' },
+      { ...usr, hevy_user_id: 'recent', sync_started_at: '2026-06-01T09:00:00Z' },
+      { ...usr, hevy_user_id: 'never', sync_started_at: null },
+      { ...usr, hevy_user_id: 'old', sync_started_at: '2026-05-01T00:00:00Z' },
     ],
   });
   const order: string[] = [];
@@ -294,6 +294,38 @@ Deno.test('runCron: least recently synced first, and starts no user after the ti
   }) as any;
   await runCron({ d: db, hevy, now: () => new Date(t), process: () => Promise.resolve() });
   assertEquals(order, ['never', 'old']); // 'recent' waits for the next run
+});
+
+Deno.test('runCron: a sync still paging at the deadline stops, keeps events_since, and goes to the back next run', async () => {
+  const usr = { ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' };
+  const db = fakeDb({
+    users: [
+      { ...usr, hevy_user_id: 'big', sync_started_at: '2026-05-01T00:00:00Z' },
+      { ...usr, hevy_user_id: 'small', sync_started_at: '2026-05-02T00:00:00Z' },
+    ],
+  });
+  let t = NOW.getTime();
+  const pagesSeen: Record<string, number> = {};
+  const hevy = (uid: string) => ({
+    get: (p: string, q: any) => {
+      if (p === '/v1/workouts/events') {
+        pagesSeen[uid] = (pagesSeen[uid] ?? 0) + 1;
+        t += 30_000; // each page is slow
+        return Promise.resolve({ page_count: uid === 'big' ? 50 : 1, events: [] });
+      }
+      return Promise.resolve({ page_count: 1, routines: [] });
+    },
+  }) as any;
+  const run = () => runCron({ d: db, hevy, now: () => new Date(t), process: () => Promise.resolve() });
+  await run();
+  const big = db.tables.users.find((u) => u.hevy_user_id === 'big')!;
+  assertEquals(pagesSeen.big, 4); // pages 1-4 by 120 s; page 5 not started (budget 100 s)
+  assertEquals(big.events_since, '2026-05-01T00:00:00Z'); // unchanged: the next run redoes it
+  assert(big.sync_started_at > '2026-05-02T00:00:00Z'); // kept, so it is now the most recent start
+  assertEquals(pagesSeen.small, undefined);
+  t += 3 * 3600_000;
+  await run(); // next run: 'small' first
+  assertEquals(pagesSeen.small, 1);
 });
 
 Deno.test('incrementalSync: a queued webhook row for a workout deleted since is dropped', async () => {
@@ -310,4 +342,20 @@ Deno.test('incrementalSync: a queued webhook row for a workout deleted since is 
   });
   await incrementalSync('u1', deps(db, hevy));
   assertEquals(db.tables.webhook_events.map((e) => e.workout_id), ['done']);
+});
+
+Deno.test('runCron: a first sync retried by the cron is not cut by the deadline', async () => {
+  const db = fakeDb({ users: [{ ...user, hevy_user_id: 'u1', first_sync_at: null }] });
+  let t = NOW.getTime();
+  const seen: number[] = [];
+  const hevy = () => ({
+    get: (p: string, q: any) => {
+      t += 30_000;
+      if (p === '/v1/workouts') { seen.push(q.page); return Promise.resolve({ page_count: 6, workouts: [] }); }
+      return Promise.resolve({ page_count: 1, routines: [] });
+    },
+  }) as any;
+  await runCron({ d: db, hevy, now: () => new Date(t), process: () => Promise.resolve() });
+  assertEquals(seen, [1, 2, 3, 4, 5, 6]);
+  assert(db.tables.users[0].first_sync_at);
 });
