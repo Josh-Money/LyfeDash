@@ -1,10 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 
-const require = createRequire(import.meta.url);
-const R = require('../src/minion/rules.js');
-const S = require('../src/minion/sprites.js');
+import * as R from '../src/gainlings/rules.ts';
+import * as S from '../src/gainlings/sprites.ts';
 const X = await import('../supabase/functions/_shared/engine/xp.mjs');
 
 test('sprite library matches the engine catalog (ids, slots, prices) and every type has all five forms', () => {
@@ -47,4 +45,11 @@ test('batches: n slices in order, nothing lost, nothing repeated, whatever the e
     assert.deepEqual(b.flat(), ev);
     assert.ok(Math.max(...b.map((x) => x.length)) - Math.min(...b.map((x) => x.length)) <= 1);
   }
+});
+
+test('GROUP_OF matches the backend and gainlingsFor credits primary then secondaries once', async () => {
+  const C = await import('../supabase/functions/_shared/engine/common.mjs');
+  assert.deepEqual(R.GROUP_OF, C.GROUP_OF);
+  assert.deepEqual(R.gainlingsFor({ primary_muscle_group: 'lats', secondary_muscle_groups: ['biceps', 'upper_back', 'obliques'] }), ['back', 'arms']);
+  assert.deepEqual(R.gainlingsFor(undefined), []);
 });

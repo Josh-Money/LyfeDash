@@ -10,5 +10,4 @@ scratch/
 test-results/
 supabase/.temp/
 supabase/.branches/
-src/config.js
 .wrangler/

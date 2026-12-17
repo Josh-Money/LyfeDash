@@ -29,15 +29,15 @@ jobs:
         run: npm run check:syntax
       - name: Unit tests (model, data layer, design tokens)
         run: npm test
-      - name: Build dist/index.html
+      - name: Build dist/
         run: npm run build
-      - name: Check built page (charset, h1, no embedded data, hosts, size budget)
+      - name: Check built site (charset, seed, no embedded data, hosts, size budget)
         run: npm run check:dist
       - uses: actions/upload-artifact@v4
         with:
           name: dist
           path: |
-            dist/index.html
+            dist/
           if-no-files-found: warn
           retention-days: 14
 

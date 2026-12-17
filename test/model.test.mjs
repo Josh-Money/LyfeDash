@@ -1,9 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 
-const require = createRequire(import.meta.url);
-const M = require('../src/model.js');
+import * as M from '../src/lib/model.ts';
 
 // ---------- fixture helpers (synthetic data only) ----------
 // Local-time date: L(2026, 12, 4, 18) = Fri 4 Dec 2026 18:00 local.

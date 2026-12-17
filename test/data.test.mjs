@@ -1,15 +1,10 @@
-// node --test test/data.test.mjs: runs src/data.js in a fresh vm context per test
+// node --import tsx --test test/data.test.mjs: runs src/lib/data.ts
 // with injected fetch / storage / location / history / clock, plus a shape check of the demo seed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import * as D from '../src/lib/data.ts';
 import { buildSeed } from '../scripts/seed.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const SRC = fs.readFileSync(path.join(here, '..', 'src', 'data.js'), 'utf8');
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -23,9 +18,6 @@ const mkState = (over = {}) => ({
 
 // routes: { 'GET /api/state': body | (call) => body | { status, body } }
 function env({ apiBase = 'https://api.test', hash = '', search = '', session = null, routes = {} } = {}) {
-  const sb = { URLSearchParams, JSON, Promise, Intl, Date, encodeURIComponent, console, LD: { config: { apiBase } } };
-  vm.createContext(sb);
-  vm.runInContext(SRC, sb);
   const store = new Map(session ? [['ld.session', session]] : []);
   const storage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
   const calls = [], states = [], statuses = [], replaced = [], timers = [];
@@ -41,12 +33,12 @@ function env({ apiBase = 'https://api.test', hash = '', search = '', session = n
     return { ok: res.status < 400, status: res.status, json: async () => res.body };
   };
   const opts = {
-    fetch, storage, now: () => t, setTimeout: (fn, ms) => timers.push({ fn, ms }),
+    apiBase, fetch, storage, now: () => t, setTimeout: (fn, ms) => timers.push({ fn, ms }),
     location: { hash, search, pathname: '/app/' }, history: { replaceState: (...a) => replaced.push(a) },
     onState: (s, st) => states.push(plain(s)), onStatus: (s) => statuses.push(plain(s)),
   };
   const step = async () => { const x = timers.shift(); t += x.ms; x.fn(); await flush(); };
-  return { data: sb.LD.data, opts, calls, states, statuses, replaced, timers, storage, step, clock: () => t };
+  return { data: D, opts, calls, states, statuses, replaced, timers, storage, step, clock: () => t };
 }
 
 test('#s= fragment is stored, removed from the URL, and sent as X-LD-Session', async () => {
@@ -57,7 +49,7 @@ test('#s= fragment is stored, removed from the URL, and sent as X-LD-Session', a
   assert.equal(e.calls[0].headers['X-LD-Session'], 'abc-DEF_1');
   assert.equal(e.states.length, 1);
   assert.equal(e.statuses.at(-1).state, 'live');
-  assert.equal(e.data.connectUrl, 'https://api.test/oauth/start');
+  assert.equal(e.data.data.connectUrl, 'https://api.test/oauth/start');
 });
 
 test('no session means signed_out; #auth_error= is reported and removed', async () => {
@@ -78,7 +70,7 @@ test('demo mode (no apiBase, or ?demo) reads seed.json and rejects every action'
   for (const o of [{ apiBase: '' }, { search: '?demo' }]) {
     const e = env({ ...o, session: 's', routes: { 'GET /seed.json': mkState() } });
     await e.data.start(e.opts);
-    assert.equal(e.data.demo, true);
+    assert.equal(e.data.data.demo, true);
     assert.ok(e.calls[0].key.endsWith('seed.json'));
     assert.deepEqual(e.statuses, [{ state: 'demo' }]);
     assert.equal(e.states.length, 1);
