@@ -1,5 +1,5 @@
 // Shared by pipeline.ts and sync.ts: every read/write of the per-user Hevy mirror tables.
-import type { Db } from './db.ts';
+import { type Db, ok } from './db.ts';
 import { RateLimited, Reauth, type hevy } from './hevy.ts';
 import { eventsFor } from './engine/xp.mjs';
 import { setupCard } from './engine/ranges.mjs';
@@ -9,16 +9,11 @@ export type Hevy = ReturnType<typeof hevy>;
 const PAGE = 1000; // PostgREST returns at most 1000 rows per request
 const CHUNK = 200;
 
-function ok<T>(r: { data: T; error: { message: string } | null }, what: string): T {
-  if (r.error) throw new Error(`${what}: ${r.error.message}`);
-  return r.data;
-}
-
-// Every row of a per-user table, paged past the 1000-row cap.
-export async function allRows(d: Db, table: string, cols: string, uid: string): Promise<any[]> {
+// Every row of a per-user table, paged past the 1000-row cap; `pk` gives a stable order across pages.
+export async function allRows(d: Db, table: string, cols: string, uid: string, pk = 'id'): Promise<any[]> {
   const out: any[] = [];
   for (let from = 0;; from += PAGE) {
-    const rows = ok(await d.from(table).select(cols).eq('hevy_user_id', uid).order('id').range(from, from + PAGE - 1), `load ${table}`) as any[];
+    const rows = ok(await d.from(table).select(cols).eq('hevy_user_id', uid).order(pk).range(from, from + PAGE - 1), `load ${table}`) as any[];
     out.push(...rows);
     if (rows.length < PAGE) return out;
   }

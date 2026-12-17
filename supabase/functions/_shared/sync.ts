@@ -1,5 +1,5 @@
 // CONTRACT "sync (cron)". Deps are injectable for tests; the public signatures take only the uid.
-import type { Db } from './db.ts';
+import { type Db, ok } from './db.ts';
 import { hevy, Reauth } from './hevy.ts';
 import { allRows, ensureTemplates, insertXp, loadTemplates, loadWorkouts, openSetupForNewRoutines, saveRoutine, upsertWorkouts, type Hevy } from './store.ts';
 import { undoChange, writeRoutine } from './routine_write.ts';
@@ -18,11 +18,6 @@ const MAX_ATTEMPTS = 5;
 // carries on, longest-waiting users first.
 const CRON_BUDGET_MS = 100_000;
 const CLAIM_MS = 2 * 60_000;
-
-const ok = <T>(r: { data: T; error: { message: string } | null }, what: string): T => {
-  if (r.error) throw new Error(`${what}: ${r.error.message}`);
-  return r.data;
-};
 
 async function ctx(deps: Deps, uid: string) {
   return {

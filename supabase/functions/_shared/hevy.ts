@@ -1,4 +1,4 @@
-import type { Db } from './db.ts';
+import { type Db, ok } from './db.ts';
 import { forgetUser } from './forget.ts';
 
 export class RateLimited extends Error {}
@@ -16,27 +16,22 @@ export interface Store {
 const BASE = 'https://api.hevyapp.com';
 const TOKEN_URL = 'https://hevy.com/api/token';
 
-function check<T>(r: { data: T; error: { message: string } | null }, what: string): T {
-  if (r.error) throw new Error(`${what}: ${r.error.message}`);
-  return r.data;
-}
-
 export function dbStore(d: Db): Store {
   return {
     async takeRate(key, max, windowS) {
-      return check(await d.rpc('take_rate', { p_key: key, p_max: max, p_window_s: windowS }), 'take_rate') === true;
+      return ok(await d.rpc('take_rate', { p_key: key, p_max: max, p_window_s: windowS }), 'take_rate') === true;
     },
     async claimRefresh(uid, leaseS) {
-      return check(await d.rpc('claim_refresh', { p_uid: uid, p_lease_s: leaseS }), 'claim_refresh') === true;
+      return ok(await d.rpc('claim_refresh', { p_uid: uid, p_lease_s: leaseS }), 'claim_refresh') === true;
     },
     async readTokens(uid) {
-      return check(
+      return ok(
         await d.from('tokens').select('access_token, access_expires_at, refresh_token, refreshing_until').eq('hevy_user_id', uid).maybeSingle(),
         'read tokens',
       ) as Tokens | null;
     },
     async saveTokens(uid, t, now) {
-      check(
+      ok(
         await d.from('tokens').upsert({
           hevy_user_id: uid,
           access_token: t.access_token,

@@ -1,6 +1,6 @@
 // CONTRACT "pipeline.processWorkout". Throws on failure (callers record the error); RateLimited and Busy are queued
 // into pending_writes here and not rethrown.
-import { db, type Db } from './db.ts';
+import { db, type Db, ok } from './db.ts';
 import { hevy, RateLimited } from './hevy.ts';
 import { Busy, type Group, unwrap, writeRoutine } from './routine_write.ts';
 import { ensureTemplates, type Hevy, insertXp, loadTemplates, loadWorkouts, openSetupForNewRoutines, upsertWorkouts } from './store.ts';
@@ -21,10 +21,6 @@ export async function processWorkout(uid: string, workoutId: string, deps: Deps 
   const h = deps.h ?? hevy(uid);
   const write = deps.write ?? writeRoutine;
   const s = deps.store ?? { upsertWorkouts, ensureTemplates, loadWorkouts, loadTemplates, insertXp };
-  const ok = <T>(r: { data: T; error: { message: string } | null }, what: string) => {
-    if (r.error) throw new Error(`${what}: ${r.error.message}`);
-    return r.data;
-  };
   let routineId: string | null = null;
   try {
     const workout = await h.get(`/v1/workouts/${workoutId}`);

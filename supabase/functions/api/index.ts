@@ -1,4 +1,4 @@
-import { db as realDb, type Db } from '../_shared/db.ts';
+import { db as realDb, type Db, ok } from '../_shared/db.ts';
 import { forgetUser } from '../_shared/forget.ts';
 import { hevy as realHevy, RateLimited, Reauth } from '../_shared/hevy.ts';
 import { json, preflight } from '../_shared/http.ts';
@@ -10,7 +10,7 @@ import { CATALOG, GAINLINGS, summarize, weekKey } from '../_shared/engine/xp.mjs
 import { rangesInHevy, withRanges } from '../_shared/engine/ranges.mjs';
 import { changesFromTargets } from '../_shared/engine/routine.mjs';
 import { deloadSummary, rangeSummary, setupPlan } from '../_shared/engine/overload.mjs';
-import { loadTemplates, loadWorkouts } from '../_shared/store.ts';
+import { allRows, loadTemplates, loadWorkouts } from '../_shared/store.ts';
 
 export type Deps = {
   db: Db;
@@ -33,24 +33,12 @@ const validTz = (tz: unknown) => {
 
 export function makeHandler(deps: Deps) {
   const { db: d, now } = deps;
-  const ok = <T>(r: { data: T; error: { message: string } | null }): T => {
-    if (r.error) throw new Error(r.error.message);
-    return r.data;
-  };
 
   // `cosmetics` lays a not-yet-saved wardrobe over the stored one (a purchase checks its balance on it).
   async function buildState(uid: string, cosmetics?: unknown) {
     const mine = (t: string, cols = '*') => d.from(t).select(cols).eq('hevy_user_id', uid);
-    // Every row, paged past PostgREST's 1000-row cap; `pk` gives a stable order across pages.
-    const all = async (t: string, cols: string, pk: string, by: string, asc: boolean) => {
-      const out: any[] = [];
-      for (let from = 0;; from += 1000) {
-        const rows = ok(await mine(t, cols).order(pk).range(from, from + 999)) as any[];
-        out.push(...rows);
-        if (rows.length < 1000) break;
-      }
-      return out.sort((a, b) => (a[by] < b[by] ? -1 : a[by] > b[by] ? 1 : 0) * (asc ? 1 : -1));
-    };
+    const all = async (t: string, cols: string, pk: string, by: string, asc: boolean) =>
+      (await allRows(d, t, cols, uid, pk)).sort((a, b) => (a[by] < b[by] ? -1 : a[by] > b[by] ? 1 : 0) * (asc ? 1 : -1));
     const [u, ev, wk, tp, rt, es, ch, pr]: any[] = await Promise.all([
       mine('users').maybeSingle().then(ok),
       all('xp_events', '*', 'key', 'at', true),
