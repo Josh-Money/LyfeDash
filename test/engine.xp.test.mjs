@@ -201,8 +201,8 @@ test('streak milestone fires when the streak reaches it', () => {
   assert.equal(m.at, ws[11].start_time) // third session of week 4
 })
 
-test('CATALOG parity with sprites.js, and GAINLINGS order', () => {
-  const S = require('../src/minion/sprites.js')
+test('CATALOG parity with sprites.ts, and GAINLINGS order', async () => {
+  const S = await import('../src/gainlings/sprites.ts')
   assert.deepEqual(CATALOG.map((c) => c.id).sort(), S.accessories.map((a) => a.id).sort())
   for (const c of CATALOG) {
     const a = S.accessories.find((x) => x.id === c.id)

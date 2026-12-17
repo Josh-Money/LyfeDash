@@ -8,7 +8,7 @@ const run = (label, cmd) => {
   if (r.status !== 0) { console.error(`deploy-web: "${label}" failed (exit ${r.status ?? r.signal})`); process.exit(r.status || 1); }
 };
 
-run('build', 'node build.mjs');
+run('build', 'npm run build');
 run('check dist', 'node scripts/check-dist.mjs');
 run('deploy to Cloudflare Pages', 'npx wrangler@4 pages deploy dist --project-name lyfedash --branch main');
 console.log('deploy-web: done');

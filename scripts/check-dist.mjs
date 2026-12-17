@@ -1,41 +1,49 @@
-// Guards on the built page: placeholders filled, every module present, no raw data embedded,
-// the only external hosts are the font CDNs, and no three.js / import map (the 3D figure was removed).
-import { readFileSync, existsSync, statSync } from 'node:fs';
+// Guards on the built site (dist/): charset, seed shape, no raw Hevy data, only allowed external hosts, size budget.
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const html = readFileSync(fileURLToPath(new URL('../dist/index.html', import.meta.url)), 'utf8');
+const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const problems = [];
 const must = (ok, msg) => { if (!ok) problems.push(msg); };
 
-must(!html.includes('/*CSS*/') && !html.includes('/*JS*/'), 'build left a /*CSS*/ or /*JS*/ placeholder');
-for (const f of ['config.js', 'model.js', 'data.js', 'minion/sprites.js', 'minion/rules.js', 'minion/minion.js', 'cards/next.js', 'cards/changes.js', 'cards/pbs.js', 'cards/history.js', 'settings.js', 'spot.js', 'intro.js', 'main.js']) {
-  must(html.includes(`/* ${f} */`), `module missing from bundle: ${f}`);
-}
+const all = [];
+(function walk(d) { for (const n of readdirSync(d)) { const p = join(d, n); statSync(p).isDirectory() ? walk(p) : all.push(p); } })(dist);
+const rel = (p) => relative(dist, p).replace(/\\/g, '/');
+const text = all.filter((p) => /\.(html|js|css|json|svg)$/.test(p));
+
+let html = '';
+try { html = readFileSync(join(dist, 'index.html'), 'utf8'); } catch { must(false, 'dist/index.html missing'); }
+must(/<meta charset="utf-8">/i.test(html.slice(0, 1024)), 'index.html must declare <meta charset="utf-8"> in its first 1024 bytes (otherwise · × → render as mojibake)');
+must(/<script[^>]+type="module"[^>]+src="[^"]+"/i.test(html), 'index.html must load the app bundle');
+
 // The demo seed must parse and have every State key.
 try {
-  const seed = JSON.parse(readFileSync(fileURLToPath(new URL('../dist/seed.json', import.meta.url)), 'utf8'));
+  const seed = JSON.parse(readFileSync(join(dist, 'seed.json'), 'utf8'));
   for (const k of ['user', 'sync', 'gainlings', 'xpEvents', 'workouts', 'templates', 'routines', 'exerciseSettings', 'changes', 'prompts']) must(k in seed, `dist/seed.json is missing State key: ${k}`);
 } catch (e) { must(false, 'dist/seed.json missing or invalid: ' + e.message); }
-must(/<meta charset="utf-8">/i.test(html.slice(0, 1024)), 'page must declare <meta charset="utf-8"> in its first 1024 bytes (otherwise · × → render as mojibake)');
-must((html.match(/<h1[\s>]/g) || []).length === 1, 'page must have exactly one <h1>');
-must(!/<script[^>]+src=/i.test(html), 'external <script src> found; the page must be self-contained');
-must(!/"exercise_template_id"\s*:\s*"[0-9A-F]{8}"/.test(html), 'raw Hevy workout data appears to be embedded in the page');
 
-const hosts = new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1].toLowerCase()));
-// fonts.cdnfonts.com serves the Alte Haas Grotesk stylesheet (and its font files).
-const allowed = new Set(['fonts.googleapis.com', 'fonts.gstatic.com', 'fonts.cdnfonts.com', 'www.w3.org']);
-if (process.env.LD_API_BASE) allowed.add(new URL(process.env.LD_API_BASE).host); // the live API is the one host the page may call
-for (const h of hosts) must(allowed.has(h), `unexpected external host in page: ${h}`);
+// No raw Hevy workout data in anything but the (synthetic) seed.
+for (const p of text) {
+  if (rel(p) === 'seed.json') continue;
+  must(!/"exercise_template_id"\s*:\s*"[0-9A-F]{8}"/.test(readFileSync(p, 'utf8')), `raw Hevy workout data appears to be embedded in ${rel(p)}`);
+}
 
-// The 3D figure was removed in the hybrid trial: no import map, no three.js, nothing from jsDelivr.
-must(!/<script type="importmap">/i.test(html), 'unexpected import map: the page no longer loads three.js');
+// Hosts: the font CDN (and the live API when LD_API_BASE is set) are the only places the site may call; the rest are URLs in library comments.
+const allowed = new Set(['fonts.googleapis.com', 'fonts.gstatic.com', 'www.w3.org', 'reactjs.org', 'react.dev', 'tailwindcss.com', 'developers.hevy.com']);
+// developers.hevy.com: Hevy's official "Works with Hevy" badges, loaded as images.
+if (process.env.LD_API_BASE) allowed.add(new URL(process.env.LD_API_BASE).host);
+const hosts = new Set();
+for (const p of text) for (const m of readFileSync(p, 'utf8').matchAll(/https?:\/\/([a-z0-9.-]+)/gi)) hosts.add(m[1].toLowerCase());
+for (const h of hosts) must(allowed.has(h), `unexpected external host in dist: ${h}`);
 
-const kb = html.length / 1024;
-// 350 KB since the hybrid trial: the muscle-minion pixel art (~60 KB) and its page/rules (~55 KB) ship inline; the 3D figure is gone.
-must(kb < 350, `page is ${kb.toFixed(0)} KB; budget is 350 KB`);
+// Size budget: total JS + CSS under 450 KB raw (React and ReactDOM are ~190 KB of it; ~110 KB gzipped today).
+const assets = all.filter((p) => /\.(js|css)$/.test(p));
+const kb = assets.reduce((n, p) => n + statSync(p).size, 0) / 1024;
+must(kb < 450, `JS + CSS is ${kb.toFixed(0)} KB; budget is 450 KB`);
 
 if (problems.length) {
   console.error(problems.map((p) => '✗ ' + p).join('\n'));
   process.exit(1);
 }
-console.log(`dist/index.html OK (${kb.toFixed(1)} KB, hosts: ${[...hosts].join(', ') || 'none'})`);
+console.log(`dist OK (${all.length} files, JS+CSS ${kb.toFixed(1)} KB, hosts: ${[...hosts].join(', ') || 'none'})`);

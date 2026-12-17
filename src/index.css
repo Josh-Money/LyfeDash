@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+/* Pixel design tokens (MIGRATION.md). Light is the default; `.dark` on <html> switches the set. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-pixel: "Pixelify Sans", ui-monospace, monospace;
+  --font-sans: Inter, system-ui, sans-serif;
+
+  --color-bg: #fbfaf6;
+  --color-card: #ffffff;
+  --color-ink: #14102b;
+  --color-muted: #5b5770;
+  --color-line: #14102b;
+  --color-dash: #dcd9e6;
+  --color-track: #f1eff7;
+  --color-lime: #c9f364;
+  --color-onlime: #14102b;
+  --shadow-pixel: 4px 4px 0 #14102b;
+  --shadow-pixel-lime: 4px 4px 0 #c9f364;
+}
+
+.dark {
+  --color-bg: #100e1c;
+  --color-card: #1b1830;
+  --color-ink: #f4f2ff;
+  --color-muted: #b4b0cc;
+  --color-line: #4a4470;
+  --color-dash: #2e2a48;
+  --color-track: #14122a;
+  --shadow-pixel: 4px 4px 0 #000;
+}
+
+html { color-scheme: light; }
+html.dark { color-scheme: dark; }
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  /* pixel arrow, 22x34, hotspot 1 1 */
+  cursor: url("/cursor.svg") 1 1, auto;
+}
+a, button, [role="button"], summary, select, input[type="range"] { cursor: url("/cursor.svg") 1 1, pointer; }
+
+canvas { image-rendering: pixelated; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+
+@layer components {
+  .card { @apply bg-card border-2 border-line shadow-pixel p-4 min-w-0; }
+  .card > h2, .h-pixel { @apply font-pixel text-xl font-bold mb-3 leading-tight; }
+  .card h3 { @apply font-sans font-semibold; }
+  .btn { @apply font-sans font-semibold border-2 border-line bg-card text-ink px-3 min-h-10 inline-flex items-center justify-center gap-2 shadow-[3px_3px_0_var(--color-line)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:opacity-50 aria-disabled:opacity-60; }
+  .btn-primary { @apply bg-lime text-onlime border-[#14102b]; }
+  .btn-danger { @apply bg-[#ff4d6d] text-onlime border-[#14102b]; }
+  .chip { @apply inline-flex items-center gap-1 font-sans font-semibold tabular-nums text-xs border-2 border-line px-1.5 leading-5 bg-track; }
+  .chip-lime { @apply bg-lime text-onlime border-[#14102b]; }
+  .field { @apply border-2 border-line bg-card text-ink px-2 min-h-10 w-28 font-sans tabular-nums; }
+  .muted { @apply text-muted text-sm; }
+  .bar { @apply block h-3 border-2 border-line bg-track overflow-hidden; }
+  .bar > i { display: block; height: 100%; background: repeating-linear-gradient(90deg, var(--mc, #c9f364) 0 6px, transparent 6px 8px); }
+  .err { @apply text-sm font-semibold; color: #d6224a; }
+  .dark .err { color: #ff8aa3; }
+}
+
+dialog { margin: auto; padding: 1.25rem; background: var(--color-card); color: var(--color-ink); border: 2px solid var(--color-line); box-shadow: var(--shadow-pixel); width: min(40rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 1.5rem); overflow: auto; }
+dialog::backdrop { background: rgba(20, 16, 43, .6); }
+
+@keyframes hop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+.hop { animation: hop 1.2s steps(1, end) infinite; }
+[data-still-gainlings] .hop { animation: none; }
+@keyframes pop { 0% { transform: scale(.4); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+.pop { animation: pop .5s steps(4, end); }
+@keyframes rise { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-24px); opacity: 0; } }
+.rise { animation: rise 1.5s steps(8, end) forwards; }

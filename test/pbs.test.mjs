@@ -1,10 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 
-const require = createRequire(import.meta.url);
-globalThis.window = globalThis.window || {};
-const pbs = require('../src/cards/pbs.js');
+import * as pbs from '../src/cards/pbs.logic.ts';
 
 const NOW = new Date(2026, 11, 4, 18);
 const day = n => new Date(NOW.getTime() - n * 86400000);
@@ -57,3 +54,25 @@ test('caps at 6 when many qualify', () => {
 });
 
 test('empty model gives no picks', () => { assert.deepEqual(ids(model([], [])), []); });
+
+test('PB page: up to 4 per Gainling, picks win, a fifth pick is refused', () => {
+  const L = ['a', 'b', 'c', 'd', 'e'].map((templateId) => ({ templateId }));
+  const ids2 = (xs) => xs.map((e) => e.templateId);
+  assert.deepEqual(ids2(pbs.shown(L, undefined)), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(ids2(pbs.shown(L, ['e', 'b'])), ['b', 'e']);
+  assert.deepEqual(ids2(pbs.shown(L, ['gone'])), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(ids2(pbs.shown(L, [])), ['a', 'b', 'c', 'd']);
+  let p = {};
+  p = pbs.toggle(p, 'chest', 'a', p.chest || []);
+  p = pbs.toggle(p, 'chest', 'b', p.chest);
+  p = pbs.toggle(p, 'chest', 'c', p.chest);
+  p = pbs.toggle(p, 'chest', 'd', p.chest);
+  const same = pbs.toggle(p, 'chest', 'e', p.chest);
+  assert.equal(same, p);
+  assert.deepEqual(pbs.toggle(p, 'chest', 'b', p.chest).chest, ['a', 'c', 'd']);
+});
+
+test('PB page: heaviest first, rep-only lifts last', () => {
+  const L = [{ id: 'pull', best: { value: 12, unit: 'reps' } }, { id: 'curl', best: { value: 14, unit: 'kg' } }, { id: 'squat', best: { value: 100, unit: 'kg' } }, { id: 'dip', best: { value: 20, unit: 'reps' } }];
+  assert.deepEqual(pbs.byWeight(L).map((e) => e.id), ['squat', 'curl', 'dip', 'pull']);
+});

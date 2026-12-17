@@ -1,13 +1,15 @@
 {
   "name": "lyfedash",
   "private": true,
+  "type": "module",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
+    "dev": "vite --port 5173 --strictPort",
     "check:syntax": "node scripts/check-syntax.mjs",
-    "test": "node --test test/*.test.mjs",
-    "build": "node build.mjs",
+    "test": "node --import tsx --test test/*.test.mjs",
+    "build": "vite build && node scripts/seed.mjs",
     "check:dist": "node scripts/check-dist.mjs",
     "deploy:backend": "node scripts/deploy-backend.mjs",
     "deploy:web": "node scripts/deploy-web.mjs",
@@ -15,7 +17,18 @@
     "ci": "npm run check:syntax && npm test && npm run build && npm run check:dist && npm run smoke"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "playwright": "^1.65.2",
-    "supabase": "^3.6.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "supabase": "^3.6.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
   }
 }

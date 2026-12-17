@@ -1,11 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 
-const require = createRequire(import.meta.url);
-globalThis.window = globalThis.window || {};
-const next = require('../src/cards/next.js');
-const changes = require('../src/cards/changes.js');
+import * as next from '../src/cards/next.logic.ts';
+import * as changes from '../src/cards/changes.logic.ts';
 
 const NOW = Date.UTC(2026, 11, 16);
 const ago = n => new Date(NOW - n * 86400000).toISOString();
@@ -52,13 +49,20 @@ test('dumbbell weights show per hand (combined / 2)', () => {
   assert.equal(next.setText({ weight_kg: null, reps: 10 }, null, fmt), '10 reps');
 });
 
-test('changes: undo rules and the 10-row cap', () => {
+test('changes: undo rules and the latest workout', () => {
   assert.ok(changes.canUndo({ kind: 'target' }));
   assert.ok(changes.canUndo({ kind: 'deload' }));
   assert.equal(changes.canUndo({ kind: 'hold' }), false);
   assert.equal(changes.canUndo({ kind: 'undo' }), false);
   assert.equal(changes.canUndo({ kind: 'target', undone_at: ago(1) }), false);
-  const list = Array.from({ length: 14 }, (_, i) => i);
-  assert.equal(changes.visible(list, false).length, 10);
-  assert.equal(changes.visible(list, true).length, 14);
+  const at = (m) => new Date(Date.now() - m * 60e3).toISOString();
+  const rows = [
+    { id: 'a', workout_id: 'w1', created_at: at(300) },
+    { id: 'b', workout_id: 'w2', created_at: at(20) },
+    { id: 'c', workout_id: 'w2', created_at: at(21) },
+    { id: 'd', workout_id: null, created_at: at(200) },
+  ];
+  assert.deepEqual(changes.latest(rows).map((c) => c.id), ['b', 'c']);
+  assert.deepEqual(changes.latest([...rows, { id: 'u', workout_id: null, created_at: at(1) }, { id: 'v', workout_id: null, created_at: at(5) }]).map((c) => c.id), ['u', 'v']);
+  assert.deepEqual(changes.latest([]), []);
 });
