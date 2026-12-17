@@ -358,7 +358,7 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 2. If `routine_id` is null, or the routine is not `enabled`, stop.
    - If the routine is not in `routines` at all (created in Hevy after the last sync), GET it, save it off, open its `range_setup` card and stop (same as on first connect).
 3. Claim the routine (see "Routine writes are serialized"), then **re-read it** (GET) and save it to `routines`.
-   - Still under the claim, if a stored workout of the same routine started later than this one, stop: that session already set the targets (a queued retry, a late webhook or a back-dated log must not write older targets over them). XP from step 1 stands (audit fix, 2026-12-17).
+   - Still under the claim, drop from the plan every exercise done in a stored workout of the same routine that started later than this one: that session already set its targets (a queued retry, a late webhook or a back-dated log must not write older targets over them). Exercises the newer session skipped still move on from this one. XP from step 1 stands (audit fix, 2026-12-17).
 4. Run `planRoutine`. For each `stall` plan, open a `stall` prompt with `payload = { count, deload, range:{start, end}, title }`.
 5. Build changes for each `add_weight`/`progress` plan, then `applyChanges(forward)` on the fresh GET.
 6. If any change applied, PUT, and insert one `changes` row per exercise with kind `target`, its summary, `diff` and `conflicts`.
