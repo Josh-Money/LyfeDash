@@ -120,7 +120,7 @@ Deno.test('Hevy range is saved into ranges; writes fixed reps and clears rep_ran
   await processWorkout('u1', 'W1', s.deps);
   assertEquals(s.d.tables.routines[0].ranges, { T1: rr });
   const set = s.puts[0].routine.exercises[0].sets[0];
-  assertEquals([set.weight_kg, set.reps, set.rep_range], [82.5, 8, null]);
+  assertEquals([set.weight_kg, set.reps, 'rep_range' in set], [82.5, 8, false]); // no range: key left out (Hevy rejects null)
 });
 
 Deno.test('stored range drives the plan when Hevy has none', async () => {

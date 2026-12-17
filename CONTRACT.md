@@ -119,6 +119,7 @@ test/engine.*.test.mjs                node:test for the .mjs engine (owners: 1a/
   - Pinned note ids change on every routine update.
 - **Routine PUT body:** `{ routine: { title, folder_id, notes, exercises: [{ exercise_template_id, superset_id, rest_seconds, pinned_notes: [{content}], notes, sets: [{ type, weight_kg, reps, distance_meters, duration_seconds, custom_metric, rep_range }] }] } }`.
   - It is a full replace of the exercise list.
+  - `rep_range: null` is rejected with 400 "Expected object, received null" (found live 2026-12-17). A set with no range leaves the key out.
   - `pinned_notes` replaces all notes, and `[]` deletes them. `notes` is ignored when `pinned_notes` is sent.
   - The body has no `index`, `title` (of an exercise) or `id`.
   - **Risk:** GET has no routine-level `notes`, but PUT accepts it. Whether leaving it out wipes routine notes is unknown, so test it live in Wave 5 before any real write.

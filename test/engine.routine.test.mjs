@@ -8,7 +8,7 @@ import {
 
 const routines = JSON.parse(readFileSync(new URL('./fixtures/hevy/routines.json', import.meta.url), 'utf8'))
 const fresh = (id) => JSON.parse(JSON.stringify(routines.find((r) => r.id === id)))
-const SET_KEYS = ['type', 'weight_kg', 'reps', 'distance_meters', 'duration_seconds', 'custom_metric', 'rep_range'].sort()
+const SET_KEYS = ['type', 'weight_kg', 'reps', 'distance_meters', 'duration_seconds', 'custom_metric'].sort()
 
 test('toPutBody on every fixture routine', () => {
   for (const r of routines) {
@@ -26,7 +26,9 @@ test('toPutBody on every fixture routine', () => {
       for (const k of ['index', 'id', 'title']) assert.ok(!(k in o))
       assert.equal(o.sets.length, e.sets.length)
       o.sets.forEach((s, j) => {
-        assert.deepEqual(Object.keys(s).sort(), SET_KEYS)
+        // Hevy rejects rep_range: null, so the key is present only when the set has a range
+        assert.deepEqual(Object.keys(s).filter((k) => k !== 'rep_range').sort(), SET_KEYS)
+        assert.equal('rep_range' in s, !!e.sets[j].rep_range)
         assert.equal(s.type, e.sets[j].type)
         assert.equal(s.weight_kg, e.sets[j].weight_kg ?? null)
       })
@@ -34,7 +36,7 @@ test('toPutBody on every fixture routine', () => {
   }
 })
 
-test('toPutBody: missing keys become null, order kept, routine notes copied only if present', () => {
+test('toPutBody: missing keys become null (no range: no key), order kept, routine notes copied only if present', () => {
   const get = {
     title: 'T', folder_id: 5, notes: 'routine note',
     exercises: [
@@ -46,7 +48,7 @@ test('toPutBody: missing keys become null, order kept, routine notes copied only
   assert.equal(routine.notes, 'routine note')
   assert.deepEqual(routine.exercises.map((e) => e.exercise_template_id), ['B', 'A'])
   assert.deepEqual(routine.exercises[0].sets[0], {
-    type: 'normal', weight_kg: null, reps: null, distance_meters: null, duration_seconds: null, custom_metric: null, rep_range: null,
+    type: 'normal', weight_kg: null, reps: null, distance_meters: null, duration_seconds: null, custom_metric: null,
   })
   assert.equal(routine.exercises[0].superset_id, null)
   assert.equal(routine.exercises[0].rest_seconds, null)
@@ -113,7 +115,7 @@ test('forward apply updates only target sets and keeps the rest of the body', ()
   const sets = body.routine.exercises[0].sets
   assert.deepEqual(sets.map((s) => s.weight_kg), [40, 82.5, 82.5, 82.5])
   assert.deepEqual(sets.map((s) => s.reps), [10, 6, 6, 6])
-  assert.deepEqual(sets.map((s) => s.rep_range), [null, null, null, null])
+  assert.deepEqual(sets.map((s) => 'rep_range' in s), [false, false, false, false])
   // input untouched
   assert.equal(r.exercises[0].sets[1].weight_kg, 80)
   // other exercises identical to plain toPutBody
@@ -176,7 +178,7 @@ test('changesFromTargets clears the range; undo restores it', () => {
   assert.deepEqual(ch[0].before.rep_range, { start: 8, end: 12 })
   assert.equal(ch[0].after.rep_range, null)
   const fwd = applyChanges(r, ch, 'forward')
-  assert.equal(fwd.body.routine.exercises[1].sets[0].rep_range, null)
+  assert.ok(!('rep_range' in fwd.body.routine.exercises[1].sets[0]))
   assert.deepEqual(fwd.body.routine.exercises[1].sets[1].rep_range, { start: 8, end: 12 })
   const back = JSON.parse(JSON.stringify(r))
   back.exercises[1].sets[0] = { ...back.exercises[1].sets[0], weight_kg: 50, reps: 11, rep_range: null }

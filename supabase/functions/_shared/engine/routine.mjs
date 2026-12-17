@@ -48,15 +48,19 @@ export function toPutBody(routineGet) {
     } else if (typeof e.notes === 'string' && e.notes !== '') {
       out.notes = e.notes
     }
-    out.sets = (e.sets || []).map((s) => ({
-      type: s.type,
-      weight_kg: nul(s.weight_kg),
-      reps: nul(s.reps),
-      distance_meters: nul(s.distance_meters),
-      duration_seconds: nul(s.duration_seconds),
-      custom_metric: nul(s.custom_metric),
-      rep_range: rangeCopy(nul(s.rep_range)),
-    }))
+    out.sets = (e.sets || []).map((s) => {
+      const set = {
+        type: s.type,
+        weight_kg: nul(s.weight_kg),
+        reps: nul(s.reps),
+        distance_meters: nul(s.distance_meters),
+        duration_seconds: nul(s.duration_seconds),
+        custom_metric: nul(s.custom_metric),
+      }
+      const range = rangeCopy(nul(s.rep_range))
+      if (range) set.rep_range = range // Hevy rejects rep_range: null ("Expected object"); leaving it out means no range
+      return set
+    })
     return out
   })
   return { routine }
