@@ -51,12 +51,12 @@ function Stall({ p, ctx }: { p: Prompt; ctx: Ctx }) {
     run(answerPrompt(p.id, { choice, range: { start: +rng.start, end: +rng.end } }));
   }
   return (
-    <div className="mb-4 border-2 border-line bg-track p-3">
+    <div className="mb-4 rounded-[18px] bg-white/40 p-3 dark:bg-white/10">
       <h3>{pl.title} has stalled for {pl.count} sessions</h3>
       <p className="muted mb-2">No extra rep or weight in that time. Pick what happens next. Nothing is written until you confirm.</p>
       {opts.map(([v, name, text]) => text == null ? null : (
         <label key={v} className="flex cursor-pointer items-start gap-2 py-1">
-          <input type="radio" name={'nx-' + p.id} value={v} checked={choice === v} disabled={busy} onChange={() => setChoice(v)} className="mt-1.5 size-4 accent-[#14102b]" />
+          <input type="radio" name={'nx-' + p.id} value={v} checked={choice === v} disabled={busy} onChange={() => setChoice(v)} className="mt-1.5 size-4 accent-[#7fc42e]" />
           <span><b>{name}</b> <span className="text-muted">{text}</span></span>
         </label>
       ))}
@@ -72,7 +72,7 @@ function NewExercise({ p, ctx }: { p: Prompt; ctx: Ctx }) {
   const [rng, setRng] = useState<Rng>({ start: String(pl.suggestion?.start ?? ''), end: String(pl.suggestion?.end ?? '') });
   const { busy, err, setErr, run } = useRun(ctx);
   return (
-    <div className="mb-4 border-2 border-line bg-track p-3">
+    <div className="mb-4 rounded-[18px] bg-white/40 p-3 dark:bg-white/10">
       <h3>New in {rt ? rt.title : 'your routine'}: {pl.title}. Rep range?</h3>
       <RangeInputs v={rng} set={setRng} label={pl.title} />
       <Err msg={err} />
@@ -101,7 +101,7 @@ export function Setup({ p, ctx, onNo, onDone }: { p: Prompt; ctx: Ctx; onNo?: ()
     run(setupRoutine(p.routine_id || pl.routineId || '', { enabled: on, ranges: out })).then((ok) => { if (ok && onDone) onDone(); });
   }
   return (
-    <div className="mb-4 border-2 border-line bg-track p-3">
+    <div className="mb-4 rounded-[18px] bg-white/40 p-3 dark:bg-white/10">
       <h3>{rows.length ? 'Set up ' + pl.title : pl.title + ': Ranges already set'}</h3>
       {rows.length > 0 && (
         <>
@@ -109,10 +109,10 @@ export function Setup({ p, ctx, onNo, onDone }: { p: Prompt; ctx: Ctx; onNo?: ()
           <ul>
             {rows.map((r) => (
               <li key={r.exerciseIndex}>
-                <button type="button" className="flex min-h-10 w-full items-center justify-between gap-2 border-b-2 border-dash text-left" disabled={busy} aria-expanded={editing === r.exerciseIndex}
+                <button type="button" className="flex min-h-10 w-full items-center justify-between gap-2 rounded-[14px] px-2 text-left hover:bg-white/40" disabled={busy} aria-expanded={editing === r.exerciseIndex}
                   onClick={() => setEditing(editing === r.exerciseIndex ? null : r.exerciseIndex)}>
                   <span>{r.title}</span>
-                  <span className="flex items-center gap-2"><b className="tabular-nums underline decoration-dashed decoration-2 underline-offset-4">{val(r).start}–{val(r).end}</b><Glyph name="pencil" size={14} /></span>
+                  <span className="flex items-center gap-2"><b className="font-num underline decoration-dashed decoration-2 underline-offset-4">{val(r).start}–{val(r).end}</b><Glyph name="pencil" size={14} /></span>
                 </button>
                 {editing === r.exerciseIndex && <RangeInputs v={val(r)} set={(v) => setRanges({ ...ranges, [r.exerciseIndex]: v })} label={r.title} />}
               </li>
@@ -149,11 +149,11 @@ export function Next({ ctx }: { ctx: Ctx }) {
             {(rt.data?.exercises || []).map((e, i) => {
               const tpl = st.templates[e.exercise_template_id];
               return (
-                <div key={i} className="border-t-2 border-dash py-2">
+                <div key={i} className="mt-2 rounded-[18px] bg-white/40 px-3 py-2 dark:bg-white/10">
                   <h3 className="text-base">{tpl?.title || e.title || 'Exercise'}</h3>
                   <div className="flex flex-wrap gap-x-4 gap-y-1">
                     {(e.sets || []).map((s, j) => (
-                      <span key={j} className={s.type === 'warmup' ? 'text-muted' : ''}>
+                      <span key={j} className={'font-num text-sm ' + (s.type === 'warmup' ? 'text-muted' : '')}>
                         {setText(s, tpl, fmt)}{rangeText(s) && <span className="text-muted"> · {rangeText(s)}</span>}
                       </span>
                     ))}

@@ -6,6 +6,7 @@
 @theme {
   --font-pixel: "Pixelify Sans", ui-monospace, monospace;
   --font-sans: Inter, system-ui, sans-serif;
+  --font-num: "Silkscreen", ui-monospace, monospace;
 
   --color-bg: #fbfaf6;
   --color-card: #ffffff;
@@ -31,23 +32,25 @@
   --shadow-pixel: 4px 4px 0 #000;
 }
 
-html { color-scheme: light; }
+html { color-scheme: light; background: var(--color-bg); }
 html.dark { color-scheme: dark; }
 
 body {
   margin: 0;
-  background: var(--color-bg);
+  background: transparent; /* the fixed Backdrop shows through */
   color: var(--color-ink);
   font-family: var(--font-sans);
   /* pixel arrow, 22x34, hotspot 1 1 */
   cursor: url("/cursor.svg") 1 1, auto;
+  @apply on-bg; /* inherited: all text carries the halo unless it sits on a surface below */
 }
+.glass, dialog, .chip, .field, .bar { text-shadow: none; }
 a, button, [role="button"], summary, select, input[type="range"] { cursor: url("/cursor.svg") 1 1, pointer; }
 
 canvas { image-rendering: pixelated; }
 /* Pixel text is never bold: only Pixelify's regular weight is loaded, and the browser may not fake a bold from it
    (a faked bold smears the pixels). A `font-bold` class on pixel text therefore draws the regular glyphs. */
-.font-pixel, .h-pixel, .card > h2 { font-synthesis: none; }
+.font-pixel, .font-num, .h-pixel, .card > h2 { font-synthesis: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
@@ -55,25 +58,46 @@ canvas { image-rendering: pixelated; }
 
 :focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 
+/* Glass (RESTYLE.md): frosted surface, soft shadow, top highlight. Dark values on `.dark`. */
+@utility glass {
+  background: rgba(255,255,255,.52); backdrop-filter: blur(18px) saturate(1.7); border: 1px solid rgba(255,255,255,.8); box-shadow: 0 12px 32px rgba(20,16,43,.14), inset 0 1px 0 rgba(255,255,255,.95);
+  &:where(.dark, .dark *) { background: rgba(36,28,80,.55); border-color: rgba(255,255,255,.16); box-shadow: 0 12px 32px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.18); }
+}
+
+/* Text drawn straight on the backdrop: a soft halo in the sky colour (--halo, set by Backdrop) blots out any star, cloud or bubble behind the glyphs. */
+@utility on-bg {
+  text-shadow: 0 0 1px var(--halo), 0 0 2px var(--halo), 0 0 3px var(--halo), 0 0 5px var(--halo), 0 0 7px var(--halo), 0 0 9px var(--halo), 0 0 12px var(--halo);
+}
+
+@utility glass-pill { @apply glass rounded-full; }
+
 @layer components {
-  .card { @apply bg-card border-2 border-line shadow-pixel p-4 min-w-0; }
+  /* Concentric: outer radius = inner radius + padding (card 30 = tile 18 + 12). */
+  .card { @apply glass rounded-[30px] p-3 min-w-0 min-[480px]:p-4; }
   .card > h2, .h-pixel { @apply font-pixel text-xl mb-3 leading-tight; }
   .card h3 { @apply font-sans font-semibold; }
-  .btn { @apply font-sans font-semibold border-2 border-line bg-card text-ink px-3 min-h-10 inline-flex items-center justify-center gap-2 shadow-[3px_3px_0_var(--color-line)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:opacity-50 aria-disabled:opacity-60; }
-  .btn-primary { @apply bg-lime text-onlime border-[#14102b]; }
-  .btn-danger { @apply bg-[#ff4d6d] text-onlime border-[#14102b]; }
-  .chip { @apply inline-flex items-center gap-1 font-sans font-semibold tabular-nums text-xs border-2 border-line px-1.5 leading-5 bg-track; }
-  .chip-lime { @apply bg-lime text-onlime border-[#14102b]; }
-  .field { @apply border-2 border-line bg-card text-ink px-2 min-h-10 w-28 font-sans tabular-nums; }
+  .btn { @apply glass-pill appearance-none touch-manipulation [-webkit-tap-highlight-color:transparent] font-sans font-semibold text-ink px-4 min-h-10 inline-flex items-center justify-center gap-2 active:translate-y-px disabled:opacity-50 aria-disabled:opacity-60; }
+  .btn-primary { background: #b8f06a; color: var(--color-onlime); border-color: rgba(255,255,255,.6); box-shadow: inset 0 -3px 0 #7fc42e; backdrop-filter: none; }
+  .dark .btn-primary { background: #b8f06a; border-color: rgba(255,255,255,.3); box-shadow: inset 0 -3px 0 #7fc42e; }
+  .btn-danger { background: #ff4d6d; color: var(--color-onlime); border-color: rgba(255,255,255,.6); box-shadow: inset 0 -3px 0 #c9304e; }
+  .dark .btn-danger { background: #ff4d6d; border-color: rgba(255,255,255,.3); box-shadow: inset 0 -3px 0 #c9304e; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full font-sans font-semibold tabular-nums text-xs px-2 leading-5 bg-track text-ink; }
+  .chip-lime { background: #b8f06a; color: #14102b; }
+  .font-num { font-size: .85em; }
+  .chip-weak { background: #ff9b9b; color: #14102b; }
+  .chip-rec { background: #9fdcff; color: #14102b; }
+  .field { @apply rounded-full border border-white/80 bg-white/60 text-ink px-3 min-h-10 w-28 font-num dark:border-white/20 dark:bg-white/10; }
   .muted { @apply text-muted text-sm; }
-  .bar { @apply block h-3 border-2 border-line bg-track overflow-hidden; }
+  .bar { @apply block h-3 rounded-[3px] border border-white/70 bg-[#14102b]/10 overflow-hidden dark:border-white/15 dark:bg-white/15; }
   .bar > i { display: block; height: 100%; background: repeating-linear-gradient(90deg, var(--mc, #c9f364) 0 6px, transparent 6px 8px); }
   .err { @apply text-sm font-semibold; color: #d6224a; }
   .dark .err { color: #ff8aa3; }
 }
 
-dialog { margin: auto; padding: 1.25rem; background: var(--color-card); color: var(--color-ink); border: 2px solid var(--color-line); box-shadow: var(--shadow-pixel); width: min(40rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 1.5rem); overflow: auto; }
-dialog::backdrop { background: rgba(20, 16, 43, .6); }
+/* Glass sheet: radius 28 = inner row radius 14 + padding 14 (concentric). */
+dialog { margin: auto; padding: .875rem; border-radius: 28px; color: var(--color-ink); background: rgba(255,255,255,.76); backdrop-filter: blur(24px) saturate(1.8); border: 1px solid rgba(255,255,255,.9); box-shadow: 0 20px 50px rgba(20,16,43,.3), inset 0 1px 0 #fff; width: min(40rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 1.5rem); overflow: auto; }
+.dark dialog { background: rgba(36,28,80,.82); border-color: rgba(255,255,255,.16); box-shadow: 0 20px 50px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.18); }
+dialog::backdrop { background: rgba(20,16,43,.28); backdrop-filter: blur(6px); }
 
 @keyframes hop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
 .hop { animation: hop 1.2s steps(1, end) infinite; }
@@ -82,3 +106,14 @@ dialog::backdrop { background: rgba(20, 16, 43, .6); }
 .pop { animation: pop .5s steps(4, end); }
 @keyframes rise { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-24px); opacity: 0; } }
 .rise { animation: rise 1.5s steps(8, end) forwards; }
+
+@keyframes preload { from { width: 8%; } to { width: 100%; } }
+.preload-bar > i { animation: preload 1.2s steps(10, end) forwards; }
+@media (prefers-reduced-motion: reduce) { .hop, .preload-bar > i { animation: none; } .preload-bar > i { width: 100%; } }
+/* Workout pop-up: bar fills --from to its width, "+X XP" pops as it starts (--d), the note pops after, the bar flashes on landing. */
+@keyframes lg-fill { from { width: var(--from); } }
+@keyframes lg-pop { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.3); opacity: 1; } 100% { transform: none; } }
+@keyframes lg-glow { 0%, 100% { filter: none; } 50% { filter: brightness(1.4) saturate(1.3); } }
+.lg-fill { animation: lg-fill 1.2s cubic-bezier(.2,.8,.2,1) var(--d) both, lg-glow .5s ease-out calc(var(--d) + 1.1s) 1; }
+.lg-xp { display: inline-block; animation: lg-pop .45s ease-out var(--d) both; }
+.lg-note { display: inline-block; animation: lg-pop .45s ease-out calc(var(--d) + 1.15s) both; }

@@ -1468,7 +1468,7 @@ const ACC_BY_ID: Record<string, (typeof ACCESSORIES)[number]> = {};
   }
 
   // ---------- face ----------
-  function drawFace(buf: Buf, sp: Sprite, type: string, tired: boolean, glow: boolean) {
+  function drawFace(buf: Buf, sp: Sprite, type: string, tired: boolean, glow: boolean, weak?: boolean) {
     var a = sp.anchors, e, i;
     for (i = 0; i < 2; i++) {
       e = a.eyes[i];
@@ -1485,7 +1485,11 @@ const ACC_BY_ID: Record<string, (typeof ACCESSORIES)[number]> = {};
       if (!tired) { put(buf, ex, ey, glow ? PAL['*'] : PAL.w); if (!glow) put(buf, ex + 2, ey + 2, '#3a3466'); }
     }
     var m = a.mouth, mx = m[0], my = m[1];
-    if (tired) {
+    if (weak) {
+      // flat wobbly mouth and a tear
+      put(buf, mx, my + 1, PAL.o); put(buf, mx + 1, my, PAL.o); put(buf, mx + 2, my + 1, PAL.o); put(buf, mx + 3, my, PAL.o);
+      put(buf, a.eyes[0][0] + 1, a.eyes[0][1] + 3, '#7fd4ff'); put(buf, a.eyes[0][0] + 1, a.eyes[0][1] + 4, '#bfeaff');
+    } else if (tired) {
       // little frown
       put(buf, mx + 1, my, PAL.o); put(buf, mx + 2, my, PAL.o);
       put(buf, mx, my + 1, PAL.o); put(buf, mx + 3, my + 1, PAL.o);
@@ -1550,7 +1554,7 @@ const ACC_BY_ID: Record<string, (typeof ACCESSORIES)[number]> = {};
     var form = opts.form && hasForm(type, opts.form) ? opts.form : 'scrawny';
     var sp = getSprite(type, form);
     var frame = opts.frame ? 1 : 0;
-    var tired = opts.mood === 'tired';
+    var weak = opts.mood === 'weak', tired = opts.mood === 'tired' || weak;
     var eq = opts.equipped || {};
     var scale = intScale(opts.scale, 4);
     var buf = makeBuf(GRID, GRID), x, y;
@@ -1565,12 +1569,12 @@ const ACC_BY_ID: Record<string, (typeof ACCESSORIES)[number]> = {};
       }
     }
 
-    drawFace(buf, sp, type, tired, !!sp.anchors.glow);
+    drawFace(buf, sp, type, tired, !!sp.anchors.glow, weak);
     if (eq.neck) drawAccessory(buf, sp, eq.neck, type, 'neck');
     if (eq.face) drawAccessory(buf, sp, eq.face, type, 'face');
     if (eq.head) drawAccessory(buf, sp, eq.head, type, 'head');
     if (eq.hands) drawAccessory(buf, sp, eq.hands, type, 'hands');
-    if (tired) drawSweat(buf, sp);
+    if (tired && !weak) drawSweat(buf, sp);
     if (opts.stripes != null) drawBand(buf, sp, opts.stripes, form === 'legend');
 
     // idle bob: everything above the hip sinks 1px on frame 1; tired droops 1px more
@@ -1665,6 +1669,69 @@ const ACC_BY_ID: Record<string, (typeof ACCESSORIES)[number]> = {};
     paint(canvas, buf, scale);
   }
 
+  // ---------- public: background scenes ----------
+  // One bright scene per id, drawn on a width x height grid of art pixels. 'gym' is the dark gym above.
+  function renderScene(canvas: HTMLCanvasElement, id: string, o?: { width?: number; height?: number; scale?: number }) {
+    if (id === 'gym') return renderGym(canvas, o);
+    o = o || {};
+    var W = Math.max(32, Math.floor(o.width || 48)), H = Math.max(18, Math.floor(o.height || 27));
+    var buf = makeBuf(W, H), fy = Math.floor(H * 0.72), x, y;
+    function rect(x0: number, y0: number, x1: number, y1: number, col: Col) { for (var yy = y0; yy <= y1; yy++) for (var xx = x0; xx <= x1; xx++) put(buf, xx, yy, col); }
+    function sky(cols: string[], to: number) { for (var yy = 0; yy < to; yy++) rect(0, yy, W - 1, yy, cols[Math.min(cols.length - 1, Math.floor(yy * cols.length / to))]); }
+    function disc(cx: number, cy: number, r: number, col: string) { for (var yy = cy - r; yy <= cy + r; yy++) for (var xx = cx - r; xx <= cx + r; xx++) if (Math.hypot(xx - cx, yy - cy) <= r + 0.3) put(buf, xx, yy, col); }
+    if (id === 'beach') {
+      sky(['#5ec8ff', '#7fd6ff', '#a8e6ff', '#d4f4ff'], fy - 6);
+      disc(W - 9, 6, 3, '#ffe14d'); disc(W - 9, 6, 2, '#fff2a0');
+      rect(6, 4, 11, 4, '#fff'); rect(8, 3, 10, 3, '#fff'); rect(24, 7, 31, 7, '#fff'); rect(26, 6, 29, 6, '#fff');
+      rect(0, fy - 6, W - 1, fy - 1, '#1fb6d6');
+      for (x = 0; x < W; x += 6) { put(buf, x, fy - 5, '#7fe9f5'); put(buf, x + 1, fy - 5, '#7fe9f5'); put(buf, x + 3, fy - 3, '#7fe9f5'); put(buf, x + 4, fy - 3, '#7fe9f5'); }
+      rect(0, fy, W - 1, H - 1, '#ffd98a');
+      for (x = 1; x < W; x += 5) put(buf, x + (x % 3), fy + 2 + (x % 4), '#f2bd5c');
+      rect(5, fy - 12, 5, fy, '#8a5a2b'); rect(6, fy - 8, 6, fy, '#8a5a2b');
+      rect(1, fy - 14, 9, fy - 14, '#2fbf4a'); rect(2, fy - 15, 8, fy - 15, '#2fbf4a'); rect(0, fy - 13, 3, fy - 13, '#1f9a38'); rect(7, fy - 13, 10, fy - 13, '#1f9a38');
+      rect(W - 14, fy + 1, W - 9, fy + 1, '#ff5d73'); rect(W - 13, fy, W - 10, fy, '#ff5d73'); rect(W - 14, fy + 1, W - 12, fy + 1, '#fff');
+    } else if (id === 'park') {
+      sky(['#ff6f91', '#ff9671', '#ffc75f', '#ffe6a0'], fy - 3);
+      disc(Math.floor(W / 2), fy - 3, 6, '#fff0a8'); disc(Math.floor(W / 2), fy - 3, 4, '#ffd23f');
+      for (x = 0; x < W; x++) { var hh = 3 + Math.round(2 * Math.sin(x / 4)); rect(x, fy - hh, x, fy, '#59b04a'); }
+      rect(0, fy + 1, W - 1, H - 1, '#7ed957');
+      for (x = 0; x < W; x += 4) put(buf, x + (x % 3), fy + 2 + (x % 5), '#5fb83f');
+      rect(6, fy - 9, 7, fy - 1, '#7a4a21'); disc(6, fy - 12, 4, '#2e9e48'); disc(8, fy - 11, 3, '#3cbc58');
+      rect(W - 12, fy + 2, W - 6, fy + 2, '#a56a2e'); rect(W - 12, fy + 3, W - 11, fy + 4, '#6b3f17'); rect(W - 7, fy + 3, W - 6, fy + 4, '#6b3f17'); rect(W - 12, fy, W - 6, fy, '#c98a45');
+      put(buf, 14, fy + 4, '#ff5d73'); put(buf, 22, fy + 6, '#fff'); put(buf, 30, fy + 3, '#ffd23f');
+    } else if (id === 'dojo') {
+      rect(0, 0, W - 1, fy - 1, '#e8c98c');
+      for (x = 0; x < W; x += 12) { rect(x, 0, x, fy - 1, '#7a4a21'); }
+      for (x = 1; x < W; x++) if (x % 12) { for (y = 2; y < fy; y += 4) put(buf, x, y, '#d6b072'); }
+      rect(0, 0, W - 1, 1, '#5a3417'); rect(0, fy - 2, W - 1, fy - 1, '#5a3417');
+      var bx = Math.floor(W / 2) - 4;
+      rect(bx, 3, bx + 8, 14, '#d62839'); rect(bx, 3, bx + 8, 3, '#14102b'); rect(bx, 14, bx + 8, 14, '#14102b');
+      rect(bx + 3, 6, bx + 5, 6, '#ffe14d'); rect(bx + 4, 6, bx + 4, 11, '#ffe14d'); rect(bx + 2, 9, bx + 6, 9, '#ffe14d');
+      rect(W - 9, fy - 8, W - 5, fy - 3, '#fff'); rect(W - 9, fy - 8, W - 5, fy - 8, '#14102b'); rect(W - 7, fy - 8, W - 7, fy - 3, '#14102b');
+      for (y = fy; y < H; y++) for (x = 0; x < W; x++) put(buf, x, y, (Math.floor(x / 8) + y) % 2 ? '#c98a45' : '#b87a38');
+    } else if (id === 'space') {
+      for (y = 0; y < fy; y++) rect(0, y, W - 1, y, y < fy / 2 ? '#1a1147' : '#2d1b69');
+      for (var i = 0; i < 26; i++) put(buf, (i * 17 + 5) % W, (i * 7 + 2) % (fy - 2), i % 4 ? '#fff' : '#ffe14d');
+      disc(8, 6, 2, '#8bf3ff'); disc(8, 6, 1, '#d6fbff');
+      rect(0, fy, W - 1, H - 1, '#8f87b8');
+      for (x = 0; x < W; x++) put(buf, x, fy, '#c7c0e8');
+      disc(10, fy + 3, 2, '#7a72a3'); disc(34, fy + 4, 3, '#7a72a3'); disc(34, fy + 4, 2, '#6a6293'); disc(10, fy + 3, 1, '#6a6293');
+    } else { // arcade
+      rect(0, 0, W - 1, fy - 1, '#150a38');
+      for (x = 0; x < W; x += 4) rect(x, 0, x, fy - 1, '#2a1670');
+      rect(0, 3, W - 1, 3, '#ff3cac'); rect(0, 5, W - 1, 5, '#2de2e6');
+      function cab(cx: number, col: string) {
+        rect(cx, fy - 15, cx + 8, fy - 1, col); rect(cx + 1, fy - 13, cx + 7, fy - 8, '#0b0720');
+        rect(cx + 2, fy - 12, cx + 3, fy - 11, '#2de2e6'); rect(cx + 5, fy - 10, cx + 6, fy - 9, '#ff3cac'); rect(cx, fy - 15, cx + 8, fy - 15, '#fff');
+        rect(cx + 2, fy - 6, cx + 3, fy - 5, '#ffe14d'); put(buf, cx + 6, fy - 6, '#ff5d73');
+      }
+      cab(4, '#7c4dff'); cab(W - 13, '#ff3cac');
+      for (y = fy; y < H; y++) for (x = 0; x < W; x++) put(buf, x, y, (Math.floor(x / 4) + Math.floor((y - fy) / 2)) % 2 ? '#2a1670' : '#1b0f4f');
+      rect(0, fy, W - 1, fy, '#2de2e6');
+    }
+    paint(canvas, buf, intScale(o.scale, 4));
+  }
+
   // ---------- public: icons (16x16) ----------
   function renderIcon(canvas: HTMLCanvasElement, name: string, scale?: number) {
     var rows = ICONS[name] || ICONS.gains;
@@ -1681,5 +1748,9 @@ const ACC_BY_ID: Record<string, (typeof ACCESSORIES)[number]> = {};
 export const types = TYPES.slice();
 export const meta = META;
 export const forms = FORMS.slice();
-export { hasForm, render, renderGym, renderIcon };
+export { hasForm, render, renderGym, renderIcon, renderScene };
+export const backgrounds = [
+  { id: 'gym', slot: 'bg', name: 'Gym', price: 0 }, { id: 'beach', slot: 'bg', name: 'Beach', price: 40 }, { id: 'park', slot: 'bg', name: 'Sunset Park', price: 60 },
+  { id: 'dojo', slot: 'bg', name: 'Dojo', price: 80 }, { id: 'space', slot: 'bg', name: 'Space', price: 100 }, { id: 'arcade', slot: 'bg', name: 'Neon Arcade', price: 120 },
+];
 export const accessories = ACCESSORIES.map((a) => ({ id: a.id, slot: a.slot, name: a.name, price: a.price }));

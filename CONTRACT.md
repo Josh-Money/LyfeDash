@@ -408,7 +408,7 @@ State = {
   onboarding: { done: bool /* onboarded_at != null */, step: 'grow' | 'goal' | 'routines',
                 suggestedGoal: number },      // average sessions a week over the last 8 full weeks, rounded, clamped 2-7; 3 with no workouts
   gainlings,                                  // summarize(...) output, see Gainlings
-  xpEvents: [/* { kind, gainlingId, xp, gains, at }, oldest first */],
+  xpEvents: [/* { key, kind, gainlingId, xp, gains, at, workoutId }, oldest first */],
   workouts: [/* raw Hevy Workout */],         // all, newest first
   templates: { [id]: /* raw Hevy ExerciseTemplate */ },
   routines: [{ id, title, enabled, data /* raw Routine GET */, lastPerformed: ISO | null }],
@@ -522,7 +522,7 @@ The rules behind each event:
 - **Streak:** consecutive goal weeks ending with last week, plus the current week if it is already hit.
 - **Sets:** `setsThisWeek` and `setsLastWeek` count working sets: 1.0 for the primary's Gainling and 0.5 for secondaries, with the same once-per-exercise rule as hits.
 
-**Events list:** `State.xpEvents` holds every event row, oldest first, as `{ kind, gainlingId, xp, gains, at }`. There is no first-connect replay any more: everyone starts at level 1 (SIGNUP.md).
+**Events list:** `State.xpEvents` holds every event row, oldest first, as `{ key, kind, gainlingId, xp, gains, at, workoutId }`. There is no first-connect replay any more: everyone starts at level 1 (SIGNUP.md).
 
 **Time zone:** week math runs on the server, so the server needs the user's zone. The browser sends its IANA zone (`Intl.DateTimeFormat().resolvedOptions().timeZone`) to `PUT /api/profile` whenever it differs from `State.user.tz`. The default is `UTC`.
 
@@ -555,7 +555,7 @@ Expected XP events (`eventsFor` over all fixture workouts, `tz` `UTC`, empty `go
 |---|---|
 | `w-push-1`, `w-legs-1` | No hit or PB (first sessions) |
 | `w-push-2` | Bench hit (reps at top 23 > 22): chest 1.0, arms 0.5, shoulders 0.5. Incline hit (30 > 29): chest 1.0, shoulders 0.5, arms 0.5. Dip hit (25 > 24): arms 1.0, chest 0.5, shoulders 0.5. Plank nothing. No PB |
-| `w-push-2` | Week `2026-11-30` reaches 3 sessions here (w-push-1, w-legs-2, w-push-2): `goal:2026-11-30:<id>` 3.0 for all six, plus `goal:2026-11-30` 5 Gains |
+| `w-push-2` | Week `2026-11-30` reaches 3 sessions here (w-push-1, w-legs-2, w-push-2): `goal:2026-11-30:<id>` 3.0 for all six, plus `goal:2026-11-30` 15 Gains (and +5 Gains per workout, +100 `welcome` when xpSince is set) |
 | `w-legs-2` | Curl hit (31 > 30): arms 1.0 (forearms map to arms, so they add nothing). Pull Up hit (25 > 24): back 1.0, arms 0.5. `pb:w-legs-2:T-PULLUP` (max reps 9 > 8): back 2.0, 10 Gains. Squat nothing (13 < 14) |
 | `w-legs-3` | Curl hit (34 > 31): arms 1.0. Pull Up hit (28 > 25): back 1.0, arms 0.5. `pb:w-legs-3:T-PULLUP` (10 > 9): back 2.0, 10 Gains. Squat nothing (13 = 13) |
 | `w-push-3` | Bench hit (24 > 23 at 80 kg): chest 1.0, arms 0.5, shoulders 0.5. Incline hit (31 > 30): chest 1.0, shoulders 0.5, arms 0.5. Dip hit (36 > 25): arms 1.0, chest 0.5, shoulders 0.5. No PB |

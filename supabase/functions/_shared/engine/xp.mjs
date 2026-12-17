@@ -1,6 +1,6 @@
 // Gainlings: XP / Gains events, summary, catalog. Pure: no clock (now is passed), no network, no randomness.
 import {
-  workingSets, top, progressed, sessionsFor, GROUP_OF, isSupported, isWeighted, isAssisted, isDumbbell,
+  WORKING_TYPES, workingSets, top, progressed, sessionsFor, GROUP_OF, isSupported, isWeighted, isAssisted, isDumbbell,
   round2,
 } from './common.mjs'
 
@@ -22,6 +22,12 @@ export const CATALOG = [
   { id: 'cape', slot: 'back', price: 300 }, { id: 'backpack', slot: 'back', price: 150 },
 ]
 
+// Backgrounds: slot 'bg', one per Gainling. 'gym' is free and everyone owns it. Same ids and prices as BACKGROUNDS in sprites.ts (a test checks).
+export const BACKGROUNDS = [
+  { id: 'gym', slot: 'bg', price: 0 }, { id: 'beach', slot: 'bg', price: 40 }, { id: 'park', slot: 'bg', price: 60 },
+  { id: 'dojo', slot: 'bg', price: 80 }, { id: 'space', slot: 'bg', price: 100 }, { id: 'arcade', slot: 'bg', price: 120 },
+]
+
 export const MILESTONES = [
   { id: 'streak4', name: '4-week streak', kind: 'streak', at: 4, reward: 25 },
   { id: 'streak8', name: '8-week streak', kind: 'streak', at: 8, reward: 50 },
@@ -37,7 +43,8 @@ const MAX_LEVEL = 12
 const LEGEND_XP = 432 // would-be L13: 3 * 12^2
 const FORMS = ['scrawny', 'toned', 'buff', 'swole']
 const GOAL_MIN = 2, GOAL_MAX = 7, DEFAULT_GOAL = 3
-const HIT_PRIMARY = 1, HIT_SECONDARY = 0.5, PB_XP = 2, PB_GAINS = 10, GOAL_XP = 3, GOAL_GAINS = 5, FIRST_XP = 3
+const HIT_PRIMARY = 1, HIT_SECONDARY = 0.5, PB_XP = 2, PB_GAINS = 10, GOAL_XP = 3, GOAL_GAINS = 15, FIRST_XP = 3, WORKOUT_GAINS = 5, WELCOME_GAINS = 100
+const HOUR = 3600e3, RECOVER_MS = 48 * HOUR, WEAK_MS = 7 * 24 * HOUR
 const EPS = 0.01
 
 // ---------- weeks ----------
@@ -188,6 +195,13 @@ export function eventsFor({ workouts, templates, goalHistory, tz, workoutIds, xp
     if (w && (!only || only.has(w.id))) events.push({ key: `first:${g.id}`, kind: 'first', gainlingId: g.id, xp: FIRST_XP, gains: 0, at: w.start_time, workoutId: w.id })
   }
 
+  // 100 Gains at sign-up (one-off; only when xpSince is known), then +5 per workout after it
+  if (xpSince) events.push({ key: 'welcome', kind: 'welcome', gainlingId: null, xp: 0, gains: WELCOME_GAINS, at: new Date(xpSince).toISOString(), workoutId: null })
+  for (const w of earning) {
+    if (only && !only.has(w.id)) continue
+    events.push({ key: `workout:${w.id}`, kind: 'workout', gainlingId: null, xp: 0, gains: WORKOUT_GAINS, at: w.start_time, workoutId: w.id })
+  }
+
   // goal weeks + streak milestones, replayed week by week
   const weeks = groupWeeks(earning, tz)
   const keys = [...weeks.keys()]
@@ -257,9 +271,9 @@ export function summarize({ events, workouts, templates, goalHistory, cosmetics,
   const nowD = now instanceof Date ? now : new Date(now)
   const cur = weekKey(nowD, tz)
   const last = addWeeks(cur, -1)
-  const owned = [...((cosmetics && cosmetics.owned) || [])]
+  const owned = [...new Set(['gym', ...((cosmetics && cosmetics.owned) || [])])]
   const equippedAll = (cosmetics && cosmetics.equipped) || {}
-  const bySlot = Object.fromEntries(CATALOG.map((c) => [c.id, c]))
+  const bySlot = Object.fromEntries([...CATALOG, ...BACKGROUNDS].map((c) => [c.id, c]))
 
   const xpOf = Object.fromEntries(GAINLINGS.map((g) => [g.id, 0]))
   let earned = 0
@@ -274,7 +288,7 @@ export function summarize({ events, workouts, templates, goalHistory, cosmetics,
   const counted = xpSince ? past.filter((w) => Date.parse(w.start_time) >= Date.parse(xpSince)) : past // goals, streak and totals count only these
   const weeks = groupWeeks(counted, tz)
 
-  const setsThis = {}, setsLast = {}, touched = {}
+  const setsThis = {}, setsLast = {}
   const sessionsThisWeek = (weeks.get(cur) || []).length
   let volumeThisWeek = 0
   for (const w of weeks.get(cur) || []) volumeThisWeek += volumeOf(w, templates)
@@ -289,8 +303,18 @@ export function summarize({ events, workouts, templates, goalHistory, cosmetics,
       for (const [g, wt] of Object.entries(creditsFor(tpl))) {
         const target = k === cur ? setsThis : setsLast
         target[g] = (target[g] || 0) + n * wt
-        if (k === cur) touched[g] = true
       }
+    }
+  }
+
+  // mood: last time each group got working sets (timed exercises like planks count here, not for XP)
+  const lastAt = {}
+  for (const w of past) {
+    const t = Date.parse(w.start_time)
+    for (const e of w.exercises || []) {
+      const tpl = templates[e.exercise_template_id]
+      if (!tpl || !(e.sets || []).some((s) => s && WORKING_TYPES.includes(s.type) && (s.reps > 0 || s.duration_seconds > 0))) continue
+      for (const g of Object.keys(creditsFor(tpl))) if (!(lastAt[g] >= t)) lastAt[g] = t
     }
   }
 
@@ -325,10 +349,14 @@ export function summarize({ events, workouts, templates, goalHistory, cosmetics,
     const lifts = Object.values(stats).filter((s) => s.g === g.id)
       .sort((a, b) => b.n - a.n || b.last - a.last).slice(0, 3)
       .map((s) => ({ templateId: s.templateId, title: s.title, best: s.best }))
+    const ago = nowD.getTime() - lastAt[g.id]
+    const bg = eq.bg || 'gym'
+    delete eq.bg
     return {
       id: g.id, name: g.name, label: g.label, xp, level, form: formForLevel(level), legend: xp >= LEGEND_XP,
       stripes: xp >= LEGEND_XP ? 0 : level - FORM_FROM[formIndex(level)],
-      mood: touched[g.id] ? 'ok' : 'tired',
+      mood: ago < RECOVER_MS ? 'tired' : ago < WEAK_MS ? 'ok' : 'weak', // NaN (never trained) is 'weak'
+      lastTrainedAt: lastAt[g.id] ? new Date(lastAt[g.id]).toISOString() : null, bg,
       xpForLevel: xpForLevel(level), xpForNext: level < MAX_LEVEL ? xpForLevel(level + 1) : null,
       setsThisWeek: setsThis[g.id] || 0, setsLastWeek: setsLast[g.id] || 0,
       topLifts: lifts, equipped: eq,

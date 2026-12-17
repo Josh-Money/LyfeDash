@@ -29,26 +29,26 @@ function art(rows: string[], col: Record<string, string>): Px {
   return g;
 }
 
-// Star: gold, pale upper-left edge, orange lower-right edge.
-function star(): Px {
+// Medal: a red ribbon above a round gold medal with a stamp.
+function medal(): Px {
   return art([
     '................',
-    '.......oo.......',
-    '......ohho......',
-    '......ohyo......',
-    '.....ohyyOo.....',
-    'ooooooyyyyoooooo',
-    'ohhhhyyyyyyyyyOo',
-    '.ohyyyyyyyyyyOo.',
-    '..ohyyyyyyyyOo..',
-    '...oyyyyyyyyo...',
-    '...ohyyyyyyOo...',
-    '..ohyyyooyyyOo..',
-    '..ohyOo..oOyOo..',
-    '.ohOo......oOOo.',
-    '.ooo........ooo.',
-    '................',
-  ], { o: INK, h: '#fff0a0', y: '#f5c51b', O: '#e0861c' });
+    '..ooo......ooo..',
+    '..orRo....oRro..',
+    '...orRo..oRro...',
+    '....orRooRro....',
+    '.....orRRro.....',
+    '.....oooooo.....',
+    '....oohhyyoo....',
+    '...ohhyyyyyyo...',
+    '...ohyyOOyyyo...',
+    '..ohyyyOOyyyOo..',
+    '..ohyyOOOOyyOo..',
+    '..ohyyyOOyyyOo..',
+    '...oyyyyyyyOo...',
+    '....ooyyyyoo....',
+    '......oooo......',
+  ], { o: INK, h: '#fff0a0', y: '#f5c51b', O: '#e0861c', r: '#ff5d73', R: '#c2294a' });
 }
 
 // Cog: eight square teeth, a chunky ring and a big hole; steel lit from the top left.
@@ -102,17 +102,11 @@ function shirt(): Px {
   ], { o: INK, h: '#eaffb0', b: '#c9f364', B: '#88b02c' });
 }
 
-// Home: a gold tile with a dark house on it.
+// Home: a bare, solid house in currentColor (no tile). The svg sets that to pure black in light and pure white in dark.
 function home(): Px {
   const g = grid();
-  for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) {
-    const edge = x === 1 || y === 1 || x === 14 || y === 14;
-    const corner = (x === 1 || x === 14) && (y === 1 || y === 14);
-    if (corner) continue;
-    g[y][x] = edge ? INK : x === 2 || y === 2 ? '#ffe27a' : x === 13 || y === 13 ? '#d98c12' : '#f5b81b';
-  }
   const house = ['......##......', '.....####.....', '....######....', '...########...', '..##########..', '....######....', '....##..##....', '....##..##....', '....##..##....'];
-  house.forEach((row, y) => [...row].forEach((c, x) => { if (c === '#') g[y + 3][x + 1] = INK; }));
+  house.forEach((row, y) => [...row].forEach((c, x) => { if (c === '#') g[y + 3][x + 1] = 'currentColor'; }));
   return g;
 }
 
@@ -151,7 +145,7 @@ function shop(): Px {
   return g;
 }
 
-const ICONS = { home: home(), lifts: dumbbell(), pbs: star(), settings: cog(), shop: shop(), wardrobe: shirt() };
+const ICONS = { home: home(), lifts: dumbbell(), pbs: medal(), settings: cog(), shop: shop(), wardrobe: shirt() };
 export type IconName = keyof typeof ICONS | 'squad';
 
 function svgRects(g: Px) {
@@ -173,7 +167,7 @@ const RECTS = Object.fromEntries(Object.entries(ICONS).map(([k, g]) => [k, svgRe
 export function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
   // Squad is the team itself: Wingman, the logo Gainling. His pixels sit in rows 12-61 of 64, so lift him 8% to centre him.
   if (name === 'squad') return <span aria-hidden="true" className="inline-grid shrink-0 place-items-center" style={{ width: size, height: size }}><span style={{ transform: 'translateY(-8%)' }}><Gainling type="back" form="buff" size={size + 2} still /></span></span>;
-  return <svg viewBox="0 0 16 16" width={size} height={size} shapeRendering="crispEdges" aria-hidden="true">{RECTS[name]}</svg>;
+  return <svg viewBox="0 0 16 16" width={size} height={size} shapeRendering="crispEdges" aria-hidden="true" className="text-black dark:text-white">{RECTS[name]}</svg>;
 }
 
 // Small one-colour pixel glyphs for inline text (they take the text colour). '#' is a pixel.

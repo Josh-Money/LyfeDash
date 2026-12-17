@@ -9,7 +9,7 @@ export function HevyLogin({ href, size = 'md', testId }: { href: string; size?: 
   const [failed, setFailed] = useState(false);
   const h = { sm: 36, md: 44, lg: 56, xl: 72 }[size], w = Math.round(h * 132 / 52);
   if (failed) {
-    return <a href={href} data-testid={testId} aria-label="Connect Hevy" className="btn bg-ink text-bg border-ink" style={{ minHeight: h }}>Connect Hevy</a>;
+    return <a href={href} data-testid={testId} aria-label="Connect Hevy" className="btn !bg-ink !text-bg" style={{ minHeight: h }}>Connect Hevy</a>;
   }
   const img = (v: 'light' | 'dark', cls: string) => <img src={BADGE + v + '.svg'} width={w} height={h} alt="" className={cls} draggable={false} onError={() => setFailed(true)} />;
   return (

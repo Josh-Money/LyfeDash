@@ -12,7 +12,7 @@ export function Privacy() {
         <p className="mb-3">Only you. We do not sell your data and we do not share it with anyone.</p>
         <h3>Deleting it</h3>
         <p className="mb-3">Open Settings, then Delete account. Everything we hold about you is removed. You can also disconnect LyfeDash in Hevy under Profile settings, then Apps and AI plugins.</p>
-        <a className="btn" href="#/">Back</a>
+        <a className="btn btn-primary" href="#/">Back</a>
       </article>
     </main>
   );

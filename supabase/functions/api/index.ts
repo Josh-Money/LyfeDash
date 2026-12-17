@@ -6,7 +6,7 @@ import { Busy, type Group, undoChange, writeRoutine as realWrite } from '../_sha
 import { deleteSession, requireSession } from '../_shared/session.ts';
 import { incrementalSync as realSync } from '../_shared/sync.ts';
 import type { Hevy } from '../_shared/store.ts';
-import { addWeeks, CATALOG, GAINLINGS, summarize, weekKey } from '../_shared/engine/xp.mjs';
+import { addWeeks, BACKGROUNDS, CATALOG, GAINLINGS, summarize, weekKey } from '../_shared/engine/xp.mjs';
 import { rangesInHevy, withRanges } from '../_shared/engine/ranges.mjs';
 import { changesFromTargets } from '../_shared/engine/routine.mjs';
 import { deloadSummary, rangeSummary, setupPlan } from '../_shared/engine/overload.mjs';
@@ -69,7 +69,7 @@ export function makeHandler(deps: Deps) {
       },
       onboarding: { done: !!u.onboarded_at, step: u.onboarding_step, suggestedGoal },
       gainlings: summarize({ events, workouts, templates, goalHistory: u.goal_history, cosmetics: cosmetics ?? u.cosmetics, tz: u.tz, now: t, xpSince: u.xp_since }),
-      xpEvents: events.map(({ kind, gainlingId, xp, gains, at }: any) => ({ kind, gainlingId, xp, gains, at })),
+      xpEvents: events.map(({ key, kind, gainlingId, xp, gains, at, workoutId }: any) => ({ key, kind, gainlingId, xp, gains, at, workoutId })),
       workouts,
       templates,
       routines: rt.map((r: any) => ({
@@ -213,20 +213,20 @@ export function makeHandler(deps: Deps) {
     for (let i = 0; i < 3; i++) {
       const read = ok(await d.from('users').select('cosmetics').eq('hevy_user_id', uid).maybeSingle())!.cosmetics;
       const cos = { owned: [] as string[], equipped: {} as Record<string, Record<string, string>>, ...read };
-      const item = CATALOG.find((c: any) => c.id === body.id);
+      const item = [...CATALOG, ...BACKGROUNDS].find((c: any) => c.id === body.id);
       let state: any;
       if (kind === 'buy') {
         if (!item) throw bad('bad_item');
-        if (cos.owned.includes(item.id)) throw bad('owned', 409);
+        if (cos.owned.includes(item.id) || !item.price) throw bad('owned', 409);
         cos.owned = [...cos.owned, item.id];
         state = await buildState(uid, cos); // spent counts owned items, so a negative balance means too expensive
         if (state.gainlings.gains.balance < 0) throw bad('too_expensive', 409);
       } else {
-        const slots = new Set(CATALOG.map((c: any) => c.slot));
+        const slots = new Set([...CATALOG, ...BACKGROUNDS].map((c: any) => c.slot));
         if (!GAINLINGS.some((g: any) => g.id === body.gainlingId) || !slots.has(body.slot)) throw bad('bad_target');
         if (body.id !== null) {
           if (!item || item.slot !== body.slot) throw bad('bad_item');
-          if (!cos.owned.includes(item.id)) throw bad('not_owned', 409);
+          if (item.price && !cos.owned.includes(item.id)) throw bad('not_owned', 409);
         }
         const eq = { ...cos.equipped[body.gainlingId] };
         if (body.id === null) delete eq[body.slot]; else eq[body.slot] = body.id;

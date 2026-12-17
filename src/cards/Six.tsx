@@ -2,35 +2,38 @@ import { useState } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { Gainling } from '@/gainlings/Gainling';
 import { accessories, meta } from '@/gainlings/sprites';
+import { agoText, WEAK_LINE } from '@/gainlings/rules';
 import { fmt } from '@/lib/fmt';
-import { num, pct, stripesOf, viewForm, waiting, xpText } from './six.logic';
+import { num, pct, stripesOf, viewForm, waiting } from './six.logic';
 import type { Ctx } from './ctx';
 import type { Gainling as G, GainlingId } from '@/lib/types';
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const accName = (id: string) => accessories.find((a) => a.id === id)?.name;
-const tired = (g: G) => g.mood === 'tired';
+const face = (g: G) => (g.mood === 'ok' ? 'happy' : g.mood);
+const moodText = (g: G) => (g.mood === 'tired' ? 'Recovering' : g.mood === 'weak' ? 'Weak' : 'OK');
 
 function Detail({ g, onDress, onClose }: { g: G; onDress: () => void; onClose: () => void }) {
   const worn = Object.values(g.equipped || {}).map((id) => accName(id)).filter(Boolean);
   return (
     <Dialog label="gd-h" onClose={onClose}>
       <div className="flex flex-col items-center gap-1 text-center">
-        <Gainling type={g.id} form={viewForm(g)} mood={tired(g) ? 'tired' : 'happy'} equipped={g.equipped} stripes={stripesOf(g)} size={160} />
+        <Gainling type={g.id} form={viewForm(g)} mood={face(g)} equipped={g.equipped} stripes={stripesOf(g)} size={160} />
         <h2 id="gd-h" className="h-pixel !mb-0 !text-2xl">{g.name}</h2>
-        <p className="muted">{g.label} · {cap(viewForm(g))}{tired(g) ? ' · Tired: not trained this week' : ''}</p>
+        <p className="muted">{g.label} · {cap(viewForm(g))}{g.mood === 'tired' ? ' · Recovering: trained ' + agoText(g.lastTrainedAt) : ''}</p>
+        {g.mood === 'weak' && <p className="font-semibold">{WEAK_LINE[g.id]}</p>}
       </div>
       <div className="my-3">
-        <div className="flex justify-between"><b className="font-pixel">LV {g.level}</b><span>{num(g.xp)} XP · {g.xpForNext == null ? 'max level' : num(g.xpForNext - g.xp) + ' to next level'}</span></div>
+        <div className="flex justify-between"><b className="font-num">LV {g.level}</b><span><span className="font-num">{num(g.xp)}</span> XP · {g.xpForNext == null ? 'max level' : <><span className="font-num">{num(g.xpForNext - g.xp)}</span> to next level</>}</span></div>
         <span className="bar" aria-hidden="true" style={{ '--mc': meta[g.id].color } as React.CSSProperties}><i style={{ width: pct(g) + '%' }} /></span>
       </div>
       <dl className="grid grid-cols-2 gap-2">
-        <div><dt className="muted">Sets this week</dt><dd className="text-xl font-semibold tabular-nums">{num(g.setsThisWeek)}</dd></div>
-        <div><dt className="muted">Sets last week</dt><dd className="text-xl font-semibold tabular-nums">{num(g.setsLastWeek)}</dd></div>
+        <div><dt className="muted">Sets this week</dt><dd className="font-num text-xl">{num(g.setsThisWeek)}</dd></div>
+        <div><dt className="muted">Sets last week</dt><dd className="font-num text-xl">{num(g.setsLastWeek)}</dd></div>
       </dl>
       <h3 className="mt-3">Top lifts</h3>
       <ul>{g.topLifts.length ? g.topLifts.map((l) => (
-        <li key={l.templateId} className="flex justify-between gap-2 border-t-2 border-dash py-1"><span>{l.title}</span><b>{l.best.unit === 'kg' ? fmt.kg(l.best.value) : l.best.value + ' reps'}</b></li>
+        <li key={l.templateId} className="mt-1 flex justify-between gap-2 rounded-[14px] bg-white/50 px-3 py-2 dark:bg-white/10"><span>{l.title}</span><b className="font-num">{l.best.unit === 'kg' ? fmt.kg(l.best.value) : l.best.value + ' reps'}</b></li>
       )) : <li className="muted">No lifts for this muscle group yet.</li>}</ul>
       <h3 className="mt-3">Wearing</h3>
       <p>{worn.length ? worn.join(', ') : 'Nothing yet'}</p>
@@ -47,36 +50,52 @@ export function Six({ ctx }: { ctx: Ctx }) {
   const list: G[] = ready ? state.gainlings.gainlings : waiting();
   const S = ready ? state.gainlings : null;
   const open = list.find((g) => g.id === detail);
+  // The most neglected weak Gainling (never trained first, then the oldest session).
+  const nag = ready ? list.filter((g) => g.mood === 'weak').sort((a, b) => (a.lastTrainedAt ? Date.parse(a.lastTrainedAt) : 0) - (b.lastTrainedAt ? Date.parse(b.lastTrainedAt) : 0))[0] : undefined;
 
   return (
-    <section className="card" aria-labelledby="six-h">
-      <h2 id="six-h">The Swole Six</h2>
-      {!ready && <p className="muted mb-2">Reading your Hevy history…</p>}
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {list.map((g) => (
-          <li key={g.id}>
-            <button type="button" data-testid="six-tile" disabled={!ready} style={{ '--mc': meta[g.id].color } as React.CSSProperties}
-              aria-label={`${g.name}, ${g.label}, level ${g.level}, ${tired(g) ? 'tired' : 'ok'}. Open details`}
-              onClick={() => setDetail(g.id)}
-              className={'flex w-full flex-col items-center gap-1 border-2 border-line bg-card p-2 text-center shadow-[3px_3px_0_var(--color-line)] enabled:active:translate-x-[3px] enabled:active:translate-y-[3px] enabled:active:shadow-none ' + (tired(g) ? 'opacity-75' : '')}>
-              <Gainling type={g.id} form={viewForm(g)} mood={tired(g) ? 'tired' : 'happy'} equipped={g.equipped} stripes={stripesOf(g)} size={80} />
-              <span className="font-pixel text-lg font-bold leading-none">{g.name}</span>
-              <span className="muted">{g.label}</span>
-              <span className="flex w-full justify-between text-sm"><b className="font-pixel">LV {g.level}</b><span>{tired(g) ? 'Tired' : 'OK'}</span></span>
-              <span className="bar w-full" aria-hidden="true"><i style={{ width: pct(g) + '%' }} /></span>
-              <span className="text-xs text-muted">{xpText(g)}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {ready && !state.workouts?.length && <a className="btn mt-3" href="?demo">See it with sample data</a>}
+    <>
       {S && (
-        <>
-          <p className="muted mt-3">{S.streak}-week streak · {S.sessionsThisWeek} of {S.goal} sessions this week · {fmt.int(S.volumeThisWeek)} kg lifted this week</p>
-          <a className="btn mt-3" href="#/squad">Shop, wardrobe and weekly goal</a>
-        </>
+        <div className="mb-3 px-1">
+          <p className="font-pixel text-4xl leading-tight"><span className="font-num">{S.sessionsThisWeek}</span> of <span className="font-num">{S.goal}</span> sessions</p>
+          <div className="mt-2 flex gap-1" aria-hidden="true">
+            {Array.from({ length: S.goal }, (_, i) => <i key={i} className={'h-2.5 flex-1 rounded-[3px] ' + (i < S.sessionsThisWeek ? 'bg-[#b8f06a] shadow-[inset_0_-3px_0_#7fc42e]' : 'bg-[#14102b]/10 dark:bg-white/15')} />)}
+          </div>
+        </div>
       )}
-      {open && <Detail g={open} onClose={() => setDetail(null)} onDress={() => { setDetail(null); location.hash = '#/squad/' + open.id; }} />}
-    </section>
+      <section className="card" aria-labelledby="six-h">
+        <h2 id="six-h" className="sr-only">Your squad</h2>
+        {!ready && <p className="muted mb-2">Reading your Hevy history…</p>}
+        <ul className="grid grid-cols-3 gap-1.5 lg:grid-cols-6">
+          {list.map((g) => (
+            <li key={g.id}>
+              <button type="button" data-testid="six-tile" disabled={!ready} style={{ '--mc': meta[g.id].color } as React.CSSProperties}
+                aria-label={`${g.name}, ${g.label}, level ${g.level}, ${moodText(g).toLowerCase()}. Open details`}
+                onClick={() => setDetail(g.id)}
+                className={'flex w-full flex-col items-center gap-1 rounded-[18px] px-0.5 py-2 text-center enabled:active:translate-y-px ' + (g.mood === 'weak' ? 'bg-[rgba(255,107,107,.18)]' : 'bg-white/40 dark:bg-white/10')}>
+                <Gainling type={g.id} form={viewForm(g)} mood={face(g)} equipped={g.equipped} stripes={stripesOf(g)} size={64} />
+                <span className="text-[13px] font-semibold">{g.name}</span>
+                <span className="font-num text-[11px]">LV {g.level}</span>
+                {g.mood !== 'ok' && <span className={'chip ' + (g.mood === 'weak' ? 'chip-weak' : 'chip-rec')}>{moodText(g)}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {nag && (
+          <div className="mt-1.5 flex items-center gap-2.5 rounded-[18px] border border-[rgba(255,107,107,.4)] bg-[rgba(255,107,107,.2)] py-2 pr-2 pl-3">
+            <p className="flex-1 text-[13px] leading-snug">{WEAK_LINE[nag.id]}</p>
+            <button type="button" className="btn btn-primary shrink-0 text-[13px]" onClick={() => document.getElementById('card-next')?.scrollIntoView({ behavior: 'smooth' })}>Train {nag.label.toLowerCase()}</button>
+          </div>
+        )}
+        {ready && !state.workouts?.length && <a className="btn mt-3" href="?demo">See it with sample data</a>}
+        {S && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1">
+            <p className="muted"><span className="font-num">{S.streak}</span>-week streak · <span className="font-num">{fmt.int(S.volumeThisWeek)}</span> kg lifted this week</p>
+            <a className="btn text-sm" href="#/squad">Shop, wardrobe and weekly goal</a>
+          </div>
+        )}
+        {open && <Detail g={open} onClose={() => setDetail(null)} onDress={() => { setDetail(null); location.hash = '#/squad/' + open.id; }} />}
+      </section>
+    </>
   );
 }

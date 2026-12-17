@@ -7,6 +7,20 @@ import { errText, type Ctx } from './ctx';
 import type { Change } from '@/lib/types';
 
 const TAGS = ['deload', 'hold', 'range', 'undo'];
+// "Bench 60 → 62.5 kg, you hit 3×8": old value struck through and dimmed, new value a lime pill with ▲. Other summaries stay plain text.
+const OVL = /^(.+?) ([\d.,]+) → ([\d.,]+)( kg| lb| reps)?(.*)$/;
+export function Summary({ c }: { c: Pick<Change, 'summary' | 'kind'> }) {
+  const m = OVL.exec(c.summary);
+  if (!m) return <>{c.summary}</>;
+  return (
+    <>
+      <span>{m[1]}</span>{' '}
+      <s className="font-num text-[.8em] opacity-55">{m[2]}</s>{' '}
+      <span className="font-num rounded-lg bg-[#b8f06a] px-2 py-px text-xs text-[#14102b]">{m[3]}{m[4]}{c.kind !== 'deload' && <span aria-label="up"> ▲</span>}</span>
+      <span className="opacity-70">{m[5]}</span>
+    </>
+  );
+}
 
 function Row({ c, ctx }: { c: Change; ctx: Ctx }) {
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
@@ -17,9 +31,9 @@ function Row({ c, ctx }: { c: Change; ctx: Ctx }) {
     if (!r.ok) { setBusy(false); setErr(errText(r)); }
   }
   return (
-    <li className={'border-t-2 border-dash py-3 first:border-0 first:pt-0 ' + (c.undone_at ? 'opacity-60' : '')}>
+    <li className={'mt-2 rounded-[18px] bg-white/40 p-3 first:mt-0 dark:bg-white/10 ' + (c.undone_at ? 'opacity-60' : '')}>
       <div className="flex items-start justify-between gap-2">
-        <span className="font-semibold">{c.summary}</span>
+        <span className="font-semibold"><Summary c={c} /></span>
         {TAGS.includes(c.kind) && <span className="chip">{c.kind}</span>}
       </div>
       <div className="muted">{(rt ? rt.title + ' · ' : '') + fmt.rel(new Date(c.created_at)) + (c.undone_at ? ' · Undone' : '')}</div>
@@ -47,7 +61,7 @@ export function Changes({ ctx }: { ctx: Ctx }) {
       )}
       {all && (
         <Dialog label="ch-all-h" onClose={() => setAll(false)}>
-          <div className="mb-3 sticky -top-5 z-10 -mx-5 -mt-5 flex items-center justify-between gap-2 border-b-2 border-dash bg-card px-5 pt-5 pb-2">
+          <div className="mb-3 sticky -top-3.5 z-10 -mx-3.5 -mt-3.5 flex items-center justify-between gap-2 rounded-t-[28px] bg-white/60 px-3.5 pt-3.5 pb-2 backdrop-blur dark:bg-[#241c50]/70">
             <h2 id="ch-all-h" className="h-pixel !mb-0 !text-2xl">All changes</h2>
             <button type="button" className="btn min-h-9 text-sm" onClick={() => setAll(false)}>Close</button>
           </div>
