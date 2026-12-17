@@ -124,6 +124,7 @@ export function hevy(
         method,
         headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { 'content-type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(20_000), // a hung Hevy call must not run the cron past the platform's wall clock
       });
 
     await take();

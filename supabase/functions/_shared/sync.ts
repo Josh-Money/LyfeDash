@@ -97,16 +97,18 @@ async function incrementalSyncRun(uid: string, deps: Deps = {}): Promise<void> {
   const deleted = events.filter((e) => e.type === 'deleted').map((e) => e.id);
   if (deleted.length) ok(await d.from('workouts').delete().eq('hevy_user_id', uid).in('id', deleted), 'delete workouts');
   if (deleted.length) await undoDeleted(d, h, uid, deleted, deps.write, now);
+  if (deleted.length) ok(await d.from('webhook_events').delete().eq('hevy_user_id', uid).in('workout_id', deleted).is('processed_at', null), 'drop queued deleted');
   const routines = await pages(h, '/v1/routines', 'routines');
   await ensureTemplates(d, h, uid, templateIdsOf([...updated, ...routines]));
   if (updated.length) {
-    const known = new Set((await allRows(d, 'workouts', 'id', uid)).map((r) => r.id));
-    await upsertWorkouts(d, uid, updated);
-    await insertXp(d, uid, updated.map((w) => w.id));
     // A routine workout new to us means its webhook never came (or has not yet). Queue it as one, so retryWebhooks
-    // writes its targets; if the webhook does arrive, it finds this row and claims it the usual way.
+    // writes its targets; if the webhook does arrive, it finds this row and claims it the usual way. Queued before the
+    // workout is stored: once stored it counts as known, so a failure in between would never queue it.
+    const known = new Set((await allRows(d, 'workouts', 'id', uid)).map((r) => r.id));
     const missed = updated.filter((w) => w.routine_id && !known.has(w.id)).map((w) => ({ workout_id: w.id, hevy_user_id: uid, attempts: 0 }));
     if (missed.length) ok(await d.from('webhook_events').upsert(missed, { onConflict: 'workout_id', ignoreDuplicates: true }), 'queue missed webhooks');
+    await upsertWorkouts(d, uid, updated);
+    await insertXp(d, uid, updated.map((w) => w.id));
   }
   await openSetupForNewRoutines(d, h, uid, routines); // before the save loop: a stored row means "known"
   for (const r of routines) await saveRoutine(d, uid, r);
@@ -146,9 +148,10 @@ export const incrementalSync = (uid: string, deps: Deps = {}) => clearingStart((
 
 const backoffMin = (attempts: number) => Math.min(5 * 2 ** attempts, 240);
 
-async function retryPending(d: Db, uid: string, now: () => Date, process: NonNullable<Deps['process']>) {
+async function retryPending(d: Db, uid: string, now: () => Date, process: NonNullable<Deps['process']>, stopAt = Infinity) {
   const due = ok(await d.from('pending_writes').select('id, workout_id, attempts').eq('hevy_user_id', uid).lte('next_try_at', now().toISOString()), 'read pending') as any[];
   for (const p of due) {
+    if (now().getTime() >= stopAt) return; // the rest stay due for the next run
     try {
       await process(uid, p.workout_id);
       ok(await d.from('pending_writes').delete().eq('id', p.id), 'delete pending');
@@ -161,9 +164,10 @@ async function retryPending(d: Db, uid: string, now: () => Date, process: NonNul
   }
 }
 
-async function retryWebhooks(d: Db, uid: string, now: () => Date, process: NonNullable<Deps['process']>) {
+async function retryWebhooks(d: Db, uid: string, now: () => Date, process: NonNullable<Deps['process']>, stopAt = Infinity) {
   const rows = ok(await d.from('webhook_events').select('workout_id, attempts, claimed_until').eq('hevy_user_id', uid).is('processed_at', null).lt('attempts', MAX_ATTEMPTS), 'read webhook_events') as any[];
   for (const w of rows) {
+    if (now().getTime() >= stopAt) return;
     if (w.claimed_until && new Date(w.claimed_until) > now()) continue;
     // compare-and-set on claimed_until so a concurrent webhook retry cannot claim the same row
     const q = d.from('webhook_events').update({ claimed_until: new Date(now().getTime() + CLAIM_MS).toISOString(), attempts: w.attempts + 1 }).eq('workout_id', w.workout_id).is('processed_at', null);
@@ -191,8 +195,8 @@ export async function runCron(deps: Deps = {}): Promise<void> {
       if (now().getTime() >= stopAt) break;
       try {
         await incrementalSync(uid, { ...deps, d });
-        await retryPending(d, uid, now, process);
-        await retryWebhooks(d, uid, now, process);
+        await retryPending(d, uid, now, process, stopAt);
+        await retryWebhooks(d, uid, now, process, stopAt);
       } catch (e) {
         if (!(e instanceof Reauth)) console.error('cron failed for a user', (e as Error)?.message); // Reauth: signed out, skip quietly
       }

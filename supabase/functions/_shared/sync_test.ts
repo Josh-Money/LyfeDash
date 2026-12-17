@@ -295,3 +295,19 @@ Deno.test('runCron: least recently synced first, and starts no user after the ti
   await runCron({ d: db, hevy, now: () => new Date(t), process: () => Promise.resolve() });
   assertEquals(order, ['never', 'old']); // 'recent' waits for the next run
 });
+
+Deno.test('incrementalSync: a queued webhook row for a workout deleted since is dropped', async () => {
+  const db = fakeDb({
+    users: [{ ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' }],
+    webhook_events: [
+      { workout_id: 'gone', hevy_user_id: 'u1', attempts: 0, processed_at: null },
+      { workout_id: 'done', hevy_user_id: 'u1', attempts: 1, processed_at: '2026-05-02T00:00:00Z' },
+    ],
+  });
+  const { hevy } = fakeHevy({
+    '/v1/workouts/events': () => ({ page_count: 1, events: [{ type: 'deleted', id: 'gone', deleted_at: '2026-05-21T00:00:00Z' }, { type: 'deleted', id: 'done', deleted_at: '2026-05-21T00:00:00Z' }] }),
+    '/v1/routines': () => ({ page_count: 1, routines: [] }),
+  });
+  await incrementalSync('u1', deps(db, hevy));
+  assertEquals(db.tables.webhook_events.map((e) => e.workout_id), ['done']);
+});
