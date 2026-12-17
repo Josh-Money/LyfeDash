@@ -274,3 +274,24 @@ Deno.test('incrementalSync: a new routine workout is queued as a webhook event; 
   await runCron({ d: db, hevy, now: () => NOW, process: (_u, w) => (done.push(w), Promise.resolve()) });
   assertEquals(done, ['new']);
 });
+
+Deno.test('runCron: least recently synced first, and starts no user after the time budget', async () => {
+  const usr = { ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' };
+  const db = fakeDb({
+    users: [
+      { ...usr, hevy_user_id: 'recent', last_sync_at: '2026-06-01T09:00:00Z' },
+      { ...usr, hevy_user_id: 'never', last_sync_at: null },
+      { ...usr, hevy_user_id: 'old', last_sync_at: '2026-05-01T00:00:00Z' },
+    ],
+  });
+  const order: string[] = [];
+  let t = NOW.getTime();
+  const hevy = (uid: string) => ({
+    get: (p: string) => {
+      if (p === '/v1/workouts/events') { order.push(uid); t += 60_000; } // each user takes a minute
+      return Promise.resolve(p === '/v1/workouts/events' ? { page_count: 1, events: [] } : { page_count: 1, routines: [] });
+    },
+  }) as any;
+  await runCron({ d: db, hevy, now: () => new Date(t), process: () => Promise.resolve() });
+  assertEquals(order, ['never', 'old']); // 'recent' waits for the next run
+});

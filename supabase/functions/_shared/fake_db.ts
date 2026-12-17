@@ -25,7 +25,7 @@ export function fakeDb(
   const from = (t: string) => {
     let op = 'select', vals: any = null, opts: any = {}, single = false, back = false, off = 0, lim = Infinity;
     const f: ((r: Row) => boolean)[] = [];
-    const ord: [string, boolean][] = [];
+    const ord: [string, boolean, boolean][] = [];
     const run = (): Res => {
       const rows = tables[t];
       const hit = rows.filter((r) => f.every((p) => p(r)));
@@ -52,7 +52,12 @@ export function fakeDb(
       }
       else {
         out = [...hit];
-        for (const [c, asc] of [...ord].reverse()) out.sort((a, b) => (a[c] < b[c] ? -1 : a[c] > b[c] ? 1 : 0) * (asc ? 1 : -1));
+        // Postgres puts nulls last ascending, first descending, unless nullsFirst says otherwise.
+        for (const [c, asc, nf] of [...ord].reverse()) out.sort((a, b) => {
+          const an = a[c] == null, bn = b[c] == null;
+          if (an || bn) return an === bn ? 0 : (an ? -1 : 1) * (nf ? 1 : -1);
+          return (a[c] < b[c] ? -1 : a[c] > b[c] ? 1 : 0) * (asc ? 1 : -1);
+        });
         out = out.slice(off, off + lim);
       }
       out = structuredClone(out);
@@ -70,7 +75,7 @@ export function fakeDb(
       in(c: string, v: any[]) { f.push((r) => v.includes(r[c])); return b; },
       lt(c: string, v: any) { f.push((r) => r[c] != null && r[c] < v); return b; },
       lte(c: string, v: any) { f.push((r) => r[c] != null && r[c] <= v); return b; },
-      order(c: string, p: any) { ord.push([c, p?.ascending !== false]); return b; },
+      order(c: string, p: any) { const asc = p?.ascending !== false; ord.push([c, asc, p?.nullsFirst ?? !asc]); return b; },
       limit(x: number) { lim = x; return b; },
       range(a: number, z: number) { off = a; lim = z - a + 1; return b; },
       maybeSingle() { single = true; return b; },

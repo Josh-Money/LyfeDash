@@ -14,6 +14,9 @@ export type Deps = {
 };
 
 const MAX_ATTEMPTS = 5;
+// Edge functions are stopped at 150 s wall clock on the free plan. Start no new user after this; the next run
+// carries on, longest-waiting users first.
+const CRON_BUDGET_MS = 100_000;
 const CLAIM_MS = 2 * 60_000;
 
 const ok = <T>(r: { data: T; error: { message: string } | null }, what: string): T => {
@@ -176,14 +179,16 @@ async function retryWebhooks(d: Db, uid: string, now: () => Date, process: NonNu
   }
 }
 
-// Cron body: for each user, incrementalSync, retry due pending_writes, re-run unprocessed webhook_events. Never throws.
+// Cron body: for each user (least recently synced first, until the time budget runs out), incrementalSync, retry due pending_writes, re-run unprocessed webhook_events. Never throws.
 export async function runCron(deps: Deps = {}): Promise<void> {
   try {
     const d = deps.d ?? (await import('./db.ts')).db();
     const now = deps.now ?? (() => new Date());
     const process = deps.process ?? (await import('./pipeline.ts')).processWorkout;
-    const users = ok(await d.from('users').select('hevy_user_id'), 'list users') as any[];
+    const users = ok(await d.from('users').select('hevy_user_id').order('last_sync_at', { ascending: true, nullsFirst: true }), 'list users') as any[];
+    const stopAt = now().getTime() + CRON_BUDGET_MS;
     for (const { hevy_user_id: uid } of users) {
+      if (now().getTime() >= stopAt) break;
       try {
         await incrementalSync(uid, { ...deps, d });
         await retryPending(d, uid, now, process);
