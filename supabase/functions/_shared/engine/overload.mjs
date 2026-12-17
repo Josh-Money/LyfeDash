@@ -158,21 +158,27 @@ export function deloadSummary(routineExercise, template, targets) {
 
 // Starting targets for an exercise whose range was just set: plan from the newest session as if
 // it had just ended; otherwise last session's reps clamped into the range, routine weight kept.
-export function setupTargets({ routineExercise, exerciseIndex, template, sessions, override, stallResetAt = null }) {
-  if (!isSupported(template)) return []
+export function setupTargets(args) {
+  return setupFor(args).targets
+}
+
+// targets plus stall ({count, deload} when the newest session ends a stall, else null)
+function setupFor({ routineExercise, exerciseIndex, template, sessions, override, stallResetAt = null }) {
+  if (!isSupported(template)) return { targets: [], stall: null }
   const { range } = rangeOf(routineExercise)
-  if (!range) return []
+  if (!range) return { targets: [], stall: null }
   const p = planExercise({
     routineExercise, exerciseIndex, template, sessions, override,
     stallResetAt, workoutId: sessions?.[0]?.workoutId, seenBefore: false, openPrompt: false,
   })
-  if (p.status === 'progress' || p.status === 'add_weight') return p.targets
+  if (p.status === 'progress' || p.status === 'add_weight') return { targets: p.targets, stall: null }
   const P = workingSets(sessions?.[0]?.sets)
-  return workingRoutineSets(routineExercise).map((s, i) => ({
+  const targets = workingRoutineSets(routineExercise).map((s, i) => ({
     setIndex: s.index,
     weight_kg: s.weight_kg ?? null,
     reps: P.length ? clamp(P[i]?.reps ?? range.start, range.start, range.end) : range.start,
   }))
+  return { targets, stall: p.status === 'stall' ? p.stall : null }
 }
 
 export function setupPlan({ routine, workouts, templates, exerciseSettings, templateIds }) {
@@ -185,12 +191,12 @@ export function setupPlan({ routine, workouts, templates, exerciseSettings, temp
     seen.add(id)
     if (!rangeOf(e).range) return
     const exerciseIndex = e.index ?? i
-    const targets = setupTargets({
+    const { targets, stall } = setupFor({
       routineExercise: e, exerciseIndex, template: templates[id],
       sessions: sessionsFor(workouts, id), override: (exerciseSettings && exerciseSettings[id]) || null,
       stallResetAt: (exerciseSettings && exerciseSettings[id] && exerciseSettings[id].stall_reset_at) || null,
     })
-    out.push({ exerciseIndex, templateId: id, targets })
+    out.push({ exerciseIndex, templateId: id, targets, stall })
   })
   return out
 }

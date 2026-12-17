@@ -295,6 +295,15 @@ test('setupPlan: skips duplicates, no-range and filtered ids', () => {
   assert.deepEqual(setupPlan({ routine, workouts: [], templates: T, templateIds: ['T-INCDB'] }), [])
 })
 
+test('setupPlan: stall is reported for a stalled exercise, null otherwise', () => {
+  const re = bench([rs(0, 'normal', 80, 6, { start: 10, end: 14 })])
+  const routine = { id: 'r', exercises: [{ index: 0, ...re }] }
+  const w = (id, d) => ({ id, start_time: d, exercises: [{ exercise_template_id: 'T-BENCH', sets: [sx('normal', 80, 10)] }] })
+  const stalled = setupPlan({ routine, workouts: [w('d', '2026-01-04T00:00:00Z'), w('c', '2026-01-03T00:00:00Z'), w('b', '2026-01-02T00:00:00Z'), w('a', '2026-01-01T00:00:00Z')], templates: T, exerciseSettings: {} })
+  assert.ok(stalled[0].stall && stalled[0].stall.count >= 3)
+  assert.equal(setupPlan({ routine, workouts: [], templates: T, exerciseSettings: {} })[0].stall, null)
+})
+
 test('rangeSummary: reps list, weight only when it changes', () => {
   const re = bench([rs(0, 'normal', 80, 6), rs(1, 'normal', 80, 6)])
   const same = [{ setIndex: 0, weight_kg: 80, reps: 7 }, { setIndex: 1, weight_kg: 80, reps: 6 }]

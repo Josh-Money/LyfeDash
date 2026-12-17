@@ -670,6 +670,7 @@ Decided 2026-12-17 after the live run. With a `rep_range` on a set, the Hevy app
   - Any other result with history (stall, at top with no jump, no weight) → last session's reps clamped into the range, routine weight unchanged.
   - No history → `reps = start`, weight unchanged.
   - Unsupported exercise types get no targets.
+  - A stalled exercise (3+ sessions with no added rep or weight) still gets the held targets, and its stall card opens at once, so the user sees why it did not move (decided 2026-12-17). `setupPlan` entries carry `stall: {count, deload} | null`. Answering a stall with a new range does not open another.
 - `State.routines[].data` is the overlaid routine, so the page shows ranges from the store.
 
 | Piece | Owns |

@@ -97,7 +97,8 @@ export function makeHandler(deps: Deps) {
 
   // One range group per exercise with targets; groups with no changes are dropped because writeRoutine would log them like a hold.
   // `raw` is the Hevy GET (changes and conflict checks run against it); the plan reads the copy with `merged` ranges laid over.
-  async function rangeGroups(uid: string, raw: any, merged: Record<string, { start: number; end: number }>, templateIds?: string[]): Promise<Group[]> {
+  // openStalls: a stalled exercise gets its stall card now (setup), not after the next workout. Off when answering a stall.
+  async function rangeGroups(uid: string, raw: any, merged: Record<string, { start: number; end: number }>, templateIds?: string[], openStalls = true): Promise<Group[]> {
     // merged already holds Hevy's ranges plus the user's choice; blank Hevy's so withRanges doesn't let it win again.
     const bare = structuredClone(raw);
     for (const e of bare.exercises ?? []) for (const x of e.sets ?? []) x.rep_range = null;
@@ -107,6 +108,13 @@ export function makeHandler(deps: Deps) {
     const plan = setupPlan({ routine, workouts, templates, exerciseSettings: Object.fromEntries(es.map((r: any) => [r.template_id, r])), templateIds });
     const out: Group[] = [];
     for (const p of plan) {
+      if (openStalls && p.stall) {
+        const { error } = await d.from('prompts').insert({
+          hevy_user_id: uid, kind: 'stall', routine_id: raw.id, template_id: p.templateId,
+          payload: { count: p.stall.count, deload: p.stall.deload, range: merged[p.templateId] ?? null, title: templates[p.templateId]?.title },
+        });
+        if (error && error.code !== '23505') throw new Error(`insert prompt: ${error.message}`); // 23505: already open
+      }
       const changes = changesFromTargets(raw, p.exerciseIndex, p.templateId, p.targets);
       if (!changes.length) continue;
       const ex = routine.exercises.find((e: any) => (e.index ?? routine.exercises.indexOf(e)) === p.exerciseIndex);
@@ -163,7 +171,7 @@ export function makeHandler(deps: Deps) {
       const stored = ok(await d.from('routines').select('ranges').eq('hevy_user_id', uid).eq('id', p.routine_id).maybeSingle())?.ranges ?? {};
       const merged = { ...stored, ...rangesInHevy(routine), [tid]: range };
       await update('routines', { ranges: merged }, { hevy_user_id: uid, id: p.routine_id });
-      return rangeGroups(uid, routine, merged, [tid]);
+      return rangeGroups(uid, routine, merged, [tid], p.kind !== 'stall');
     });
     if (p.kind === 'stall') await stallReset(uid, tid);
     await update('prompts', { resolved_at: now().toISOString(), resolution: { choice, range: choice === 'range' ? range : null } }, { id });

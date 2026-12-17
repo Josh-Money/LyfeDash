@@ -222,6 +222,16 @@ Deno.test('setup writes starting targets from the last session', async () => {
   assertEquals(tables.routines[0].ranges.T1, { start: 6, end: 10 });
 });
 
+Deno.test('setup opens a stall card for an exercise stalled 3+ sessions, and still writes its targets', async () => {
+  const w = (id: string, day: number) => ({ hevy_user_id: 'u1', id, routine_id: 'R1', start_time: `2026-12-${day}T10:00:00Z`, data: { id, start_time: `2026-12-${day}T10:00:00Z`, exercises: [{ exercise_template_id: 'T1', sets: [{ index: 0, type: 'normal', weight_kg: 80, reps: 7 }] }] } });
+  const { call, calls, tables } = await setup({ workouts: [w('w3', 11), w('w4', 12), w('w5', 13), w('w6', 14)] });
+  assertEquals((await call('POST', '/routines/R1/setup', { enabled: true, ranges: { 0: { start: 6, end: 10 } } })).status, 200);
+  const stalls = (tables.prompts ?? []).filter((p: any) => p.kind === 'stall');
+  assertEquals(stalls.length, 1);
+  assertEquals([stalls[0].template_id, stalls[0].payload.range, stalls[0].payload.title], ['T1', { start: 6, end: 10 }, 'Bench']);
+  assertEquals(calls[0].groups[0].changes[0].after, { weight_kg: 80, reps: 7, rep_range: null }); // held at last reps
+});
+
 Deno.test('answer range stores the range and writes targets for only that template', async () => {
   const t = await withT2(two, { prompts: [{ hevy_user_id: 'u1', id: 'p9', kind: 'new_exercise', routine_id: 'R1', template_id: 'T1', payload: { title: 'Bench' }, resolved_at: null }] });
   assertEquals((await t.call('POST', '/prompts/p9', { choice: 'range', range: { start: 4, end: 6 } })).status, 200);
