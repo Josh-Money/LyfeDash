@@ -50,8 +50,8 @@ function Item({ ex, isPb, pop }: { ex: ExerciseStat; isPb: boolean; pop: boolean
       <Spark ex={ex} />
       {(ex.kind !== 'bodyweight' && ex.e1rm || bsv) && (
         <dl className="mt-2 grid gap-1 text-sm">
-          {ex.kind !== 'bodyweight' && ex.e1rm && <div className="flex justify-between gap-2"><dt className="text-muted">e1RM</dt><dd className="font-num text-[.85em]">{wt(ex.e1rm.value, ex)}</dd></div>}
-          {bsv && <div className="hidden justify-between gap-2 sm:flex"><dt className="text-muted">Best set</dt><dd className="font-num text-[.85em]">{num(bsv.weight)}{ex.perHand ? ' kg/hand' : ' kg'} × {bsv.reps} = {num(bsv.value)}</dd></div>}
+          {ex.kind !== 'bodyweight' && ex.e1rm && <div className="flex justify-between gap-2"><dt className="text-muted">e1RM</dt><dd className="font-num">{wt(ex.e1rm.value, ex)}</dd></div>}
+          {bsv && <div className="hidden justify-between gap-2 sm:flex"><dt className="text-muted">Best set</dt><dd className="font-num">{num(bsv.weight)}{ex.perHand ? ' kg/hand' : ' kg'} × {bsv.reps} = {num(bsv.value)}</dd></div>}
         </dl>
       )}
     </article>
@@ -59,7 +59,8 @@ function Item({ ex, isPb, pop }: { ex: ExerciseStat; isPb: boolean; pop: boolean
 }
 
 function Picker({ name, gid, list, picks, setPicks, onClose }: { name: string; gid: string; list: ExerciseStat[]; picks: Picks; setPicks: (p: Picks) => void; onClose: () => void }) {
-  const current = (picks[gid] || []).filter((id) => list.some((e) => e.templateId === id));
+  // Starts from what the page shows now (the user's picks, or the latest four when they have none), so nothing is lost on opening.
+  const [current, setCurrent] = useState(() => shown(list, picks[gid]).map((e) => e.templateId));
   const full = current.length >= PER_GAINLING;
   const best = (ex: ExerciseStat) => (ex.best.unit === 'reps' ? num(ex.best.value) + ' reps' : wt(ex.best.value, ex));
   return (
@@ -76,7 +77,7 @@ function Picker({ name, gid, list, picks, setPicks, onClose }: { name: string; g
             <li key={ex.templateId}>
               <label className={'flex min-h-12 cursor-pointer items-center gap-3 rounded-[18px] px-3 py-2 ' + (on ? 'bg-lime text-onlime' : 'bg-white/50 dark:bg-white/10') + (!on && full ? ' cursor-not-allowed opacity-50' : '')}>
                 <input type="checkbox" className="size-5 accent-[#14102b]" checked={on} disabled={!on && full}
-                  onChange={() => { const p = toggle(picks, gid, ex.templateId, current); setPicks(p); }} />
+                  onChange={() => { const p = toggle(picks, gid, ex.templateId, current); setPicks(p); setCurrent(p[gid] ?? current); }} />
                 <span className="flex-1"><span className="font-semibold">{s.name}</span>{s.tag && <span className={on ? '' : 'muted'}> · {s.tag}</span>}</span>
                 <span className="font-num text-sm">{best(ex)}</span>
               </label>

@@ -1,0 +1,40 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { listed, planFor, planOwners } from '../src/cards/history.logic.ts';
+
+const set = (w, r, type = 'normal') => ({ type, weight_kg: w, reps: r });
+const ex = (t, sets) => ({ exercise_template_id: t, title: t, sets });
+
+test('the plan marks weight and reps that went up or down against the set done at the same position', () => {
+  const done = [ex('bench', [set(72.5, 10), set(72.5, 10)]), ex('dip', [set(null, 12)])];
+  const routine = { data: { exercises: [ex('dip', [set(null, 13)]), ex('bench', [set(75, 6), set(72.5, 10), set(70, 8)])] } };
+  const [bench, dip] = planFor(done, routine);
+  assert.deepEqual(bench.map((s) => [s.dw, s.dr]), [[1, -1], [0, 0], [0, 0]]); // third set: nothing done to compare
+  assert.deepEqual(dip.map((s) => [s.weight_kg, s.reps, s.dw, s.dr]), [[null, 13, 0, 1]]);
+});
+
+test('an exercise missing from the routine has no plan, and repeats match in order', () => {
+  const done = [ex('a', [set(10, 5)]), ex('b', [set(1, 1)]), ex('a', [set(20, 5)])];
+  const routine = { data: { exercises: [ex('a', [set(10, 6)]), ex('a', [set(20, 5)])] } };
+  const p = planFor(done, routine);
+  assert.equal(p[1], null);
+  assert.deepEqual([p[0][0].dr, p[2][0].dr], [1, 0]);
+});
+
+test('only the newest workout of each enabled routine owns the plan', () => {
+  const routines = [{ id: 'r1', enabled: true }, { id: 'r2', enabled: false }];
+  const ws = [
+    { id: 'w1', routine_id: 'r1', start_time: '2026-12-01T10:00:00Z' },
+    { id: 'w2', routine_id: 'r1', start_time: '2026-12-08T10:00:00Z' },
+    { id: 'w3', routine_id: 'r2', start_time: '2026-12-09T10:00:00Z' },
+    { id: 'w4', routine_id: null, start_time: '2026-12-10T10:00:00Z' },
+  ];
+  assert.deepEqual([...planOwners(ws, routines).keys()], ['w2']);
+});
+
+test('warm-ups are left out on both sides, and listed() drops exercises with only warm-ups', () => {
+  const done = [ex('a', [set(20, 10, 'warmup'), set(60, 8)])];
+  const routine = { data: { exercises: [ex('a', [set(20, 10, 'warmup'), set(62.5, 8)])] } };
+  assert.deepEqual(planFor(done, routine)[0].map((s) => [s.weight_kg, s.dw, s.dr]), [[62.5, 1, 0]]);
+  assert.deepEqual(listed([ex('w', [set(20, 10, 'warmup')]), ex('a', [set(60, 8)])]).map((e) => e.exercise_template_id), ['a']);
+});

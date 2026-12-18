@@ -4,7 +4,7 @@ import { Gainling } from '@/gainlings/Gainling';
 import { accessories, meta } from '@/gainlings/sprites';
 import { agoText, WEAK_LINE } from '@/gainlings/rules';
 import { fmt } from '@/lib/fmt';
-import { num, pct, stripesOf, viewForm, waiting } from './six.logic';
+import { num, pct, routinesFor, stripesOf, viewForm, waiting } from './six.logic';
 import type { Ctx } from './ctx';
 import type { Gainling as G, GainlingId } from '@/lib/types';
 
@@ -42,10 +42,47 @@ function Detail({ g, onDress, onClose }: { g: G; onDress: () => void; onClose: (
   );
 }
 
+const HEVY = 'https://hevy.com';
+
+/** "Train <muscle>": points at the user's routine for it in Hevy, or tells them to make one. */
+function Train({ g, ctx, onClose }: { g: G; ctx: Ctx; onClose: () => void }) {
+  const { state } = ctx;
+  const [best, ...rest] = routinesFor(g.id, state.routines, state.templates);
+  const label = g.label.toLowerCase();
+  return (
+    <Dialog label="tr-h" onClose={onClose} className="!w-[min(26rem,calc(100vw-1.5rem))]">
+      <div className="flex flex-col items-center gap-1 text-center">
+        <Gainling type={g.id} form={viewForm(g)} mood={face(g)} equipped={g.equipped} stripes={stripesOf(g)} size={112} />
+        <h2 id="tr-h" className="h-pixel !mb-0 !text-2xl">Train {label}</h2>
+      </div>
+      {best ? (
+        <div className="mt-3">
+          <p>Start <b>{best.title}</b> in Hevy. {g.name} gets the XP when it syncs back here.</p>
+          <ul className="mt-2 space-y-1">
+            {best.data.exercises.map((e, i) => <li key={i} className="rounded-[14px] bg-white/50 px-3 py-1.5 text-sm dark:bg-white/10">{e.title}</li>)}
+          </ul>
+          <p className="muted mt-2 text-sm">{best.lastPerformed ? <>Last done <span className="font-num">{fmt.date(best.lastPerformed)}</span></> : 'Not done yet'}{rest.length ? ' · Also works: ' + rest.map((r) => r.title).join(', ') : ''}</p>
+        </div>
+      ) : (
+        <div className="mt-3">
+          <p>You don't have a routine for your {label} yet. In Hevy, go to <b>Workout</b>, tap <b>New Routine</b>, and add a few {label} exercises.</p>
+          {g.topLifts.length > 0 && <p className="muted mt-2 text-sm">Lifts you've done before: {g.topLifts.map((l) => l.title).join(', ')}</p>}
+          <p className="muted mt-2 text-sm">Once it's saved, LyfeDash picks it up on the next sync.</p>
+        </div>
+      )}
+      <div className="mt-4 flex gap-2">
+        <a className="btn btn-primary flex-1" href={HEVY} target="_blank" rel="noopener noreferrer" onClick={onClose}>{best ? 'Open Hevy' : 'Create it in Hevy'}</a>
+        <button type="button" className="btn" autoFocus onClick={onClose}>Close</button>
+      </div>
+    </Dialog>
+  );
+}
+
 export function Six({ ctx }: { ctx: Ctx }) {
   const { state } = ctx;
   const ready = !!(state.gainlings && state.sync?.firstSyncAt);
   const [detail, setDetail] = useState<GainlingId | null>(null);
+  const [train, setTrain] = useState(false);
 
   const list: G[] = ready ? state.gainlings.gainlings : waiting();
   const S = ready ? state.gainlings : null;
@@ -57,7 +94,7 @@ export function Six({ ctx }: { ctx: Ctx }) {
     <>
       {S && (
         <div className="mb-3 px-1">
-          <p data-bg-text className="font-pixel text-4xl leading-tight"><span className="font-num">{S.sessionsThisWeek}</span> of <span className="font-num">{S.goal}</span> sessions</p>
+          <p data-bg-text className="font-pixel text-4xl leading-tight uppercase">{S.sessionsThisWeek} of {S.goal} sessions</p>
           <div className="mt-2 flex gap-1" aria-hidden="true">
             {Array.from({ length: S.goal }, (_, i) => <i key={i} className={'h-2.5 flex-1 rounded-[3px] ' + (i < S.sessionsThisWeek ? 'bg-[#b8f06a] shadow-[inset_0_-3px_0_#7fc42e]' : 'bg-[#14102b]/10 dark:bg-white/15')} />)}
           </div>
@@ -84,7 +121,7 @@ export function Six({ ctx }: { ctx: Ctx }) {
         {nag && (
           <div className="mt-1.5 flex items-center gap-2.5 rounded-[18px] border border-[rgba(255,107,107,.4)] bg-[rgba(255,107,107,.2)] py-2 pr-2 pl-3">
             <p className="flex-1 text-[13px] leading-snug">{WEAK_LINE[nag.id]}</p>
-            <button type="button" className="btn btn-primary shrink-0 text-[13px]" onClick={() => document.getElementById('card-next')?.scrollIntoView({ behavior: 'smooth' })}>Train {nag.label.toLowerCase()}</button>
+            <button type="button" className="btn btn-primary shrink-0 text-[13px]" data-testid="train-btn" onClick={() => setTrain(true)}>Train {nag.label.toLowerCase()}</button>
           </div>
         )}
         {ready && !state.workouts?.length && <a className="btn mt-3" href="?demo">See it with sample data</a>}
@@ -94,6 +131,7 @@ export function Six({ ctx }: { ctx: Ctx }) {
             <a className="btn text-sm" href="#/squad">Shop, wardrobe and weekly goal</a>
           </div>
         )}
+        {train && nag && <Train g={nag} ctx={ctx} onClose={() => setTrain(false)} />}
         {open && <Detail g={open} onClose={() => setDetail(null)} onDress={() => { setDetail(null); location.hash = '#/squad/' + open.id; }} />}
       </section>
     </>

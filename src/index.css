@@ -1,12 +1,21 @@
 @import "tailwindcss";
 
+/* LyfeDash Pixel: Pixelify Sans (SIL OFL 1.1, see public/fonts/LyfeDashPixel-OFL.txt) at weight 400,
+   with flat bottoms on the 2 and 5. Renamed as the OFL asks of a modified version. */
+@font-face {
+  font-family: "LyfeDash Pixel";
+  src: url("/fonts/LyfeDashPixel.woff") format("woff");
+  font-weight: 400;
+  font-display: swap;
+}
+
 /* Pixel design tokens (MIGRATION.md). Light is the default; `.dark` on <html> switches the set. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-pixel: "Pixelify Sans", ui-monospace, monospace;
+  --font-pixel: "LyfeDash Pixel", ui-monospace, monospace;
   --font-sans: Inter, system-ui, sans-serif;
-  --font-num: "Silkscreen", ui-monospace, monospace;
+  --font-num: "Space Grotesk", Inter, system-ui, sans-serif;
 
   --color-bg: #fbfaf6;
   --color-card: #ffffff;
@@ -46,9 +55,9 @@ body {
 a, button, [role="button"], summary, select, input[type="range"] { cursor: url("/cursor.svg") 1 1, pointer; }
 
 canvas { image-rendering: pixelated; }
-/* Pixel text is never bold: only Pixelify's regular weight is loaded, and the browser may not fake a bold from it
+/* Pixel text is never bold: only one weight of LyfeDash Pixel exists, and the browser may not fake a bold from it
    (a faked bold smears the pixels). A `font-bold` class on pixel text therefore draws the regular glyphs. */
-.font-pixel, .font-num, .h-pixel, .card > h2 { font-synthesis: none; }
+.font-pixel, .h-pixel, .card > h2 { font-synthesis: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
@@ -69,23 +78,26 @@ canvas { image-rendering: pixelated; }
   .card { @apply glass rounded-[30px] p-3 min-w-0 min-[480px]:p-4; }
   .card > h2, .h-pixel { @apply font-pixel text-xl mb-3 leading-tight; }
   .card h3 { @apply font-sans font-semibold; }
-  .btn { @apply glass-pill appearance-none touch-manipulation [-webkit-tap-highlight-color:transparent] font-sans font-semibold text-ink px-4 min-h-10 inline-flex items-center justify-center gap-2 active:translate-y-px disabled:opacity-50 aria-disabled:opacity-60; }
-  .btn-primary { background: #b8f06a; color: var(--color-onlime); border-color: rgba(255,255,255,.6); box-shadow: inset 0 -3px 0 #7fc42e; backdrop-filter: none; }
-  .dark .btn-primary { background: #b8f06a; border-color: rgba(255,255,255,.3); box-shadow: inset 0 -3px 0 #7fc42e; }
-  .btn-danger { background: #ff4d6d; color: var(--color-onlime); border-color: rgba(255,255,255,.6); box-shadow: inset 0 -3px 0 #c9304e; }
-  .dark .btn-danger { background: #ff4d6d; border-color: rgba(255,255,255,.3); box-shadow: inset 0 -3px 0 #c9304e; }
+  /* Buttons are rounded rectangles, not pills (cards stay round). Only the main action of a view is filled (btn-primary / btn-danger);
+     the rest are quiet: a thin outline, no glass. */
+  .btn { @apply appearance-none touch-manipulation [-webkit-tap-highlight-color:transparent] font-sans font-semibold text-ink px-3.5 min-h-10 inline-flex items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-ink/15 bg-transparent transition-colors hover:bg-ink/5 active:translate-y-px disabled:opacity-50 aria-disabled:opacity-60 dark:border-white/20 dark:hover:bg-white/10; }
+  .btn-primary { background: #b8f06a; color: var(--color-onlime); border-color: transparent; box-shadow: inset 0 -3px 0 #7fc42e; }
+  .btn-primary:hover { background: #c4f47e; }
+  .btn-danger { background: #ff4d6d; color: var(--color-onlime); border-color: transparent; box-shadow: inset 0 -3px 0 #c9304e; }
+  .btn-danger:hover { background: #ff6680; }
   .chip { @apply inline-flex items-center gap-1 rounded-full font-sans font-semibold tabular-nums text-xs px-2 leading-5 bg-track text-ink; }
   .chip-lime { background: #b8f06a; color: #14102b; }
-  .font-num { font-size: .85em; }
+  .font-num { font-variant-numeric: tabular-nums; font-weight: 500; }
   .chip-weak { background: #ff9b9b; color: #14102b; }
   .chip-rec { background: #9fdcff; color: #14102b; }
-  .field { @apply rounded-full border border-white/80 bg-white/60 text-ink px-3 min-h-10 w-28 font-num dark:border-white/20 dark:bg-white/10; }
+  .field { @apply rounded-[12px] border border-white/80 bg-white/60 text-ink px-3 min-h-10 w-28 font-num dark:border-white/20 dark:bg-white/10; }
   .muted { @apply text-muted text-sm; }
   .bar { @apply block h-3 rounded-[3px] border border-white/70 bg-[#14102b]/10 overflow-hidden dark:border-white/15 dark:bg-white/15; }
   .bar > i { display: block; height: 100%; background: repeating-linear-gradient(90deg, var(--mc, #c9f364) 0 6px, transparent 6px 8px); }
   .err { @apply text-sm font-semibold; color: #d6224a; }
   .dark .err { color: #ff8aa3; }
 }
+
 
 /* Glass sheet: radius 28 = inner row radius 14 + padding 14 (concentric). */
 dialog { margin: auto; padding: .875rem; border-radius: 28px; color: var(--color-ink); background: rgba(255,255,255,.76); backdrop-filter: blur(24px) saturate(1.8); border: 1px solid rgba(255,255,255,.9); box-shadow: 0 20px 50px rgba(20,16,43,.3), inset 0 1px 0 #fff; width: min(40rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 1.5rem); overflow: auto; }

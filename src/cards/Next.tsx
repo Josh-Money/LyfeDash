@@ -9,13 +9,13 @@ import type { Prompt, RangeRow, State } from '@/lib/types';
 const RANGE_ERR = 'Use whole numbers from 1 to 50, start no more than end';
 type Rng = { start: string; end: string };
 
-export function RangeInputs({ v, set, label }: { v: Rng; set: (v: Rng) => void; label: string }) {
+export function RangeInputs({ v, set, label, compact }: { v: Rng; set: (v: Rng) => void; label: string; compact?: boolean }) {
   return (
-    <div className="my-2 flex items-center gap-2">
+    <div className={'flex items-center gap-2 ' + (compact ? 'my-1' : 'my-2')}>
       {(['start', 'end'] as const).map((k, i) => (
         <span key={k} className="flex items-center gap-2">
           {i > 0 && <span className="muted">–</span>}
-          <input className="field" type="number" min={1} max={50} step={1} inputMode="numeric" value={v[k]} aria-label={`${label} range ${k}`} onChange={(e) => set({ ...v, [k]: e.target.value })} />
+          <input className={'field' + (compact ? ' !w-16 text-center' : '')} type="number" min={1} max={50} step={1} inputMode="numeric" value={v[k]} aria-label={`${label} range ${k}`} onChange={(e) => set({ ...v, [k]: e.target.value })} />
         </span>
       ))}
     </div>

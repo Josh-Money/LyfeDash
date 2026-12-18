@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { BackgroundPicker } from '@/components/BackgroundPicker';
-import { deleteAccount, logout, setJump, syncNow } from '@/lib/data';
-import { isDumbbell } from '@/cards/next.logic';
+import { deleteAccount, logout, setJump, setupRoutine, syncNow } from '@/lib/data';
+import { isDumbbell, validRange } from '@/cards/next.logic';
+import { RangeInputs } from '@/cards/Next';
 import { errText, type Ctx } from '@/cards/ctx';
 import { Dialog } from './Dialog';
 import { setGainlingMotion, useGainlingMotion } from '@/gainlings/Gainling';
@@ -33,16 +34,64 @@ function Jump({ id, t, cur, run, say }: { id: string; t: { title?: string; equip
   return (
     <div className="flex items-center justify-between gap-3 py-1">
       <label htmlFor={'set-j-' + id}>{(t.title || id) + (db ? ' (kg per hand)' : ' (kg)')}</label>
-      <input id={'set-j-' + id} className="field" type="number" min="0" step="0.25" inputMode="decimal" placeholder="default" value={val}
+      <input id={'set-j-' + id} className="field shrink-0 !w-20 text-center" type="number" min="0" step="0.25" inputMode="decimal" placeholder="default" value={val}
         onChange={(e) => setVal(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
     </div>
   );
 }
 
-export function Settings({ ctx, theme, setTheme }: { ctx: Ctx; theme: 'light' | 'dark'; setTheme: (t: 'light' | 'dark') => void }) {
+type Rng = { start: string; end: string };
+// A routine's current range per exercise: the first working set's rep_range (State overlays the stored ranges).
+function currentRanges(r: Routine): Record<string, Rng> {
+  const out: Record<string, Rng> = {};
+  for (const ex of r.data?.exercises || []) {
+    const id = ex.exercise_template_id, rr = (ex.sets || []).find((x) => x.type !== 'warmup' && x.rep_range)?.rep_range;
+    if (id && !out[id]) out[id] = rr ? { start: String(rr.start), end: String(rr.end) } : { start: '', end: '' };
+  }
+  return out;
+}
+
+/** Rep ranges for one routine. Saving rewrites its targets in Hevy from the last session, as setting it up did. */
+function Ranges({ r, rows, run, say }: { r: Routine; rows: Map<string, { title?: string }>; run: (p: Promise<State | null>) => Promise<boolean>; say: (m: string) => void }) {
+  const [init] = useState(() => currentRanges(r));
+  const [v, setV] = useState(init);
+  const [busy, setBusy] = useState(false);
+  const dirty = Object.keys(v).some((id) => v[id].start !== init[id]?.start || v[id].end !== init[id]?.end);
+  async function save() {
+    const byIndex: Record<number, { start: number; end: number }> = {};
+    for (const [id, x] of Object.entries(v)) {
+      // Saving can't remove a range (the server keeps the stored one), so a range that was set must stay set.
+      if (x.start === '' && x.end === '') {
+        if (init[id]?.start) return say(`${rows.get(id)?.title || 'An exercise'}: a rep range can be changed but not removed`);
+        continue;
+      }
+      if (!validRange(x.start, x.end)) return say(`${rows.get(id)?.title || 'An exercise'}: use whole numbers from 1 to 50, start no more than end`);
+      (r.data?.exercises || []).forEach((e, i) => { if (e.exercise_template_id === id) byIndex[i] = { start: +x.start, end: +x.end }; });
+    }
+    setBusy(true);
+    if (await run(setupRoutine(r.id, { enabled: true, ranges: byIndex }))) say('Rep ranges saved. Targets updated in Hevy.');
+    setBusy(false);
+  }
+  return (
+    <div>
+      <p className="muted mb-1 text-sm">Reps go up until the top of the range, then the weight goes up and reps start again at the bottom.</p>
+      {[...rows].map(([id, t]) => (
+        <div key={id} className="flex items-center justify-between gap-3 border-b border-ink/10 py-0.5 last:border-0">
+          <span className="min-w-0">{t.title || id}</span>
+          <RangeInputs compact v={v[id] || { start: '', end: '' }} set={(x) => setV({ ...v, [id]: x })} label={t.title || id} />
+        </div>
+      ))}
+      <button type="button" className="btn btn-primary mt-2" disabled={!dirty || busy} onClick={save}>Save rep ranges</button>
+    </div>
+  );
+}
+
+export function Settings({ ctx }: { ctx: Ctx }) {
   const motion = useGainlingMotion();
   const { state } = ctx;
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpenState] = useState<string | null>(null);
+  const [rtab, setRtab] = useState<'ranges' | 'jump'>('ranges');
+  const setOpen = (id: string | null) => { setOpenState(id); setRtab('ranges'); say(''); };
   const [msg, say] = useState(''), [confirm, setConfirm] = useState(false), [deleted, setDeleted] = useState(false);
   // Every write is quiet: errors show here, next to the control.
   const run = async (p: Promise<State | null>) => {
@@ -74,13 +123,6 @@ export function Settings({ ctx, theme, setTheme }: { ctx: Ctx; theme: 'light' | 
 
       </section>
       <section className="card">
-      <h3 className="mb-1">Theme</h3>
-      <div role="radiogroup" aria-label="Theme" className="mt-1 flex gap-2">
-        {(['light', 'dark'] as const).map((t) => <button key={t} type="button" role="radio" aria-checked={theme === t} className={'btn ' + (theme === t ? 'btn-primary' : '')} onClick={() => setTheme(t)}>{t === 'light' ? 'Light' : 'Dark'}</button>)}
-      </div>
-
-      </section>
-      <section className="card">
       <h3 className="mb-1">Gainling animation</h3>
       <div role="radiogroup" aria-label="Gainling animation" className="mt-1 flex gap-2">
         {([true, false] as const).map((on) => <button key={String(on)} type="button" role="radio" aria-checked={motion === on} className={'btn ' + (motion === on ? 'btn-primary' : '')} onClick={() => setGainlingMotion(on)}>{on ? 'On' : 'Off'}</button>)}
@@ -89,24 +131,41 @@ export function Settings({ ctx, theme, setTheme }: { ctx: Ctx; theme: 'light' | 
 
       </section>
       <section className="card">
-      <h3 className="mb-1">Weight jump per exercise</h3>
-      <p className="muted mb-1">Pick a routine to set how much each target goes up.</p>
+      <h3 className="mb-1">Your routines</h3>
+      <p className="muted mb-1">Pick a routine to change its rep ranges and how much each weight goes up.</p>
       {routines.length ? (
         <ul className="mt-1 grid gap-2">
           {routines.map((r) => (
             <li key={r.id}><button type="button" className="btn w-full justify-between" onClick={() => setOpen(r.id)}>
-              <span className="font-semibold">{r.title}</span><span className="muted"><span className="font-num text-[.85em]">{routineRows(state, r).size}</span> exercises</span>
+              <span className="font-semibold">{r.title}</span><span className="muted"><span className="font-num">{routineRows(state, r).size}</span> exercises</span>
             </button></li>
           ))}
         </ul>
-      ) : <p className="muted">Turn on a routine to set weight jumps.</p>}
+      ) : <p className="muted">Turn on a routine to set rep ranges and weight jumps.</p>}
       {sel && (
         <Dialog label="set-routine-h" onClose={() => setOpen(null)}>
-          <h3 id="set-routine-h" className="mb-1">{sel.title}</h3>
-          <p className="muted mb-1">Weight jump per exercise. Blank uses the default.</p>
-          {[...routineRows(state, sel)].map(([id, t]) => <Jump key={id} id={id} t={t} cur={state.exerciseSettings?.[id]?.jump_kg} run={run} say={say} />)}
+          <div className="sticky -top-3.5 z-10 -mx-3.5 -mt-3.5 mb-2 bg-card/85 px-3.5 pt-3.5 backdrop-blur-md">
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="set-routine-h" className="h-pixel !mb-0 !text-2xl">{sel.title}</h2>
+              <button type="button" className="btn min-h-9 text-sm" onClick={() => setOpen(null)}>Done</button>
+            </div>
+            <div role="tablist" aria-label={sel.title + ' settings'} className="mt-2 flex gap-4 border-b border-ink/10">
+              {([['ranges', 'Rep ranges'], ['jump', 'Weight jump']] as const).map(([k, name]) => (
+                <button key={k} id={'rt-' + k} type="button" role="tab" aria-selected={rtab === k} aria-controls="rt-panel" autoFocus={k === 'ranges'}
+                  className={'-mb-px border-b-[3px] pb-1.5 font-semibold ' + (rtab === k ? 'border-[#7fc42e]' : 'border-transparent text-muted')}
+                  onClick={() => setRtab(k)}>{name}</button>
+              ))}
+            </div>
+          </div>
+          <div id="rt-panel" role="tabpanel" aria-labelledby={'rt-' + rtab}>
+            {rtab === 'ranges'
+              ? <Ranges key={JSON.stringify(currentRanges(sel))} r={sel} rows={routineRows(state, sel)} run={run} say={say} />
+              : <>
+                  <p className="muted mb-1 text-sm">How much the weight goes up each time. Blank uses the default.</p>
+                  {[...routineRows(state, sel)].map(([id, t]) => <Jump key={id} id={id} t={t} cur={state.exerciseSettings?.[id]?.jump_kg} run={run} say={say} />)}
+                </>}
+          </div>
           <p role="status" className="err mt-2 min-h-5 !font-normal">{msg}</p>
-          <button type="button" className="btn btn-primary mt-2" autoFocus onClick={() => setOpen(null)}>Done</button>
         </Dialog>
       )}
 
