@@ -43,7 +43,7 @@ function Stall({ p, ctx }: { p: Prompt; ctx: Ctx }) {
   const { busy, err, setErr, run } = useRun(ctx);
   const opts = [
     ['deload', 'Deload', canDeload ? 'Drop to ' + pl.deload!.map((t) => weightText(t.weight_kg, tpl, fmt) + ' × ' + t.reps).join(', ') : null],
-    ['hold', 'Hold', 'Keep the targets as they are'], ['range', 'Change range', 'Try a new rep range'],
+    ['hold', 'Hold', ''], ['range', 'Change rep range', ''],
   ] as const;
   function confirm() {
     if (choice !== 'range') return run(answerPrompt(p.id, { choice }));
@@ -53,7 +53,6 @@ function Stall({ p, ctx }: { p: Prompt; ctx: Ctx }) {
   return (
     <div className="mb-4 rounded-[18px] bg-white/40 p-3 dark:bg-white/10">
       <h3>{pl.title} has stalled for {pl.count} sessions</h3>
-      <p className="muted mb-2">No extra rep or weight in that time. Pick what happens next. Nothing is written until you confirm.</p>
       {opts.map(([v, name, text]) => text == null ? null : (
         <label key={v} className="flex cursor-pointer items-start gap-2 py-1">
           <input type="radio" name={'nx-' + p.id} value={v} checked={choice === v} disabled={busy} onChange={() => setChoice(v)} className="mt-1.5 size-4 accent-[#7fc42e]" />

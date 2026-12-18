@@ -268,7 +268,7 @@ export function makeHandler(deps: Deps) {
       return json(200, { ok: true });
     } else if (m === 'DELETE' && a === 'account' && !b) {
       await forgetUser(d, uid); // sessions cascade too, so the same token now gets 401
-      return json(200, { ok: true, hevyDisconnect: 'Disconnect LyfeDash in Hevy: Profile settings > Apps and AI plugins' });
+      return json(200, { ok: true, hevyDisconnect: 'Disconnect Muscle Mites in Hevy: Profile settings > Apps and AI plugins' });
     } else throw bad('not_found', 404);
     return done();
   }

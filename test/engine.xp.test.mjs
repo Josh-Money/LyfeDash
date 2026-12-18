@@ -237,7 +237,7 @@ test('summarize: nextGoal when the goal changes next Monday; milestones shape', 
   assert.equal(s.goal, 3)
   assert.equal(s.nextGoal, 4)
   assert.equal(s.milestones.length, MILESTONES.length)
-  assert.deepEqual(s.milestones.find((m) => m.id === 'streak4'), { id: 'streak4', name: '4-week streak', kind: 'streak', at: 4, reward: 25, progress: 2, earned: false })
+  assert.deepEqual(s.milestones.find((m) => m.id === 'streak4'), { id: 'streak4', name: '4-week streak', kind: 'streak', at: 4, reward: 50, progress: 2, earned: false })
 })
 
 test('streak milestone fires when the streak reaches it', () => {
@@ -249,7 +249,7 @@ test('streak milestone fires when the streak reaches it', () => {
   const evs = eventsFor({ workouts: ws, templates: {}, goalHistory: [], tz: 'UTC' })
   const m = evs.find((e) => e.key === 'ms:streak4')
   assert.ok(m)
-  assert.equal(m.gains, 25)
+  assert.equal(m.gains, 50)
   assert.equal(m.gainlingId, null)
   assert.equal(m.at, ws[11].start_time) // third session of week 4
 })

@@ -29,14 +29,16 @@ export const BACKGROUNDS = [
 ]
 
 export const MILESTONES = [
-  { id: 'streak4', name: '4-week streak', kind: 'streak', at: 4, reward: 25 },
-  { id: 'streak8', name: '8-week streak', kind: 'streak', at: 8, reward: 50 },
-  { id: 'streak12', name: '12-week streak', kind: 'streak', at: 12, reward: 75 },
-  { id: 'streak20', name: '20-week streak', kind: 'streak', at: 20, reward: 100 },
-  { id: 'sessions50', name: '50 sessions', kind: 'sessions', at: 50, reward: 25 },
-  { id: 'sessions100', name: '100 sessions', kind: 'sessions', at: 100, reward: 50 },
+  { id: 'streak4', name: '4-week streak', kind: 'streak', at: 4, reward: 50 },
+  { id: 'streak8', name: '8-week streak', kind: 'streak', at: 8, reward: 100 },
+  { id: 'streak12', name: '12-week streak', kind: 'streak', at: 12, reward: 150 },
+  { id: 'streak20', name: '20-week streak', kind: 'streak', at: 20, reward: 250 },
+  { id: 'sessions50', name: '50 sessions', kind: 'sessions', at: 50, reward: 150 },
+  { id: 'sessions100', name: '100 sessions', kind: 'sessions', at: 100, reward: 300 },
   { id: 'volume100', name: '100 t lifted', kind: 'volume', at: 100, reward: 25 },
-  { id: 'volume500', name: '500 t lifted', kind: 'volume', at: 500, reward: 50 },
+  { id: 'volume500', name: '500 t lifted', kind: 'volume', at: 500, reward: 100 },
+  { id: 'volume1000', name: '1,000 t lifted', kind: 'volume', at: 1000, reward: 200 },
+  { id: 'volume5000', name: '5,000 t lifted', kind: 'volume', at: 5000, reward: 500 },
 ]
 
 const MAX_LEVEL = 12

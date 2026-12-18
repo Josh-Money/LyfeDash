@@ -120,7 +120,7 @@ export function Pbs({ ctx }: { ctx: Ctx }) {
       <h2 id="pbs-h">{title}</h2>
       {!exs.length ? <p className="muted">Log a few sessions and your best lifts land here.</p> : (
         <>
-          <div role="tablist" aria-label="Gainlings" className="mb-4 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${sections.length}, minmax(0, 1fr))` }} onKeyDown={keys}>
+          <div role="tablist" aria-label="Mites" className="mb-4 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${sections.length}, minmax(0, 1fr))` }} onKeyDown={keys}>
             {sections.map((x) => {
               const on = x.id === cur.id;
               return (

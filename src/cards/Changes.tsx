@@ -48,13 +48,11 @@ export function Changes({ ctx }: { ctx: Ctx }) {
   const [all, setAll] = useState(false);
   const list = ctx.state.changes || [];
   const last = latest(list);
-  const w = last[0]?.workout_id ? ctx.state.workouts.find((x) => x.id === last[0].workout_id) : undefined;
   return (
     <section className="card" aria-labelledby="ch-h">
       <h2 id="ch-h">Recent changes</h2>
       {!list.length ? <p className="muted">No changes yet. After your next workout, new targets show up here.</p> : (
         <>
-          {w && <p className="muted mb-3">From {w.title} · {fmt.rel(new Date(w.start_time))}</p>}
           <ul>{last.map((c) => <Row key={c.id} c={c} ctx={ctx} />)}</ul>
           {list.length > last.length && <button type="button" className="btn mt-3 text-sm" onClick={() => setAll(true)}>Show all ({list.length})</button>}
         </>
