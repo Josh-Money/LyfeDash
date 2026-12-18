@@ -41,7 +41,7 @@ export function Header({ message, demo, connectUrl, gains, theme, setTheme }: Pr
     <header className="mx-auto w-full max-w-6xl px-4 py-3">
       <div className="flex items-center gap-2 min-[401px]:gap-3">
         <Gainling type="back" form="buff" size={44} className={demo ? "max-[400px]:hidden" : undefined} />
-        <h1 data-bg-text className="font-pixel text-2xl leading-none">Muscle Mites</h1>
+        <h1 data-bg-text className="font-pixel text-2xl leading-none max-[400px]:text-xl">Muscle Mites</h1>
         {demo && <HevyLogin href={connectUrl} size="sm" testId="demo-login" />}
         <div className="ml-auto flex items-center gap-2">
           {gains != null && (
