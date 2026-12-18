@@ -102,11 +102,27 @@ function shirt(): Px {
   ], { o: INK, h: '#eaffb0', b: '#c9f364', B: '#88b02c' });
 }
 
-// Home: a bare, solid house in currentColor (no tile). The svg sets that to pure black in light and pure white in dark.
+// Home: a little house in the same style as the other icons (ink outline, lit from the top left):
+// pink roof with a chimney, cream walls, a sky-blue window and a wooden door.
 function home(): Px {
   const g = grid();
-  const house = ['......##......', '.....####.....', '....######....', '...########...', '..##########..', '....######....', '....##..##....', '....##..##....', '....##..##....'];
-  house.forEach((row, y) => [...row].forEach((c, x) => { if (c === '#') g[y + 3][x + 1] = 'currentColor'; }));
+  const rows = [
+    '.......oo.ooo...',
+    '......orrooco...',
+    '.....orrrroco...',
+    '....orrrrrro....',
+    '...orrrrrrrro...',
+    '..orrrrrrrrrro..',
+    '.oRRRRRRRRRRRRo.',
+    '..owwwwwwwwwWo..',
+    '..owbbwwwddwWo..',
+    '..owbBwwwddwWo..',
+    '..owwwwwwdkwWo..',
+    '..owwwwwwddwWo..',
+    '..oooooooooooo..',
+  ];
+  const col: Record<string, string> = { o: INK, r: '#ff6f91', R: '#c23f68', c: '#b9b2cc', w: '#fff5e6', W: '#e8d5b9', b: '#7fd4ff', B: '#4aa8db', d: '#8a5530', k: '#ffd23f' };
+  rows.forEach((row, y) => [...row].forEach((c, x) => { if (col[c]) g[y + 2][x] = col[c]; }));
   return g;
 }
 
@@ -145,7 +161,119 @@ function shop(): Px {
   return g;
 }
 
-const ICONS = { home: home(), lifts: dumbbell(), pbs: medal(), settings: cog(), shop: shop(), wardrobe: shirt() };
+// Shop sections. Backgrounds: a framed landscape with a sun.
+function scene(): Px {
+  return art([
+    '................',
+    '................',
+    '................',
+    '.oooooooooooooo.',
+    '.ossssssssyysso.',
+    '.ossssssssyysso.',
+    '.osssssssssssso.',
+    '.ossssggsssssso.',
+    '.osssggggssssgo.',
+    '.ossggggggssggo.',
+    '.ogggggGggggGgo.',
+    '.oGGgggGGGgggGo.',
+    '.oooooooooooooo.',
+    '................',
+    '................',
+    '................',
+  ], { o: INK, s: '#9fdcff', y: '#ffd23f', g: '#7fd45a', G: '#4e9a3a' });
+}
+// Head: a snapback cap, peak to the right, with a button on top.
+function cap(): Px {
+  return outline(art([
+    '................', '................', '................',
+    '.......kk.......',
+    '.....hhccc......',
+    '....hhccccCC....',
+    '...hhcccccccC...',
+    '...hcccyycccC...',
+    '...hcccyycccC...',
+    '...ccccccccCC...',
+    '...ccccccccccC..',
+    '...bbbbbbbbbbbbb',
+    '...........bbbbb',
+    '................', '................', '................',
+  ], { k: '#5a3fcf', h: '#b6a3ff', c: '#8b6cff', C: '#5a3fcf', y: '#ffd23f', b: '#3f2a9c' }));
+}
+// Face: chunky shades, purple frame, sky lenses with a glint.
+function shades(): Px {
+  return outline(art([
+    '................', '................', '................', '................',
+    'ffffffffffffffff',
+    'fllllllffllllllf',
+    'fwlllllffwlllllf',
+    'flwllLlfflwllLlf',
+    'fllllLlfflllLLlf',
+    '.fLLLLf..fLLLLf.',
+    '..ffff....ffff..',
+    '................', '................', '................', '................', '................',
+  ], { f: '#5a3fcf', l: '#5ec8ff', L: '#2d8bcc', w: '#ffffff' }));
+}
+// Neck: a gold chain with a medallion.
+function necklace(): Px {
+  return art([
+    '................',
+    '................',
+    '..o..........o..',
+    '..y..........y..',
+    '..Y..........Y..',
+    '...y........y...',
+    '...Y........Y...',
+    '....yY....Yy....',
+    '......yYYy......',
+    '.....oooooo.....',
+    '....oyhhyyYo....',
+    '....ohyyyyYo....',
+    '....oyyyyYYo....',
+    '.....oooooo.....',
+    '................',
+    '................',
+  ], { o: INK, y: '#f5c51b', Y: '#c98a12', h: '#fff0a0' });
+}
+// Hands: a protein shaker.
+function shaker(): Px {
+  return outline(art([
+    '................',
+    '.......kk.......',
+    '......kkkk......',
+    '.....ssssss.....',
+    '.....ssssss.....',
+    '.....whwwwW.....',
+    '.....whwwwW.....',
+    '.....hppppP.....',
+    '.....hppppP.....',
+    '.....hppppP.....',
+    '.....hppppP.....',
+    '.....hppppP.....',
+    '.....PPPPPP.....',
+    '................', '................', '................',
+  ], { k: '#5a3fcf', s: '#8b6cff', w: '#eef4ff', h: '#ffffff', W: '#c9d3e8', p: '#b6a3ff', P: '#8b6cff' }));
+}
+// Back: a hero cape with a gold clasp.
+function cape(): Px {
+  return outline(art([
+    '................', '................',
+    '....rryrryrr....',
+    '....hrrrrrrR....',
+    '...hrrrrrrrrR...',
+    '...hrrrrrrrrR...',
+    '...rrrrrrrrrR...',
+    '..hrrrrrrrrrrR..',
+    '..rrrrrrrrrrrR..',
+    '..rrrrrrrrrrrR..',
+    '.hrrrrrrrrrrrrR.',
+    '.rrrrrrrrrrrrrR.',
+    '.RRRRRRRRRRRRRR.',
+    '................', '................', '................',
+  ], { r: '#ff4d6d', h: '#ff8fa3', R: '#c2294a', y: '#ffd23f' }));
+}
+
+const ICONS = { home: home(), lifts: dumbbell(), pbs: medal(), settings: cog(), shop: shop(), wardrobe: shirt(),
+  scene: scene(), cap: cap(), shades: shades(), necklace: necklace(), shaker: shaker(), cape: cape() };
 export type IconName = keyof typeof ICONS | 'squad';
 
 function svgRects(g: Px) {

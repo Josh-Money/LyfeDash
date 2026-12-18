@@ -57,7 +57,7 @@ export default function App() {
       ? [card('squad', <Squad ctx={c} dressId={dressId} setDressId={setDress} />, true)]
       : [card('squad', <p className="card muted">Your Gainlings appear after the first sync.</p>, true)],
     pbs: (c) => [card('pbs', <Pbs ctx={c} />, true)],
-    settings: (c) => [card('settings', <Settings ctx={c} theme={theme} setTheme={setTheme} />, true)],
+    settings: (c) => [card('settings', <Settings ctx={c} />, true)],
   };
 
   const live = ready && !L.demo && !signedOut && state?.onboarding?.done !== false && !!state?.sync?.firstSyncAt;
@@ -73,7 +73,7 @@ export default function App() {
     <div id="top">
       <Backdrop />
       {ctx && live && logged.length > 0 && route.page !== 'privacy' && <Logged ctx={ctx} workouts={logged} onClose={closeLogged} />}
-      <Header message={message} demo={L.demo} connectUrl={L.connectUrl} gains={state?.gainlings?.gains.balance} theme={theme} setTheme={setTheme} />
+      <Header message={message} demo={L.demo} connectUrl={L.connectUrl} gains={state?.gainlings?.gains} theme={theme} setTheme={setTheme} />
       {route.page === 'privacy' ? <Privacy /> : signedOut ? <Welcome connectUrl={L.connectUrl} message={status.message} /> : (
         <>
           {ctx && <BottomNav page={route.page} />}

@@ -3,14 +3,17 @@ import { useEffect, useRef, useState } from 'react';
 import { buy, equip, setGoal } from '@/lib/data';
 import { Gainling, PixelIcon } from '@/gainlings/Gainling';
 import { agoText, GOAL_MAX, GOAL_MIN, SLOTS, WEAK_LINE } from '@/gainlings/rules';
-import { accessories, backgrounds, meta, renderScene } from '@/gainlings/sprites';
+import { accessories, backgrounds, palette, renderScene } from '@/gainlings/sprites';
+import { LiquidGlassTabBar } from '@/components/ui/liquid-glass-tab-bar';
+import { Lineup } from './Lineup';
 import { Dialog } from '@/components/Dialog';
-import { Icon } from '@/components/Icons';
+import { Icon, type IconName } from '@/components/Icons';
 import { errText, type Ctx } from './ctx';
 import { num, pct, stripesOf, viewForm, xpText } from './six.logic';
-import type { GainlingId } from '@/lib/types';
+import type { GainlingId, Slot } from '@/lib/types';
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const SECTION_ICON: Record<'bg' | Slot, IconName> = { bg: 'scene', head: 'cap', face: 'shades', neck: 'necklace', hands: 'shaker', back: 'cape' };
 
 /** A pixel-art backdrop on a canvas; fills its parent box (or `className` size). Stage and thumbnail share one 48x27 grid, so the stage is the preview scaled up. */
 function Scene({ id, big, className }: { id: string; big?: boolean; className?: string }) {
@@ -21,7 +24,15 @@ function Scene({ id, big, className }: { id: string; big?: boolean; className?: 
 
 export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: GainlingId; setDressId: (id: GainlingId) => void }) {
   const G = ctx.state.gainlings;
-  const [shop, setShop] = useState(false), [wardrobe, setWardrobe] = useState(false);
+  // #/squad/shop (the Gains pill's "Spend in the Shop") opens the shop; closing it drops that from the address.
+  const [shop, setShopState] = useState(() => location.hash === '#/squad/shop'), [wardrobe, setWardrobe] = useState(false);
+  const [stab, setStab] = useState<'bg' | Slot>('bg');
+  const setShop = (on: boolean) => { setShopState(on); if (!on && location.hash === '#/squad/shop') history.replaceState(null, '', '#/squad'); };
+  useEffect(() => {
+    const on = () => { if (location.hash === '#/squad/shop') setShopState(true); };
+    addEventListener('hashchange', on);
+    return () => removeEventListener('hashchange', on);
+  }, []);
   const [err, setErr] = useState(''), [live, setLive] = useState('');
 
   const g = G.gainlings.find((x) => x.id === dressId) || G.gainlings[0];
@@ -48,17 +59,18 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
         </div>
         <div className="flex flex-wrap items-center gap-2 px-2 pb-1 pt-2.5">
           <h3 id="sq-name" className="font-pixel text-[22px] font-normal leading-tight">{g.name}</h3>
-          <span className="chip" style={{ background: meta[g.id].color, color: '#14102b' }}>{viewForm(g)} · LV <span className="font-num text-[.85em]">{g.level}</span></span>
+          <span className="inline-flex items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-1 text-[13px] font-semibold text-[#14102b]"
+            style={{ background: `linear-gradient(180deg, ${palette(g.id)['1']}, ${palette(g.id)['2']})`, boxShadow: `inset 0 -2px 0 ${palette(g.id)['3']}, inset 0 1px 0 ${palette(g.id)['4']}` }}>
+            <span className="grid size-5 place-items-center rounded-full font-num text-[11px] text-white" style={{ background: palette(g.id)['3'] }}>{g.level}</span>
+            {cap(viewForm(g))}<span className="sr-only">, level {g.level}</span>
+          </span>
           {g.mood !== 'ok' && <span className={'chip ' + (g.mood === 'tired' ? 'chip-rec' : 'chip-weak')}>{g.mood === 'tired' ? 'Recovering' : 'Weak'}</span>}
           <button type="button" className="btn btn-primary ml-auto min-h-9 text-sm" onClick={() => setWardrobe(true)}><Icon name="wardrobe" size={18} />Dress up</button>
         </div>
-        <p className="muted px-2">{g.label} · <span className="font-num text-[.85em]">{xpText(g)}</span>{g.mood === 'tired' ? ' · Recovering: trained ' + agoText(g.lastTrainedAt) : ''}</p>
+        <p className="muted px-2">{g.label} · <span className="font-num">{xpText(g)}</span>{g.mood === 'tired' ? ' · Recovering: trained ' + agoText(g.lastTrainedAt) : ''}</p>
         {g.mood === 'weak' && <p className="px-2 font-semibold">{WEAK_LINE[g.id]}</p>}
-        <div className="mt-2 flex flex-wrap gap-2 px-1 pb-1" role="group" aria-label="Who to dress">
-          {G.gainlings.map((x) => (
-            <button key={x.id} type="button" className="btn min-h-9 text-sm" aria-pressed={x.id === dressId} style={x.id === dressId ? { background: meta[x.id].color, color: '#14102b' } : undefined}
-              onClick={() => { setDressId(x.id); announce('Dressing ' + x.name + '.'); }}>{x.name}</button>
-          ))}
+        <div className="pb-1.5">
+          <Lineup list={G.gainlings} value={dressId} onPick={(id) => { setDressId(id); announce('Dressing ' + G.gainlings.find((x) => x.id === id)?.name + '.'); }} />
         </div>
       </section>
 
@@ -72,7 +84,7 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
           return (
             <li key={b.id} className="w-24 shrink-0">
               <button type="button" aria-pressed={on} aria-label={has ? (on ? b.name + ', selected' : 'Use ' + b.name) : `${b.name}, ${b.price} Gains. Open shop`}
-                onClick={() => has ? go(equip(dressId, 'bg', b.id), b.name + ' background set.') : setShop(true)}
+                onClick={() => has ? go(equip(dressId, 'bg', b.id), b.name + ' background set.') : (setStab('bg'), setShop(true))}
                 className="flex w-full flex-col items-center gap-1 p-0">
                 <Scene id={b.id} className={'block aspect-video w-full rounded-[14px] ' + (on ? 'outline outline-[3px] outline-offset-2 outline-ink ' : '') + (has ? '' : 'opacity-60')} />
                 <span className="flex items-center gap-1 text-[11px] font-semibold">{has ? (on ? 'On' : b.name) : <><PixelIcon name="gains" size={12} /><span className="font-num">{b.price}</span></>}</span>
@@ -84,7 +96,7 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
       <div className="grid gap-3 md:grid-cols-2">
         <section className="card !rounded-[26px]" aria-labelledby="sq-week">
           <h3 id="sq-week" className="text-sm">This week</h3>
-          <div className="flex items-baseline justify-between"><span><b className="font-num text-2xl font-normal">{n}</b>/<span className="font-num text-[.85em]">{G.goal}</span> sessions</span><span className="muted">{n >= G.goal ? 'Goal hit' : <><span className="font-num text-[.85em]">{G.goal - n}</span> to go</>}</span></div>
+          <div className="flex items-baseline justify-between"><span><b className="font-num text-2xl font-normal">{n}</b>/<span className="font-num">{G.goal}</span> sessions</span><span className="muted">{n >= G.goal ? 'Goal hit' : <><span className="font-num">{G.goal - n}</span> to go</>}</span></div>
           <div className="my-2 flex gap-1" aria-hidden="true">{Array.from({ length: G.goal }, (_, i) => <i key={i} className={'h-3 flex-1 rounded-full ' + (i < done ? 'bg-lime shadow-[inset_0_-2px_0_#7fc42e]' : 'bg-ink/10')} />)}</div>
           <div className="flex items-center gap-2" role="group" aria-labelledby="sq-goal">
             <span id="sq-goal" className="mr-auto">Weekly goal</span>
@@ -93,7 +105,7 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
             <button type="button" className="btn size-10 !rounded-full !px-0" aria-label="Raise weekly goal" disabled={shown >= GOAL_MAX} onClick={() => go(setGoal(shown + 1), 'Weekly goal updated. It applies from Monday.')}>+</button>
           </div>
           <p className="muted mt-1">Changes apply from Monday.</p>
-          {G.nextGoal != null && <p className="mt-1 text-sm"><span className="font-num text-[.85em]">{G.nextGoal}</span> a week from Monday (this week stays <span className="font-num text-[.85em]">{G.goal}</span>). <button type="button" className="underline" onClick={() => go(setGoal(G.goal), 'Weekly goal updated. It applies from Monday.')}>Keep {G.goal}</button></p>}
+          {G.nextGoal != null && <p className="mt-1 text-sm"><span className="font-num">{G.nextGoal}</span> a week from Monday (this week stays <span className="font-num">{G.goal}</span>). <button type="button" className="underline" onClick={() => go(setGoal(G.goal), 'Weekly goal updated. It applies from Monday.')}>Keep {G.goal}</button></p>}
         </section>
         <section className="card !rounded-[26px]" aria-labelledby="sq-miles">
           <h3 id="sq-miles" className="mb-1 text-sm">Milestones</h3>
@@ -108,17 +120,24 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
       </div>
       {shop && (
         <Dialog label="sq-shop-h" onClose={() => setShop(false)}>
-          <div className="mb-3 sticky -top-5 z-10 -mx-5 -mt-5 flex items-center justify-between gap-2 bg-card/85 px-5 pt-5 pb-2 backdrop-blur-md">
-            <h2 id="sq-shop-h" className="h-pixel !mb-0 !text-2xl">Shop</h2>
-            <div className="flex items-center gap-3">
-              <p className="glass-pill flex items-center gap-1.5 py-1 pl-1.5 pr-3" aria-label={G.gains.balance + ' Gains'}><PixelIcon name="gains" size={22} /><span className="font-num text-sm">{G.gains.balance}</span></p>
-              <button type="button" className="btn min-h-9 text-sm" onClick={() => setShop(false)}>Close</button>
+          <div className="sticky -top-3.5 z-10 -mx-3.5 -mt-3.5 mb-3 bg-card/85 px-3.5 pt-3.5 backdrop-blur-md">
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="sq-shop-h" className="h-pixel !mb-0 !text-2xl">Shop</h2>
+              <div className="flex items-center gap-3">
+                <p className="glass-pill flex items-center gap-1.5 py-1 pl-1.5 pr-3" aria-label={G.gains.balance + ' Gains'}><PixelIcon name="gains" size={22} /><span className="font-num text-sm">{G.gains.balance}</span></p>
+                <button type="button" className="btn min-h-9 text-sm" onClick={() => setShop(false)}>Close</button>
+              </div>
+            </div>
+            <div className="mt-2 flex justify-center pb-2">
+              <LiquidGlassTabBar ariaLabel="Shop sections" labels="none" value={stab} accent="light-dark(#3f7d0c, #c9f364)"
+                items={(['bg', ...groups.map(([slot]) => slot)] as const).map((k) => ({ id: k, label: k === 'bg' ? 'Backgrounds' : cap(k), icon: <Icon name={SECTION_ICON[k]} size={26} /> }))}
+                onChange={(id) => setStab(id as 'bg' | Slot)} />
             </div>
           </div>
           <p className="muted mb-2">Previewing on {g.name}. Pick who to dress on the Squad page.</p>
           {err && <p role="alert" className="err mb-2">{err}</p>}
-          <div className="grid gap-4">
-            <div><h3 className="mb-1">Backgrounds</h3>
+          <div id="shop-panel" className="min-h-[50dvh]" role="tabpanel" aria-label={stab === 'bg' ? 'Backgrounds' : cap(stab)}>
+            {stab === 'bg' && <div>
               <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">{backgrounds.map((b) => {
                 const has = G.owned.includes(b.id), short = b.price - G.gains.balance, on = (g.bg || 'gym') === b.id;
                 return (
@@ -133,25 +152,24 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
                       <button type="button" className="btn min-h-9 text-sm" aria-pressed={on} aria-label={(on ? 'Using ' : 'Use ') + b.name}
                         onClick={() => go(equip(dressId, 'bg', b.id), b.name + ' background set.')}>{on ? 'In use' : 'Use'}</button>
                     ) : (
-                      <button type="button" className="btn btn-primary min-h-9 text-sm" aria-disabled={short > 0} aria-label={`Buy ${b.name} for ${b.price} Gains${short > 0 ? ', need ' + short + ' more' : ''}`}
+                      <button type="button" className="btn min-h-9 text-sm" aria-disabled={short > 0} aria-label={`Buy ${b.name} for ${b.price} Gains${short > 0 ? ', need ' + short + ' more' : ''}`}
                         onClick={() => short > 0 ? announce('Need ' + short + ' more Gains.') : go(buy(b.id), 'Bought ' + b.name + '. It is in your backgrounds.')}>{short > 0 ? 'Need ' + short : 'Buy'}</button>)}
                   </li>);
-              })}</ul></div>
-            {groups.map(([slot, list]) => (
-              <div key={slot}><h3 className="mb-1">{cap(slot)}</h3>
+              })}</ul></div>}
+            {groups.filter(([slot]) => slot === stab).map(([slot, list]) => (
+              <div key={slot}>
                 <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">{list.map((a) => {
                   const has = G.owned.includes(a.id), short = a.price - G.gains.balance, on = g.equipped?.[slot] === a.id;
                   return (
                     <li key={a.id} className={'flex flex-col items-center gap-1 rounded-[18px] p-2 text-center ' + (on ? 'bg-lime text-onlime' : 'bg-white/50 dark:bg-white/10')}>
                       <Gainling type={dressId} form={viewForm(g)} still equipped={{ ...g.equipped, [a.slot]: a.id }} size={72} />
                       <span className="text-sm font-semibold">{a.name}</span>
-                      <span className="muted">{cap(a.slot)}</span>
                       {has ? <span className="sr-only">Owned</span> : <span className="flex items-center gap-1 rounded-full bg-[#ffd23f]/35 py-0.5 pl-1 pr-2"><PixelIcon name="gains" size={16} /><span className="font-num text-xs">{a.price}</span><span className="sr-only"> Gains</span></span>}
                       {has ? (
                         <button type="button" className="btn min-h-9 text-sm" aria-pressed={on} aria-label={(on ? 'Take off ' : 'Equip ') + a.name}
                           onClick={() => go(equip(dressId, slot, on ? null : a.id), (on ? 'Took off ' : 'Wearing ') + a.name + '.')}>{on ? 'Equipped' : 'Equip'}</button>
                       ) : (
-                        <button type="button" className="btn btn-primary min-h-9 text-sm" aria-disabled={short > 0} aria-label={`Buy ${a.name} for ${a.price} Gains${short > 0 ? ', need ' + short + ' more' : ''}`}
+                        <button type="button" className="btn min-h-9 text-sm" aria-disabled={short > 0} aria-label={`Buy ${a.name} for ${a.price} Gains${short > 0 ? ', need ' + short + ' more' : ''}`}
                           onClick={() => short > 0 ? announce('Need ' + short + ' more Gains.') : go(buy(a.id), 'Bought ' + a.name + '. It is in your wardrobe.')}>{short > 0 ? 'Need ' + short : 'Buy'}</button>)}
                     </li>);
                 })}</ul></div>))}

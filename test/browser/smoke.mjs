@@ -77,7 +77,7 @@ async function demo(page, problems) {
     .catch(() => problems.push('demo write did not show "Demo: connect Hevy to use this"'));
   // Each nav tab is its own page: click it, then its card must draw.
   for (const [nav, card] of [['lifts', 'history'], ['squad', 'squad'], ['pbs', 'pbs'], ['settings', 'settings'], ['home', 'six']]) {
-    await page.click(`[data-testid=nav-${nav}]`);
+    await page.click(`[data-testid=nav-${nav}]`, { force: true }); // the tab label is pointer-events:none; the bar under it takes the tap
     const ok = await page.waitForFunction((c) => document.querySelector(`[data-testid=card-${c}]`)?.textContent.trim(), card, { timeout: 3000 }).then(() => true, () => false);
     if (!ok) problems.push(`nav ${nav}: card-${card} missing or empty`);
     if (await page.locator('.card-error').count()) problems.push(`nav ${nav}: card error shown`);

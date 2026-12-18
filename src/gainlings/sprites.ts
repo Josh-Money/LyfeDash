@@ -1747,6 +1747,8 @@ const ACC_BY_ID: Record<string, (typeof ACCESSORIES)[number]> = {};
 
 export const types = TYPES.slice();
 export const meta = META;
+/** A Gainling's four shades: '4' highlight, '1' light, '2' mid, '3' dark. */
+export const palette = (id: string): Record<'1' | '2' | '3' | '4', string> => TYPE_PAL[id] as Record<'1' | '2' | '3' | '4', string>;
 export const forms = FORMS.slice();
 export { hasForm, render, renderGym, renderIcon, renderScene };
 export const backgrounds = [

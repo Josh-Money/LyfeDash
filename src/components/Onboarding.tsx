@@ -63,7 +63,7 @@ function Grow({ ctx }: { ctx: Ctx }) {
     if (!limited) setTries((t) => t + 1);
     if (!r.ok) setMsg(limited ? 'Wait a minute and try again.' : errText(r));
   }
-  const counter = synced || !p || p.total === 0 ? 'Reading your history…' : p.total ? <>Reading your history… <span className="font-num text-[.85em]">{p.done}</span> of <span className="font-num text-[.85em]">{p.total}</span> workouts</> : <><span className="font-num text-[.85em]">{p.done}</span> workouts read</>;
+  const counter = synced || !p || p.total === 0 ? 'Reading your history…' : p.total ? <>Reading your history… <span className="font-num">{p.done}</span> of <span className="font-num">{p.total}</span> workouts</> : <><span className="font-num">{p.done}</span> workouts read</>;
   return (
     <>
       <Parade done={synced} />
@@ -199,13 +199,13 @@ function Routines({ ctx }: { ctx: Ctx }) {
     <>
       {!synced ? <p className="muted text-center">Still reading your history. Your routines will be on Home when it is done.</p> : cur ? (
         <>
-          <p className="muted mb-2 text-center" data-testid="routine-progress"><span className="font-num text-[.85em]">{i + 1}</span> of <span className="font-num text-[.85em]">{list.length}</span></p>
+          <p className="muted mb-2 text-center" data-testid="routine-progress"><span className="font-num">{i + 1}</span> of <span className="font-num">{list.length}</span></p>
           {flow.on[cur.p.routine_id] && <p className="mb-2 text-center" data-testid="routine-on">You turned this on. Turn on again to save new ranges, or Not this one to turn it off.</p>}
           <Setup key={cur.p.id} p={cur.p} ctx={ctx} onNo={busy ? () => {} : no} onDone={yes} />
           {err && <p role="alert" className="err text-center">{err}</p>}
         </>
       ) : <p className="muted text-center">No routines done in the last 60 days.</p>}
-      {synced && !more && older.length > 0 && <div className="mt-2 text-center"><button type="button" className="btn" onClick={() => setMore(true)}>Show <span className="font-num text-[.85em]">{older.length}</span> older routine{older.length === 1 ? '' : 's'}</button></div>}
+      {synced && !more && older.length > 0 && <div className="mt-2 text-center"><button type="button" className="btn" onClick={() => setMore(true)}>Show <span className="font-num">{older.length}</span> older routine{older.length === 1 ? '' : 's'}</button></div>}
       <nav className="mt-3 flex items-center justify-between" aria-label="Routines step">
         <button type="button" className={NAV + ' text-ink'} disabled={busy} onClick={back}><Glyph name="left" size={14} />Back</button>
         <button type="button" className={NAV + ' text-muted'} disabled={busy} onClick={finish}>Skip the rest<Glyph name="right" size={14} /></button>
@@ -227,7 +227,7 @@ export function Onboarding({ ctx, preview }: { ctx: Ctx; preview?: boolean }) {
   return (
     <main data-testid="onboarding" data-step={ctx.state.onboarding?.step} className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-3 px-4 py-8">
       {preview && <p className="glass-pill self-center px-3 py-1 text-center text-sm">Preview: nothing is saved. <a className="underline" href="#/settings">Leave preview</a></p>}
-      <p className="chip chip-lime self-center">Step <span className="font-num text-[.85em]">{s.n}</span> of <span className="font-num text-[.85em]">3</span></p>
+      <p className="chip chip-lime self-center">Step <span className="font-num">{s.n}</span> of <span className="font-num">3</span></p>
       <h1 data-bg-text className="font-pixel text-center text-3xl font-normal leading-tight">{pick ? 'Pick your world' : s.title}</h1>
       <section className="card" aria-label={pick ? 'Pick your world' : s.title}>{pick ? <World ctx={ctx} onDone={() => { flow.world = true; setWorld(true); }} /> : s.body(ctx)}</section>
     </main>

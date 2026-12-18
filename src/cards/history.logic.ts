@@ -1,0 +1,41 @@
+// Pure helpers for the Lifts page (Recent sessions).
+import type { HevyExercise, HevySet, HevyWorkout, Routine } from '@/lib/types';
+
+export type Delta = -1 | 0 | 1;
+export interface PlanSet { type: string; weight_kg: number | null; reps: number | null; dw: Delta; dr: Delta }
+
+const working = (s: HevySet) => !!s && s.type !== 'warmup';
+/** Exercises with at least one working set: the ones the Lifts page lists (same rule as the model). */
+export const listed = <E extends Pick<HevyExercise, 'sets'>>(ex: E[] | undefined) => (ex || []).filter((e) => (e.sets || []).some(working));
+const sign = (a: number | null | undefined, b: number | null | undefined): Delta => (a == null || b == null || a === b ? 0 : a > b ? 1 : -1);
+
+/** Workout id -> its routine, for the newest workout of each enabled routine (only that one's targets are the next plan). */
+export function planOwners(workouts: Pick<HevyWorkout, 'id' | 'routine_id' | 'start_time'>[] | undefined, routines: Routine[] | undefined) {
+  const on = new Map((routines || []).filter((r) => r.enabled).map((r) => [r.id, r]));
+  const newest = new Map<string, Pick<HevyWorkout, 'id' | 'start_time'>>();
+  for (const w of workouts || []) {
+    if (!w.routine_id || !on.has(w.routine_id)) continue;
+    const cur = newest.get(w.routine_id);
+    if (!cur || w.start_time > cur.start_time) newest.set(w.routine_id, w);
+  }
+  return new Map([...newest].map(([rid, w]) => [w.id, on.get(rid)!]));
+}
+
+/**
+ * The routine's working-set targets for each exercise of a done workout, each marked against the working set done at the same position
+ * (warm-ups are left out on both sides, as the Lifts page shows only working sets):
+ * dw/dr = +1 went up, -1 went down, 0 the same (or nothing to compare). Exercises match by template, in order of appearance.
+ */
+export function planFor(done: Pick<HevyExercise, 'exercise_template_id' | 'sets'>[], routine: Pick<Routine, 'data'>): (PlanSet[] | null)[] {
+  const pool = new Map<string, HevyExercise[]>();
+  for (const e of routine.data?.exercises || []) pool.set(e.exercise_template_id, [...(pool.get(e.exercise_template_id) || []), e]);
+  return done.map((e) => {
+    const t = pool.get(e.exercise_template_id)?.shift();
+    if (!t) return null;
+    const did = (e.sets || []).filter(working);
+    return (t.sets || []).filter(working).map((s: HevySet, j: number) => {
+      const d = did[j];
+      return { type: s.type, weight_kg: s.weight_kg, reps: s.reps, dw: sign(s.weight_kg, d?.weight_kg), dr: sign(s.reps, d?.reps) };
+    });
+  });
+}
