@@ -439,19 +439,23 @@ export function LiquidGlassTabBar({
     }
   };
 
+  // Each tab is focusable (roving tabindex) and activates on click, Enter or Space, so keyboard and screen-reader
+  // users can pick a tab directly; the arrow keys move between tabs and keep focus on the new one.
+  const tabRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const goTo = (i: number) => { commitTab(i, true); tabRefs.current[i]?.focus(); };
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "ArrowRight") {
       e.preventDefault();
-      commitTab((activeIndex + 1) % items.length, true);
+      goTo((activeIndex + 1) % items.length);
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
-      commitTab((activeIndex - 1 + items.length) % items.length, true);
+      goTo((activeIndex - 1 + items.length) % items.length);
     } else if (e.key === "Home") {
       e.preventDefault();
-      commitTab(0, true);
+      goTo(0);
     } else if (e.key === "End") {
       e.preventDefault();
-      commitTab(items.length - 1, true);
+      goTo(items.length - 1);
     }
   };
 
@@ -463,14 +467,13 @@ export function LiquidGlassTabBar({
         ref={barRef}
         role="tablist"
         aria-label={ariaLabel}
-        tabIndex={0}
         onKeyDown={handleKeyDown}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onContextMenu={(e) => e.preventDefault()}
-        className="relative flex h-[64px] w-full cursor-grab touch-none items-center rounded-full px-[5px] focus-visible:outline-none focus-visible:ring-2 active:cursor-grabbing"
+        className="relative flex h-[64px] w-full cursor-grab touch-none items-center rounded-full px-[5px] active:cursor-grabbing"
         // The blur lives on the bar itself (not the sibling glass layer), so the labels sit inside a glass surface.
         style={{ ["--tw-ring-color" as string]: accent, backdropFilter: "blur(24px) saturate(1.85)", WebkitBackdropFilter: "blur(24px) saturate(1.85)" }}
       >
@@ -519,10 +522,15 @@ export function LiquidGlassTabBar({
             {items.map((item, idx) => (
               <div
                 key={item.id}
+                ref={(el) => { tabRefs.current[idx] = el; }}
                 role="tab"
                 aria-selected={idx === activeIndex}
+                tabIndex={idx === activeIndex ? 0 : -1}
+                onClick={() => commitTab(idx, true)}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); commitTab(idx, true); } }}
                 data-testid={item.testId}
-                className="flex h-full flex-col items-center justify-center gap-[3px] text-zinc-950 dark:text-white"
+                className="flex h-full flex-col items-center justify-center gap-[3px] rounded-full text-zinc-950 outline-none focus-visible:ring-2 dark:text-white"
+                style={{ ["--tw-ring-color" as string]: accent }}
               >
                 <span className="flex items-center justify-center">
                   {item.icon}

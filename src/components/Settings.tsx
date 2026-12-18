@@ -60,7 +60,11 @@ function Ranges({ r, rows, run, say }: { r: Routine; rows: Map<string, { title?:
   async function save() {
     const byIndex: Record<number, { start: number; end: number }> = {};
     for (const [id, x] of Object.entries(v)) {
-      if (x.start === '' && x.end === '') continue;
+      // Saving can't remove a range (the server keeps the stored one), so a range that was set must stay set.
+      if (x.start === '' && x.end === '') {
+        if (init[id]?.start) return say(`${rows.get(id)?.title || 'An exercise'}: a rep range can be changed but not removed`);
+        continue;
+      }
       if (!validRange(x.start, x.end)) return say(`${rows.get(id)?.title || 'An exercise'}: use whole numbers from 1 to 50, start no more than end`);
       (r.data?.exercises || []).forEach((e, i) => { if (e.exercise_template_id === id) byIndex[i] = { start: +x.start, end: +x.end }; });
     }
