@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { fmt } from '@/lib/fmt';
 import { Gainling } from '@/gainlings/Gainling';
 import { GAINLINGS, gainlingsFor } from '@/gainlings/rules';
@@ -37,7 +38,8 @@ function Plan({ sets, tpl }: { sets: PlanSet[]; tpl: Tpl }) {
 export function History({ ctx }: { ctx: Ctx }) {
   const { model, state } = ctx;
   const perHand = Object.fromEntries(model.exercises.map((x) => [x.templateId, x.perHand]));
-  const recent = model.workouts.slice(0, 8);
+  const [count, setCount] = useState(4);
+  const recent = model.workouts.slice(0, count);
   const raw = new Map((state.workouts || []).map((w) => [w.id, w]));
   const owners = planOwners(state.workouts, state.routines);
   // Open the newest session that has a plan (else the newest), so next time's targets are in view.
@@ -66,8 +68,8 @@ export function History({ ctx }: { ctx: Ctx }) {
               </summary>
               <div className="grid gap-2 border-t border-ink/10 p-3">
                 {worked.length > 0 && (
-                  <ul className="flex flex-wrap gap-3" aria-label="Gainlings worked">
-                    {worked.map((g) => <li key={g.id} className="flex items-center gap-1"><Gainling type={g.id} form="toned" still size={40} /><span className="font-pixel text-sm">{g.name}</span></li>)}
+                  <ul className="flex flex-wrap gap-3" aria-label="Mites worked">
+                    {worked.map((g) => <li key={g.id} title={g.name}><Gainling type={g.id} form="toned" still size={40} /><span className="sr-only">{g.name}</span></li>)}
                   </ul>
                 )}
                 {w.exercises.map((x, i) => (
@@ -82,6 +84,7 @@ export function History({ ctx }: { ctx: Ctx }) {
           );
         })}
       </div>
+      {model.workouts.length > count && <div className="mt-3 text-center"><button type="button" className="btn" onClick={() => setCount(count + 10)}>See more</button></div>}
     </section>
   );
 }

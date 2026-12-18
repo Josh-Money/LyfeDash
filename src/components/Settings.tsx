@@ -8,7 +8,7 @@ import { Dialog } from './Dialog';
 import { setGainlingMotion, useGainlingMotion } from '@/gainlings/Gainling';
 import type { Routine, State } from '@/lib/types';
 
-const DISCONNECT = 'Disconnect LyfeDash in Hevy: Profile settings > Apps and AI plugins';
+const DISCONNECT = 'Disconnect Muscle Mites in Hevy: Profile settings > Apps and AI plugins';
 const leave = () => { localStorage.removeItem('ld.session'); location.replace(location.pathname); };
 
 // Exercises of one routine, deduped, with their template (falls back to the routine's own title).
@@ -110,27 +110,24 @@ export function Settings({ ctx }: { ctx: Ctx }) {
   const routines = (state.routines || []).filter((r) => r.enabled);
   const sel = routines.find((r) => r.id === open);
   return (
-    <div className="grid gap-3">
     <section className="card" aria-labelledby="set-h">
       <h2 id="set-h" className="h-pixel">Settings</h2>
       <p className="muted mb-3">{state.user?.username}</p>
       <button type="button" className="btn" onClick={async () => { if (await run(syncNow())) say('Sync started'); }}>Sync now</button>
 
-      </section>
-      <section className="card">
+      <div className="mt-4 border-t border-ink/10 pt-4">
       <h3 className="mb-1">App background</h3>
       <BackgroundPicker />
 
-      </section>
-      <section className="card">
-      <h3 className="mb-1">Gainling animation</h3>
-      <div role="radiogroup" aria-label="Gainling animation" className="mt-1 flex gap-2">
+      </div>
+      <div className="mt-4 border-t border-ink/10 pt-4">
+      <h3 className="mb-1">Mite animation</h3>
+      <div role="radiogroup" aria-label="Mite animation" className="mt-1 flex gap-2">
         {([true, false] as const).map((on) => <button key={String(on)} type="button" role="radio" aria-checked={motion === on} className={'btn ' + (motion === on ? 'btn-primary' : '')} onClick={() => setGainlingMotion(on)}>{on ? 'On' : 'Off'}</button>)}
       </div>
-      <p className="muted mt-1 text-sm">Off keeps every Gainling still. Saved on this device.</p>
 
-      </section>
-      <section className="card">
+      </div>
+      <div className="mt-4 border-t border-ink/10 pt-4">
       <h3 className="mb-1">Your routines</h3>
       <p className="muted mb-1">Pick a routine to change its rep ranges and how much each weight goes up.</p>
       {routines.length ? (
@@ -170,14 +167,14 @@ export function Settings({ ctx }: { ctx: Ctx }) {
       )}
 
       {/* shortcut: temporary, remove with SignupPreview.tsx */}
-      </section>
-      <section className="card">
+      </div>
+      <div className="mt-4 border-t border-ink/10 pt-4">
       <h3 className="mb-1">Sign-up preview</h3>
       <p className="muted mb-1">Walk through the new-user flow with your account. Nothing is saved.</p>
       <a className="btn" href="#/preview">Preview sign-up</a>
 
-      </section>
-      <section className="card">
+      </div>
+      <div className="mt-4 border-t border-ink/10 pt-4">
       <h3 className="mb-1">Account</h3>
       <div className="mt-1 flex flex-wrap gap-2">
         <button type="button" className="btn" onClick={async () => { if (await run(logout())) leave(); }}>Log out</button>
@@ -185,7 +182,7 @@ export function Settings({ ctx }: { ctx: Ctx }) {
       </div>
       {confirm && (
         <div className="mt-3 rounded-[18px] bg-white/45 p-3 dark:bg-white/10">
-          <p>This erases your LyfeDash data (XP, Gainlings, changes). It cannot be undone. Your Hevy account is not touched.</p>
+          <p>This erases your Muscle Mites data (XP, Mites, changes). It cannot be undone. Your Hevy account is not touched.</p>
           <p className="muted my-2">{DISCONNECT}</p>
           <div className="flex gap-2">
             <button type="button" className="btn btn-danger" autoFocus onClick={async () => { if (await run(deleteAccount())) { localStorage.removeItem('ld.session'); setDeleted(true); } }}>Yes, delete everything</button>
@@ -194,7 +191,7 @@ export function Settings({ ctx }: { ctx: Ctx }) {
         </div>
       )}
       <p role="status" className="err mt-3 min-h-5 !font-normal">{msg}</p>
+      </div>
     </section>
-    </div>
   );
 }

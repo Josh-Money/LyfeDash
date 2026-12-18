@@ -174,7 +174,7 @@ async function onboardingFailed(page, problems) {
 async function onboardingReduced(page, problems) {
   await page.waitForSelector('[data-testid=parade-end]', { timeout: 10000 }).catch(() => problems.push('reduced motion: parade should show at once'));
   const t = await text(page);
-  if (!/Your turn\./.test(t) || !/Legend after about a year of steady training\./.test(t)) problems.push('reduced motion: parade lines missing');
+  if (!/Your turn\./.test(t) || !/Dedication truly paid off/.test(t)) problems.push('reduced motion: parade lines missing');
 }
 
 const API = 'http://api.lyfedash.test';

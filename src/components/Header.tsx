@@ -34,14 +34,15 @@ function GainsInfo({ g, onClose }: { g: NonNullable<Props['gains']>; onClose: ()
 }
 
 // Row 1: logo, wordmark, theme dial, Gains pill. Settings lives in the nav.
-// Row 2: demo badge and status line, only when there is something to show.
+// Row 2: demo badge (centred) and status line, only when there is something to show. In demo the Hevy button sits by the title.
 export function Header({ message, demo, connectUrl, gains, theme, setTheme }: Props) {
   const [info, setInfo] = useState(false);
   return (
     <header className="mx-auto w-full max-w-6xl px-4 py-3">
-      <div className="flex items-center gap-3">
-        <Gainling type="back" form="buff" size={44} />
-        <h1 data-bg-text className="font-pixel text-2xl leading-none">LyfeDash</h1>
+      <div className="flex items-center gap-2 min-[401px]:gap-3">
+        <Gainling type="back" form="buff" size={44} className={demo ? "max-[400px]:hidden" : undefined} />
+        <h1 data-bg-text className="font-pixel text-2xl leading-none max-[400px]:text-xl">Muscle Mites</h1>
+        {demo && <HevyLogin href={connectUrl} size="sm" testId="demo-login" />}
         <div className="ml-auto flex items-center gap-2">
           {gains != null && (
             <div className="relative">
@@ -52,10 +53,8 @@ export function Header({ message, demo, connectUrl, gains, theme, setTheme }: Pr
           <DaylightDial size={52} scene={false} value={theme} onChange={setTheme} label="Light theme" style={{ overflow: 'visible' }} />
         </div>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 empty:hidden">
-        {demo && <><span className="chip chip-lime">Demo</span><HevyLogin href={connectUrl} size="sm" testId="demo-login" /></>}
-        <p role="status" aria-live="polite" className="muted min-h-5 flex-1">{message}</p>
-      </div>
+      {demo && <div className="mt-2 flex justify-center"><span className="chip chip-lime">Demo</span></div>}
+      <p role="status" aria-live="polite" className="muted mt-1 text-center empty:hidden">{message}</p>
     </header>
   );
 }

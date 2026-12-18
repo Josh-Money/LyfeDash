@@ -123,8 +123,10 @@ async function incrementalSyncRun(uid: string, deps: Deps = {}): Promise<void> {
     const missed = updated.filter((w) => w.routine_id && !known.has(w.id)).map((w) => ({ workout_id: w.id, hevy_user_id: uid, attempts: 0 }));
     if (missed.length) ok(await d.from('webhook_events').upsert(missed, { onConflict: 'workout_id', ignoreDuplicates: true }), 'queue missed webhooks');
     await upsertWorkouts(d, uid, updated);
-    await insertXp(d, uid, updated.map((w) => w.id));
   }
+  // Every run, even with no new workouts: goal and milestone events are always checked, so a newly added milestone
+  // (or a changed threshold) is backfilled for users already past it. Existing keys are no-ops.
+  await insertXp(d, uid, updated.map((w) => w.id));
   await openSetupForNewRoutines(d, h, uid, routines); // before the save loop: a stored row means "known"
   for (const r of routines) await saveRoutine(d, uid, r);
 

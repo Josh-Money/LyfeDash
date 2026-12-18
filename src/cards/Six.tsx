@@ -67,7 +67,7 @@ function Train({ g, ctx, onClose }: { g: G; ctx: Ctx; onClose: () => void }) {
         <div className="mt-3">
           <p>You don't have a routine for your {label} yet. In Hevy, go to <b>Workout</b>, tap <b>New Routine</b>, and add a few {label} exercises.</p>
           {g.topLifts.length > 0 && <p className="muted mt-2 text-sm">Lifts you've done before: {g.topLifts.map((l) => l.title).join(', ')}</p>}
-          <p className="muted mt-2 text-sm">Once it's saved, LyfeDash picks it up on the next sync.</p>
+          <p className="muted mt-2 text-sm">Once it's saved, Muscle Mites picks it up on the next sync.</p>
         </div>
       )}
       <div className="mt-4 flex gap-2">
@@ -127,7 +127,6 @@ export function Six({ ctx }: { ctx: Ctx }) {
         {ready && !state.workouts?.length && <a className="btn mt-3" href="?demo">See it with sample data</a>}
         {S && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1">
-            <p className="muted"><span className="font-num">{S.streak}</span>-week streak · <span className="font-num">{fmt.int(S.volumeThisWeek)}</span> kg lifted this week</p>
             <a className="btn text-sm" href="#/squad">Shop, wardrobe and weekly goal</a>
           </div>
         )}

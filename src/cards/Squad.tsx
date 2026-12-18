@@ -48,9 +48,7 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
   
   return (
     <div className="grid gap-3" aria-labelledby="sq-h" role="region">
-      <div className="flex items-center justify-between gap-2 px-1">
-        <h2 id="sq-h" data-bg-text className="font-pixel text-3xl leading-tight">Gainlings</h2>
-      </div>
+      <h2 id="sq-h" className="sr-only">Mites</h2>
       {err && !shop && !wardrobe && <p role="alert" className="err px-1">{err}</p>}
       <section className="glass min-w-0 rounded-[32px] p-2" aria-labelledby="sq-name">
         <div className="relative mx-auto aspect-video w-full overflow-hidden rounded-[24px]">
@@ -67,7 +65,7 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
           {g.mood !== 'ok' && <span className={'chip ' + (g.mood === 'tired' ? 'chip-rec' : 'chip-weak')}>{g.mood === 'tired' ? 'Recovering' : 'Weak'}</span>}
           <button type="button" className="btn btn-primary ml-auto min-h-9 text-sm" onClick={() => setWardrobe(true)}><Icon name="wardrobe" size={18} />Dress up</button>
         </div>
-        <p className="muted px-2">{g.label} · <span className="font-num">{xpText(g)}</span>{g.mood === 'tired' ? ' · Recovering: trained ' + agoText(g.lastTrainedAt) : ''}</p>
+        <p className="muted px-2"><span className="font-num">{xpText(g)}</span>{g.mood === 'tired' ? ' · Recovering: trained ' + agoText(g.lastTrainedAt) : ''}</p>
         {g.mood === 'weak' && <p className="px-2 font-semibold">{WEAK_LINE[g.id]}</p>}
         <div className="pb-1.5">
           <Lineup list={G.gainlings} value={dressId} onPick={(id) => { setDressId(id); announce('Dressing ' + G.gainlings.find((x) => x.id === id)?.name + '.'); }} />
@@ -93,12 +91,11 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
         })}</ul>
       </section>
 
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid gap-3">
         <section className="card !rounded-[26px]" aria-labelledby="sq-week">
           <h3 id="sq-week" className="text-sm">This week</h3>
           <div className="flex items-baseline justify-between"><span><b className="font-num text-2xl font-normal">{n}</b>/<span className="font-num">{G.goal}</span> sessions</span><span className="muted">{n >= G.goal ? 'Goal hit' : <><span className="font-num">{G.goal - n}</span> to go</>}</span></div>
-          <div className="my-2 flex gap-1" aria-hidden="true">{Array.from({ length: G.goal }, (_, i) => <i key={i} className={'h-3 flex-1 rounded-full ' + (i < done ? 'bg-lime shadow-[inset_0_-2px_0_#7fc42e]' : 'bg-ink/10')} />)}</div>
-          <div className="flex items-center gap-2" role="group" aria-labelledby="sq-goal">
+          <div className="my-2 flex gap-1" aria-hidden="true">{Array.from({ length: G.goal }, (_, i) => <i key={i} className={'h-3 flex-1 rounded-full ' + (i < done ? 'bg-lime shadow-[inset_0_-2px_0_#7fc42e]' : 'bg-ink/10')} />)}</div>          <div className="flex items-center gap-2" role="group" aria-labelledby="sq-goal">
             <span id="sq-goal" className="mr-auto">Weekly goal</span>
             <button type="button" className="btn size-10 !rounded-full !px-0" aria-label="Lower weekly goal" disabled={shown <= GOAL_MIN} onClick={() => go(setGoal(shown - 1), 'Weekly goal updated. It applies from Monday.')}>−</button>
             <output aria-live="polite" className="font-num w-6 text-center text-lg">{shown}</output>
@@ -129,12 +126,11 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
               </div>
             </div>
             <div className="mt-2 flex justify-center pb-2">
-              <LiquidGlassTabBar ariaLabel="Shop sections" labels="none" value={stab} accent="light-dark(#3f7d0c, #c9f364)"
-                items={(['bg', ...groups.map(([slot]) => slot)] as const).map((k) => ({ id: k, label: k === 'bg' ? 'Backgrounds' : cap(k), icon: <Icon name={SECTION_ICON[k]} size={26} /> }))}
+              <LiquidGlassTabBar ariaLabel="Shop sections" labels="always" value={stab} accent="light-dark(#3f7d0c, #c9f364)"
+                items={(['bg', ...groups.map(([slot]) => slot)] as const).map((k) => ({ id: k, label: k === 'bg' ? 'Scenes' : cap(k), icon: <Icon name={SECTION_ICON[k]} size={26} /> }))}
                 onChange={(id) => setStab(id as 'bg' | Slot)} />
             </div>
           </div>
-          <p className="muted mb-2">Previewing on {g.name}. Pick who to dress on the Squad page.</p>
           {err && <p role="alert" className="err mb-2">{err}</p>}
           <div id="shop-panel" className="min-h-[50dvh]" role="tabpanel" aria-label={stab === 'bg' ? 'Backgrounds' : cap(stab)}>
             {stab === 'bg' && <div>
@@ -187,8 +183,7 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
             </div>
           </div>
           {err && <p role="alert" className="err mb-2">{err}</p>}
-          {!own.length ? <p className="muted">Nothing here yet. What you buy in the Shop lands here for every Gainling to wear.</p> : <div className="grid gap-3">
-            <p className="muted">Dressing {g.name}. One item per slot; owned items can be worn by every Gainling.</p>
+          {!own.length ? <p className="muted">Nothing here yet. What you buy in the Shop lands here for every Mite to wear.</p> : <div className="grid gap-3">
             {own.map(([slot, list]) => (
               <div key={slot}><h4 className="font-semibold">{cap(slot)}</h4>
                 <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{list.map((a) => {

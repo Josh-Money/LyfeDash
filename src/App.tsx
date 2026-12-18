@@ -55,7 +55,7 @@ export default function App() {
     lifts: (c) => [card('history', <History ctx={c} />, true)],
     squad: (c) => c.state.gainlings && c.state.sync?.firstSyncAt
       ? [card('squad', <Squad ctx={c} dressId={dressId} setDressId={setDress} />, true)]
-      : [card('squad', <p className="card muted">Your Gainlings appear after the first sync.</p>, true)],
+      : [card('squad', <p className="card muted">Your Mites appear after the first sync.</p>, true)],
     pbs: (c) => [card('pbs', <Pbs ctx={c} />, true)],
     settings: (c) => [card('settings', <Settings ctx={c} />, true)],
   };

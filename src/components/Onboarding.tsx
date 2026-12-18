@@ -17,11 +17,11 @@ const clamp = (n: number) => Math.max(GOAL_MIN, Math.min(GOAL_MAX, Math.round(n)
 
 // One line of the rule per form; the last two are the Legend teaser and the finish.
 const PARADE = [
-  { form: 'scrawny', name: 'Scrawny', line: 'Everyone starts at level 1. Hit your rep targets to earn XP.' },
-  { form: 'toned', name: 'Toned', line: 'Level 4, after a few weeks of steady training.' },
-  { form: 'buff', name: 'Buff', line: 'Level 6. Beat your personal bests and hit your weekly goal.' },
-  { form: 'swole', name: 'Swole', line: 'Level 9. Months of showing up.' },
-  { form: 'legend', name: '?', line: 'Legend after about a year of steady training.' },
+  { form: 'scrawny', name: 'Scrawny', line: 'Everyone starts at level 1. Progressively overload to earn XP.' },
+  { form: 'toned', name: 'Toned', line: 'Noobie gains are starting to take effect.' },
+  { form: 'buff', name: 'Buff', line: 'Certified gym goer.' },
+  { form: 'swole', name: 'Swole', line: 'Hitting PBs you never thought you would.' },
+  { form: 'legend', name: '?', line: 'Dedication truly paid off…' },
 ] as const;
 
 function Parade({ done }: { done: boolean }) {
@@ -151,16 +151,16 @@ function Explain({ ctx, onDone }: { ctx: Ctx; onDone: () => void }) {
   const row = (w: string, hi?: boolean) => <b className={'font-num rounded-full px-3 py-1.5 text-base font-normal ' + (hi ? 'bg-lime text-onlime shadow-[inset_0_-3px_0_#7fc42e]' : 'glass')}>{w}</b>;
   return (
     <>
-      <p className="text-center text-lg">We coach your Hevy routines. After every workout we nudge weights and reps up (progressive overload) and write them back to your routines in Hevy, so next session is already set.</p>
+      <p className="text-center text-lg">After every workout you log in Hevy, we analyse and progressively overload for you. Written straight into your routines.</p>
       <div className="my-4 flex flex-col items-center gap-1" role="img" aria-label="Bench Press goes from 60 kilos for 8 reps to 62.5 kilos for 8 reps">
         <p className="font-pixel text-lg">Bench Press</p>
         <div className="flex flex-wrap items-center justify-center gap-2" aria-hidden="true">
           {row('60 kg x 8')}<span className="font-pixel text-2xl text-ink">&rarr;</span>{row('62.5 kg x 8', true)}<span className="font-pixel text-2xl">&uarr;</span>
         </div>
       </div>
-      <div className="text-center"><button type="button" className="btn btn-primary" onClick={onDone}>Got it</button></div>
-      <nav className="mt-3 flex items-center" aria-label="Explainer step">
+      <nav className="mt-3 flex items-center justify-between" aria-label="Explainer step">
         <button type="button" className={NAV + ' text-ink'} onClick={() => ctx.act(onboardingStep('goal'))}><Glyph name="left" size={14} />Back</button>
+        <button type="button" className="btn btn-primary" onClick={onDone}>Got it</button>
       </nav>
     </>
   );
@@ -215,7 +215,7 @@ function Routines({ ctx }: { ctx: Ctx }) {
 }
 
 const STEPS: Record<string, { n: number; title: string; body: (ctx: Ctx) => ReactNode }> = {
-  grow: { n: 1, title: 'How they grow', body: (ctx) => <Grow ctx={ctx} /> },
+  grow: { n: 1, title: 'Growth cycle', body: (ctx) => <Grow ctx={ctx} /> },
   goal: { n: 2, title: 'Weekly goal', body: (ctx) => <Goal ctx={ctx} /> },
   routines: { n: 3, title: 'Your routines', body: (ctx) => <Routines ctx={ctx} /> },
 };
