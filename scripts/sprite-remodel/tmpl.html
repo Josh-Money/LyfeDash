@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mite forms remodel</title>
+<meta name="claude:search" content="A pixel-art mockup sheet of six muscle creatures, each drawn at five growth forms from scrawny to legend. Toggle between the old and new drawings and between happy, tired and dressed-up looks to compare silhouettes. It works like a character sprite sheet for a game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Space+Grotesk:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f0ff,#14102b);--card:light-dark(#ffffff,#1f1a3d);--tile:light-dark(#e6e1fb,#2a2450);--ink:light-dark(#14102b,#f3f0ff);--mute:light-dark(#4a4470,#b9b2e6);--lime:#c9f364;--line:light-dark(#d4cdf5,#3a3368)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Space Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:24px 16px 48px}
+h1,h2{font-family:"Pixelify Sans",system-ui,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,6vw,48px)}
+header p{color:var(--mute);max-width:66ch;margin:10px 0 0}
+.bar{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin:22px 0 18px;position:sticky;top:0;background:var(--bg);padding:10px 0;z-index:2}
+.seg{display:inline-flex;border:2px solid var(--ink);border-radius:10px;overflow:hidden}
+.seg button{font:600 15px "Space Grotesk",sans-serif;min-height:44px;padding:0 16px;border:0;background:transparent;color:var(--ink);cursor:pointer}
+.seg button+button{border-left:2px solid var(--ink)}
+.seg button[aria-pressed=true]{background:var(--lime);color:#14102b}
+button:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+.lab{font-size:14px;color:var(--mute)}
+.sheet{display:grid;gap:14px}
+.mite{background:var(--card);border-radius:16px;padding:14px;display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;align-items:center}
+.who h2{font-size:24px}
+.who p{margin:6px 0 0;font-size:14px;color:var(--mute)}
+.forms{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+figure{margin:0;text-align:center}
+canvas{width:100%;aspect-ratio:1;background:var(--tile);border-radius:10px;image-rendering:pixelated;display:block}
+figcaption{font-size:13px;color:var(--mute);margin-top:4px}
+.why{margin-top:28px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+.why div{background:var(--card);border-radius:16px;padding:16px}
+.why h2{font-size:20px;margin-bottom:6px}
+.why p{margin:0;color:var(--mute);font-size:15px}
+@media(max-width:700px){.mite{grid-template-columns:1fr}.forms{gap:4px}figcaption{font-size:12px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Mite forms remodel</h1>
+<p>All six Mites at every form, version 5: new scrawny and toned forms, the current buff art, and the current swole art with a pose for each Mite. Faces, moods and accessories are drawn by the app's own sprite engine.</p>
+</header>
+<div class="bar">
+<div class="seg" id="ver" role="group" aria-label="Drawing"><button data-v="after" aria-pressed="true">New</button><button data-v="before" aria-pressed="false">Current</button></div>
+<div class="seg" id="mood" role="group" aria-label="Look"><button data-v="happy" aria-pressed="true">Happy</button><button data-v="tired" aria-pressed="false">Tired</button><button data-v="dressed" aria-pressed="false">Dressed</button></div>
+<span class="lab">Dressed = snapback, gold chain, dumbbell and cape</span>
+</div>
+<section class="sheet" id="sheet"></section>
+<section class="why">
+<div><h2>Scrawny and toned are new</h2><p>Each Mite keeps its signature but reads as weedy: Boulder has small, droopy shoulder balls on a thin body; Guns tries a noodle-arm flex; Quadzilla has chicken legs with knobbly knees; Chesty's ribs show; Abby has one faint pair of abs.</p></div>
+<div><h2>Buff is the current art</h2><p>Unchanged from the app today.</p></div>
+<div><h2>Swole is the current art plus a pose</h2><p>Chesty curls its fists in at the bottom of the heart. Wingman puts fists on the waist with elbows wide. Boulder puts its fists on its hips with elbows out. Quadzilla's thighs get wider and its tiny arms flex. Abby puts its hands behind its head. Guns already had its flex.</p></div>
+<div><h2>Legend is built from swole</h2><p>The new swole with the lime aura, plus the big crown and gold necklace from the current legends. The favicon gets rebuilt from the new Wingman once this is approved.</p></div>
+</section>
+</main>
+<script>
+{
+const D=/*DATA*/, P=/*PAL*/;
+const M=[['chest','Chesty','Heart-shaped pecs'],['back','Wingman','V-taper and lat wings'],['shoulders','Boulder','Round delt boulders'],['arms','Guns','Flexing biceps'],['legs','Quadzilla','Huge quads'],['core','Abby','Ab grid, one more pair per form']];
+const F=['scrawny','toned','buff','swole','legend'];
+let ver='after',mood='happy';
+const sheet=document.getElementById('sheet');
+sheet.innerHTML=M.map(([t,n,s])=>`<article class="mite"><div class="who"><h2>${n}</h2><p>${s}</p></div><div class="forms">${F.map(f=>`<figure><canvas width="32" height="32" data-t="${t}" data-f="${f}" role="img" aria-label="${n}, ${f}"></canvas><figcaption>${f[0].toUpperCase()+f.slice(1)}</figcaption></figure>`).join('')}</div></article>`).join('');
+const draw=()=>{for(const c of sheet.querySelectorAll('canvas')){const s=D[ver][c.dataset.t][c.dataset.f][mood],x=c.getContext('2d');x.clearRect(0,0,32,32);for(let i=0;i<1024;i++){const k=s[i];if(k===' ')continue;x.fillStyle=P[k];x.fillRect(i%32,i/32|0,1,1)}}};
+const seg=(id,set)=>{const g=document.getElementById(id);g.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;for(const o of g.children)o.setAttribute('aria-pressed',o===b);set(b.dataset.v);draw()})};
+seg('ver',v=>ver=v);seg('mood',v=>mood=v);
+draw();
+}
+</script>
+</body>
+</html>

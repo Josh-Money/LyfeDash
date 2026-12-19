@@ -37,6 +37,7 @@ export const useGainlingMotion = () => useSyncExternalStore((cb) => { motionSubs
 // The widest form the type really has (legend and the like fall back down the ladder).
 function safeForm(type: string, form: string) {
   const all: string[] = forms;
+  if (form === 'preload' && hasForm(type, form)) return form; // boot-screen-only art, outside the growth ladder
   for (let i = all.indexOf(form); i >= 0; i--) if (hasForm(type, all[i])) return all[i];
   return 'scrawny';
 }
