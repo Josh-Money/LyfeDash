@@ -1,5 +1,6 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { Boundary } from '@/cards/Boundary';
+import { Celebrate, useCelebrations } from '@/cards/Celebrate';
 import { Logged, useUnseen } from '@/cards/Logged';
 import { Changes } from '@/cards/Changes';
 import { History } from '@/cards/History';
@@ -62,6 +63,7 @@ export default function App() {
 
   const live = ready && !L.demo && !signedOut && state?.onboarding?.done !== false && !!state?.sync?.firstSyncAt;
   const [logged, closeLogged] = useUnseen(ctx, live);
+  const [queue, nextCelebration] = useCelebrations(ctx, live);
 
   if (!ready) return <><Backdrop /><Preloader /></>;
 
@@ -73,7 +75,8 @@ export default function App() {
     <div id="top">
       <Backdrop />
       {ctx && live && logged.length > 0 && route.page !== 'privacy' && <Logged ctx={ctx} workouts={logged} onClose={closeLogged} />}
-      <Header message={message} demo={L.demo} connectUrl={L.connectUrl} gains={state?.gainlings?.gains} theme={theme} setTheme={setTheme} />
+      {ctx && live && logged.length === 0 && queue.length > 0 && route.page !== 'privacy' && <Celebrate ctx={ctx} item={queue[0]} onClose={nextCelebration} />}
+      <Header message={message} demo={L.demo} connectUrl={L.connectUrl} gains={state?.gainlings?.gains} streak={state?.gainlings ? { weeks: state.gainlings.streak } : undefined} theme={theme} setTheme={setTheme} />
       {route.page === 'privacy' ? <Privacy /> : signedOut ? <Welcome connectUrl={L.connectUrl} message={status.message} /> : (
         <>
           {ctx && <BottomNav page={route.page} />}

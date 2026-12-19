@@ -1,8 +1,9 @@
 // CONTRACT "sync (cron)". Deps are injectable for tests; the public signatures take only the uid.
 import { db, type Db, ok } from './db.ts';
 import { hevy, Reauth } from './hevy.ts';
-import { allRows, ensureTemplates, insertXp, loadTemplates, loadWorkouts, openSetupForNewRoutines, saveRoutine, upsertWorkouts, type Hevy } from './store.ts';
-import { undoChange, writeRoutine } from './routine_write.ts';
+import { allRows, ensureTemplates, expectedEvents, insertXp, loadTemplates, loadWorkouts, openSetupForNewRoutines, saveRoutine, upsertWorkouts, type Hevy } from './store.ts';
+import { Busy, undoChange, writeRoutine } from './routine_write.ts';
+import { BACKGROUNDS, CATALOG } from './engine/xp.mjs';
 import { inferRange, newExercises, setupCard } from './engine/ranges.mjs';
 
 export type Deps = {
@@ -87,6 +88,34 @@ async function fullSyncRun(uid: string, deps: Deps = {}): Promise<void> {
   await setUser(d, uid, { events_since: newest, first_sync_at: u?.first_sync_at ?? t, last_sync_at: t, ...NO_PROGRESS });
 }
 
+// Goal and milestone rewards have no workout_id, so after a delete drop the ones the remaining workouts no longer earn.
+// Then, if Gains went negative, take back bought items newest first (and unequip them) until the balance is >= 0.
+async function revertRewards(d: Db, uid: string) {
+  const keep = new Set((await expectedEvents(d, uid, null)).map((e) => e.key));
+  const stale = (await allRows(d, 'xp_events', 'key, kind', uid, 'key')).filter((e) => (e.kind === 'goal' || e.kind === 'milestone') && !keep.has(e.key)).map((e) => e.key);
+  if (stale.length) ok(await d.from('xp_events').delete().eq('hevy_user_id', uid).in('key', stale), 'delete stale xp');
+  const gains = (await allRows(d, 'xp_events', 'key, gains', uid, 'key')).reduce((s, e) => s + (e.gains ?? 0), 0);
+  const price = Object.fromEntries([...CATALOG, ...BACKGROUNDS].map((c: any) => [c.id, c.price as number]));
+  for (let i = 0; i < 3; i++) {
+    const read = ok(await d.from('users').select('cosmetics').eq('hevy_user_id', uid).maybeSingle(), 'read cosmetics')?.cosmetics;
+    const owned: string[] = [...(read?.owned ?? [])];
+    let balance = gains - owned.reduce((s, id) => s + (price[id] ?? 0), 0);
+    const removed = new Set<string>();
+    for (let j = owned.length - 1; j >= 0 && balance < 0; j--) {
+      if (!price[owned[j]]) continue;
+      balance += price[owned[j]];
+      removed.add(owned[j]);
+    }
+    if (!removed.size) return;
+    const equipped = Object.fromEntries(Object.entries(read.equipped ?? {}).map(([g, eq]) => [g, Object.fromEntries(Object.entries(eq as Record<string, string>).filter(([, id]) => !removed.has(id)))]));
+    const cos = { ...read, owned: owned.filter((id) => !removed.has(id)), equipped };
+    // compare-and-set on the cosmetics read, like the shop: a concurrent buy or equip misses the write and we retry
+    const won = ok(await d.from('users').update({ cosmetics: cos }).eq('hevy_user_id', uid).eq('cosmetics', JSON.stringify(read)).select('hevy_user_id'), 'write cosmetics') as any[];
+    if (won?.length) return;
+  }
+  throw new Busy('cosmetics busy');
+}
+
 // A deleted workout takes back what it caused: routine writes (newest first), open cards, hit/pb XP. Idempotent; Busy/RateLimited propagate so events_since stays put.
 async function undoDeleted(d: Db, h: Hevy, uid: string, ids: string[], write: Deps['write'], now: () => Date) {
   const cs = ok(await d.from('changes').select('*').eq('hevy_user_id', uid).in('workout_id', ids).is('undone_at', null).order('created_at', { ascending: false }), 'read changes') as any[];
@@ -95,6 +124,7 @@ async function undoDeleted(d: Db, h: Hevy, uid: string, ids: string[], write: De
   const gone = ok(await d.from('xp_events').delete().eq('hevy_user_id', uid).in('workout_id', ids).select('kind'), 'delete xp') as any[];
   // A first-session bonus moves to the Gainling's next qualifying workout; a full pass re-emits it (keys make the rest no-ops).
   if (gone?.some((e) => e.kind === 'first')) await insertXp(d, uid, null);
+  await revertRewards(d, uid);
 }
 
 // Workout events since events_since, routines, new_exercise prompts. Sets sync_started_at / last_sync_at.
