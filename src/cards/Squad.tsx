@@ -12,6 +12,15 @@ import { errText, type Ctx } from './ctx';
 import { num, pct, stripesOf, viewForm, xpText } from './six.logic';
 import type { GainlingId, Slot } from '@/lib/types';
 
+// Mirrors the XP rules in supabase/functions/_shared/engine/xp.mjs (HIT_PRIMARY, HIT_SECONDARY, PB_XP, FIRST_XP, GOAL_XP).
+const XP_RULES = [
+  ['Beat your last session on an exercise: its main muscle’s Mite', '+1'],
+  ['…and each Mite it works as a secondary muscle', '+½'],
+  ['New PB: the main muscle’s Mite', '+2'],
+  ['A Mite’s first session', '+3'],
+  ['Hit your weekly goal: every Mite', '+3'],
+] as const;
+
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const SECTION_ICON: Record<'bg' | Slot, IconName> = { bg: 'scene', head: 'cap', face: 'shades', neck: 'necklace', hands: 'shaker', back: 'cape' };
 
@@ -25,7 +34,7 @@ function Scene({ id, big, className }: { id: string; big?: boolean; className?: 
 export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: GainlingId; setDressId: (id: GainlingId) => void }) {
   const G = ctx.state.gainlings;
   // #/squad/shop (the Gains pill's "Spend in the Shop") opens the shop; closing it drops that from the address.
-  const [shop, setShopState] = useState(() => location.hash === '#/squad/shop'), [wardrobe, setWardrobe] = useState(false);
+  const [shop, setShopState] = useState(() => location.hash === '#/squad/shop'), [wardrobe, setWardrobe] = useState(false), [xpHelp, setXpHelp] = useState(false);
   const [stab, setStab] = useState<'bg' | Slot>('bg');
   const setShop = (on: boolean) => { setShopState(on); if (!on && location.hash === '#/squad/shop') history.replaceState(null, '', '#/squad'); };
   useEffect(() => {
@@ -67,7 +76,7 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
           </span>
           <span className={'chip ' + (g.mood === 'tired' ? 'chip-rec' : g.mood === 'weak' ? 'chip-weak' : 'chip-lime')}>{g.mood === 'tired' ? 'Recovering' : g.mood === 'weak' ? 'Weak' : 'Ready'}</span>
         </div>
-        <p className="muted truncate px-2"><span className="font-num">{xpText(g)}</span></p>
+        <p className="muted flex items-center gap-2 px-2"><span className="font-num truncate">{xpText(g)}</span><button type="button" className="shrink-0 text-xs font-semibold underline" onClick={() => setXpHelp(true)}>How XP works</button></p>
         {/* Reserved two lines so the card is the same height in every mood. */}
         <p className={'min-h-[3.25rem] px-2 ' + (g.mood === 'weak' ? 'font-semibold' : 'muted')}>{g.mood === 'weak' ? WEAK_LINE[g.id] : g.mood === 'tired' ? 'Recovering: trained ' + agoText(g.lastTrainedAt) : ''}</p>
         <div className="pb-1.5">
@@ -174,6 +183,17 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
                 })}</ul></div>))}
           </div>
           <div className="sr-only" role="status" aria-live="polite">{live}</div>
+        </Dialog>
+      )}
+      {xpHelp && (
+        <Dialog label="sq-xp-h" onClose={() => setXpHelp(false)}>
+          <h2 id="sq-xp-h" className="h-pixel !mb-1 !text-2xl">How Mites earn XP</h2>
+          <p className="text-sm">XP comes from each exercise, not the workout as a whole. A Mite grows from the exercises that train its muscles.</p>
+          <ul className="mt-2 flex flex-col text-sm">{XP_RULES.map(([what, xp]) => (
+            <li key={what} className="flex items-baseline justify-between gap-3 border-t border-ink/10 py-2 first:border-0"><span>{what}</span><span className="font-num shrink-0 font-semibold">{xp}</span></li>
+          ))}</ul>
+          <p className="muted mt-1 text-xs">Beating your last session means a heavier top set, or the same top weight for more reps (bodyweight moves: more total reps). An exercise's first-ever session has nothing to beat, so it starts earning next time. New forms at LV 4, 6 and 9.</p>
+          <div className="mt-3 flex justify-end"><button type="button" className="btn btn-primary px-6" onClick={() => setXpHelp(false)}>Got it</button></div>
         </Dialog>
       )}
       {wardrobe && (
