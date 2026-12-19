@@ -34,6 +34,7 @@ function messageFor(status: number, error: string | undefined, path: string) {
   if (error === 'rate_limited') return MESSAGES[429];
   if (error === 'too_soon') return 'Synced a moment ago. Try again in a minute';
   if (error === 'conflicting_ranges') return 'The same exercise is in this routine twice. Give both rows the same range';
+  if (status === 409 && /\/redo$/.test(path)) return 'Nothing to redo: the routine changed in Hevy';
   if (status === 409 && /\/undo$/.test(path)) return 'Nothing to undo: the routine changed in Hevy';
   if (status === 409) return 'That is not possible right now';
   return MESSAGES[status] || 'Something went wrong. Try again';
@@ -169,6 +170,7 @@ function endSession(p: Promise<State>) {
 export const setupRoutine = (id: string, body: unknown) => act('POST', '/api/routines/' + seg(id) + '/setup', body);
 export const answerPrompt = (id: string, body: unknown) => act('POST', '/api/prompts/' + seg(id), body);
 export const undo = (id: string) => act('POST', '/api/changes/' + seg(id) + '/undo', {});
+export const redo = (id: string) => act('POST', '/api/changes/' + seg(id) + '/redo', {});
 export const setJump = (tid: string, kg: number | null) => act('POST', '/api/exercises/' + seg(tid), { jump_kg: kg });
 export const setGoal = (n: number, immediate?: boolean) => act('PUT', '/api/goal', immediate ? { goal: n, immediate: true } : { goal: n });
 export const onboardingStep = (step: 'grow' | 'goal' | 'routines') => act('POST', '/api/onboarding', { step });

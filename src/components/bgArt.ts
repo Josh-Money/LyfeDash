@@ -8,6 +8,11 @@ export const THUMB = { cols: 100, rows: 52 }; // landscape picker tiles: bottom-
 export type Rect = [x: number, y: number, w: number, h: number, c: string];
 export type Art = { sky: string; rects: Rect[]; decor: Rect[]; cols: number; rows: number }; // decor = stars, clouds, bubbles, windows: kept out of the header band, drawn last, marked data-decor
 export const TOP = 19; // rows (152px) of header band with no decor
+// A dithered row: base colour, with colour c in the columns whose bit is set in a 4-column mask, as an SVG pattern fill (Backdrop defines it).
+// One rect per row instead of one per cell keeps the rect count low. The id spells out the content, so equal ids mean equal patterns.
+export const dither = (c: string, base: string, mask: number) => `url(#dz-${c.slice(1)}-${base.slice(1)}-${mask.toString(16)})`;
+export const DITHER = /^url\(#dz-([0-9a-f]{6})-([0-9a-f]{6})-([0-9a-f])\)$/i;
+const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]; // 4x4 ordered dither thresholds
 
 function grid(W: number, H: number) {
   const cells = new Map<number, string>(); // later writes win, so layers stack back to front
@@ -35,7 +40,8 @@ function grid(W: number, H: number) {
     }
     return out;
   };
-  return { set, dec, rect, ell, rects };
+  const get = (x: number, y: number) => cells.get(y * W + x);
+  return { set, dec, rect, ell, rects, get };
 }
 
 
@@ -50,7 +56,30 @@ function make(id: BgId, dark: boolean, W: number, H: number): Art {
   const stars = (n: number, c: string, maxY = 60) => { for (let i = 0, m = Math.round(n * area); i < m; i++) g.dec(Math.floor(rnd() * W), TOP + Math.floor(rnd() * Math.max(1, b(maxY) - TOP)), c); };
   const peak = (cx: number, top: number, base: number, c: string, snow: string) => { for (let y = top; y < base; y += 2) { const half = y - top; for (let x = cx - half; x <= cx + half; x += 2) g.rect(x, y, 2, 2, snow && y < top + 4 ? snow : c); } };
   const cactus = (x: number) => (c: string) => { g.rect(x, b(64), 2, 16, c); g.rect(x - 3, b(68), 3, 2, c); g.rect(x - 3, b(63), 1, 5, c); g.rect(x + 2, b(70), 3, 2, c); g.rect(x + 4, b(66), 1, 4, c); };
-  const stage = (dayBands: string, nightBands: string) => d ? nightBands : dayBands;
+  // A banded sky drawn in cells: each band is [colour, bottom edge as a fraction of the height]. Each edge fades over up to 12 rows
+  // with a 4x4 ordered (Bayer) dither, so bands blend while staying pixel-made. Returns the top colour as the CSS fallback.
+  const stage = (day: [string, number][], night: [string, number][]) => {
+    // Put a half-way colour across each edge, so every dithered step is a small one.
+    const mix = (p: string, q: string) => '#' + [1, 3, 5].map((i) => Math.round((parseInt(p.slice(i, i + 2), 16) + parseInt(q.slice(i, i + 2), 16)) / 2).toString(16).padStart(2, '0')).join('');
+    const src = d ? night : day, list: [string, number][] = [];
+    src.forEach(([c, e], k) => {
+      if (k + 1 === src.length) return list.push([c, e]);
+      const w = Math.min(.06, (e - (k ? src[k - 1][1] : 0)) / 3, (src[k + 1][1] - e) / 3);
+      list.push([c, e - w], [mix(c, src[k + 1][0]), e + w]);
+    });
+    const edge = list.map(([, e]) => Math.round(H * e));
+    list.forEach(([c], k) => g.rect(0, k ? edge[k - 1] : 0, W, edge[k] - (k ? edge[k - 1] : 0), c));
+    for (let k = 0; k + 1 < list.length; k++) {
+      const yb = edge[k], half = Math.max(1, Math.min(6, Math.floor((yb - (k ? edge[k - 1] : 0)) / 2), Math.floor((edge[k + 1] - yb) / 2)));
+      for (let y = yb - half; y < yb + half; y++) {
+        const t = (y - (yb - half) + .5) / (2 * half) * 16; // share of the lower colour on this row, out of 16
+        let mask = 0;
+        for (let x = 0; x < 4; x++) if (BAYER[((y % 4) + 4) % 4][x] < t) mask |= 1 << x;
+        g.rect(0, y, W, 1, mask === 15 ? list[k + 1][0] : mask === 0 ? list[k][0] : dither(list[k + 1][0], list[k][0], mask));
+      }
+    }
+    return list[0][0];
+  };
   const mounds = (back: string, front: string, cy: number, ry: [number, number]) => { // overlapping domes tiled across the width, back row first
     for (const par of [0, 1]) for (let i = par; i < n22 + 1; i += 2) g.ell((i - .5 * par) * W / n22 + W / n22 / 2, cy, W / n22 * 1.1, ry[par], par ? front : back);
   };
@@ -65,12 +94,28 @@ function make(id: BgId, dark: boolean, W: number, H: number): Art {
       return out(d ? '#1b1446' : '#8fd8ff');
     }
     case 'city': {
+      // Sunset: purple up high, warming to the horizon behind the skyline.
+      const sky = stage([['#9b7cf0', .24], ['#c98aff', .44], ['#ff9e8a', .62], ['#ffcf8a', 1]], [['#120c33', .3], ['#1d1447', .52], ['#2a1c5e', .7], ['#3a2470', 1]]);
       if (d) stars(30, 'rgba(255,255,255,.7)');
-      g.ell(Math.round(W * (d ? .14 : .19)), b(d ? 61 : 62), d ? 3.3 : 4.5, d ? 3.3 : 4.5, d ? '#f4f1d0' : '#fff1b0'); // low, behind the skyline, away from the text
-      const wins: [number, number][] = [];
-      for (let x = 0; x < W;) { const w = 3 + Math.floor(rnd() * 4), h = 14 + Math.floor(rnd() * 26); g.rect(x, H - h, w, h, d ? '#0d0a24' : '#3b2a6b'); for (let y = H - h + 2; y < H - 2; y += 3) for (let i = x + 1; i < x + w - 1; i += 2) if (rnd() > .45) wins.push([i, y]); x += w + 1; }
-      wins.forEach(([x, y]) => g.dec(x, y, d ? '#ffd23f' : '#ffe27a'));
-      return out(stage('linear-gradient(#ffcf8a 0 26%, #ff9e7a 26% 46%, #c77dff 46% 66%, #6a4bd8 66%)', 'linear-gradient(#120c33 0 30%, #1d1447 30% 52%, #2a1c5e 52% 70%, #3a2470 70%)'));
+      // Three rows of towers, far to near. Far ones take a colour close to the sky so the skyline melts into it;
+      // each tower's top is checkerboard-dithered against the sky, so the blend stays pixel-made.
+      const wins: [number, number, string, string][] = [];
+      const layer = (c: string, haze: string, hMin: number, hRange: number, wMin: number, gap: number, lit: number, win: string) => {
+        for (let x = -Math.floor(rnd() * 4); x < W;) {
+          const w = wMin + Math.floor(rnd() * 4), h = hMin + Math.floor(rnd() * hRange), top = H - h;
+          g.rect(x, top, w, h, c);
+          if (w >= 5 && rnd() > .5) { g.rect(x + 1, top - 3, w - 2, 3, c); if (rnd() > .5) g.rect(x + Math.floor(w / 2), top - 6, 1, 3, c); } // setback, sometimes an antenna
+          for (let i = 0; i < w; i++) { g.set(x + i, top, (x + i) % 2 ? haze : c); if (!((x + i) % 2)) g.set(x + i, top - 1, haze); } // dithered roofline
+          for (let y = top + 2; y < H - 2; y += 3) for (let i = x + 1; i < x + w - 1; i += 2) if (rnd() < lit) wins.push([i, y, win, c]);
+          x += w + gap;
+        }
+      };
+      layer(d ? '#241a52' : '#9a72e6', d ? '#1d1447' : '#b48af0', 30, 22, 4, 0, .12, d ? 'rgba(255,210,63,.45)' : 'rgba(255,240,190,.55)');
+      g.ell(Math.round(W * (d ? .14 : .19)), b(d ? 49 : 50), d ? 3.3 : 4.5, d ? 3.3 : 4.5, d ? '#f4f1d0' : '#fff1b0'); // low sun, in front of the far towers and behind the rest, away from the text
+      layer(d ? '#170f3c' : '#6b48c4', d ? '#241a52' : '#8460d8', 20, 16, 3, 1, .3, d ? 'rgba(255,210,63,.75)' : 'rgba(255,230,140,.75)');
+      layer(d ? '#0d0a24' : '#3b2a6b', d ? '#170f3c' : '#553a98', 9, 12, 4, 1, .5, d ? '#ffd23f' : '#ffe27a');
+      wins.forEach(([x, y, c, wall]) => { if (g.get(x, y) === wall) g.dec(x, y, c); }); // only where its own tower still shows
+      return out(sky);
     }
     case 'mountains': {
       if (d) stars(36, 'rgba(255,255,255,.75)', 30);
@@ -81,18 +126,20 @@ function make(id: BgId, dark: boolean, W: number, H: number): Art {
       return out(d ? '#1c2550' : '#a8e4ff');
     }
     case 'underwater': {
+      const sky = stage([['#7ee6ff', .28], ['#3fc3ea', .6], ['#2297d6', 1]], [['#0d4f7a', .28], ['#093a5e', .6], ['#062742', 1]]);
       for (let i = 0, m = Math.round(22 * area); i < m; i++) g.dec(Math.floor(rnd() * W), TOP + Math.floor(rnd() * (H - 10 - TOP)), d ? 'rgba(255,255,255,.3)' : 'rgba(255,255,255,.65)');
       if (d) stars(26, '#6fe8ff', 60);
       for (let k = 0, n = Math.max(4, Math.round(W / 11)); k < n; k++) { const x = Math.floor((k + .5) * W / n + (rnd() - .5) * 3); for (let y = H - (12 + (k % 4) * 3); y < H - 4; y++) g.set(x + ((y >> 2) % 2), y, d ? '#1b7a3a' : '#2fb34a'); }
       g.rect(0, H - 5, W, 5, d ? '#7a6a42' : '#ffe08a');
-      return out(stage('linear-gradient(#7ee6ff 0 28%, #3fc3ea 28% 60%, #2297d6 60%)', 'linear-gradient(#0d4f7a 0 28%, #093a5e 28% 60%, #062742 60%)'));
+      return out(sky);
     }
     case 'desert': {
+      const sky = stage([['#ffb36b', .3], ['#ffd08a', .7], ['#f6c27a', 1]], [['#1e1440', .3], ['#3a2466', .7], ['#5a3577', 1]]);
       if (d) stars(40, 'rgba(255,255,255,.75)', 40);
       g.ell(W * .28, b(54), d ? 4 : 5.5, d ? 4 : 5.5, d ? '#f4f1d0' : '#fff27a');
       mounds(d ? '#4a2f5f' : '#f0b45c', d ? '#3d2752' : '#e8a14a', H, [20, 18]);
       for (let x0 = 0; x0 + 44 <= Math.max(W, 44); x0 += 44) { cactus(x0 + 8)(d ? '#1f5a36' : '#2f9e4a'); g.rect(x0 + 34, b(72), 2, 10, d ? '#1f5a36' : '#2f9e4a'); }
-      return out(stage('linear-gradient(#ffb36b 0 30%, #ffd08a 30% 70%, #f6c27a 70%)', 'linear-gradient(#1e1440 0 30%, #3a2466 30% 70%, #5a3577 70%)'));
+      return out(sky);
     }
     case 'gym': {
       const gy = H - 12, wall = d ? '#1a1445' : '#ffe9cf', metal = d ? '#8a90b0' : '#4b4f63', plate = d ? '#ff6b7a' : '#e5484d';

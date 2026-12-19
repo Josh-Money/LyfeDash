@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { listed, planFor, planOwners, rangesOf } from '../src/cards/history.logic.ts';
+import { actionFor, changeFor, listed, planFor, planOwners, rangesOf } from '../src/cards/history.logic.ts';
 
 const set = (w, r, type = 'normal') => ({ type, weight_kg: w, reps: r });
 const ex = (t, sets) => ({ exercise_template_id: t, title: t, sets });
@@ -48,4 +48,17 @@ test('rangesOf gives each exercise its range from the first working set that has
   ] } };
   assert.deepEqual([...rangesOf(r)], [['a', '8–12'], ['c', '5']]);
   assert.equal(rangesOf(undefined).size, 0);
+});
+
+test('changeFor finds the newest non-undo write for the exercise in that workout; actionFor picks Undo or Redo', () => {
+  const c = (id, at, extra = {}) => ({ id, workout_id: 'w1', kind: 'target', created_at: at, undone_at: null, diff: [{ templateId: 'bench' }], ...extra });
+  const list = [c('old', '2026-12-01T10:00:00Z'), c('new', '2026-12-01T10:05:00Z', { undone_at: 'x' }), c('u', '2026-12-01T10:09:00Z', { kind: 'undo' }),
+    c('other', '2026-12-01T10:07:00Z', { workout_id: 'w2' }), c('dip', '2026-12-01T10:08:00Z', { diff: [{ templateId: 'dip' }] })];
+  assert.equal(changeFor(list, 'w1', 'bench').id, 'new');
+  assert.equal(changeFor(list, 'w1', 'curl'), undefined);
+  assert.equal(actionFor(list[1]), 'redo');
+  assert.equal(actionFor(list[0]), 'undo');
+  assert.equal(actionFor({ kind: 'hold', diff: [{}] }), null);
+  assert.equal(actionFor({ kind: 'target', diff: [] }), null);
+  assert.equal(actionFor(undefined), null);
 });

@@ -5,9 +5,9 @@ import { useState } from 'react';
 // If the badge can't load (offline, site down), a plain "Connect Hevy" button stands in.
 const BADGE = 'https://developers.hevy.com/badges/works-with-hevy-';
 
-export function HevyLogin({ href, size = 'md', testId }: { href: string; size?: 'sm' | 'md' | 'lg' | 'xl'; testId?: string }) {
+export function HevyLogin({ href, size = 'md', testId }: { href: string; size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'; testId?: string }) {
   const [failed, setFailed] = useState(false);
-  const h = { sm: 36, md: 44, lg: 56, xl: 72 }[size], w = Math.round(h * 132 / 52);
+  const h = { xs: 30, sm: 36, md: 44, lg: 56, xl: 72 }[size], w = Math.round(h * 132 / 52);
   if (failed) {
     return <a href={href} data-testid={testId} aria-label="Connect Hevy" className="btn !bg-ink !text-bg" style={{ minHeight: h }}>Connect Hevy</a>;
   }

@@ -1,6 +1,6 @@
 // The fixed app background (RESTYLE.md): a CSS sky plus one crisp pixel-art SVG, regenerated for the viewport at a fixed cell size.
 import { useEffect, useState } from 'react';
-import { artFor, CELL, THUMB } from '@/components/bgArt';
+import { artFor, CELL, DITHER, THUMB } from '@/components/bgArt';
 import { useBackground, useDark, type BgId } from '@/lib/bg';
 
 // cols/rows omitted = the landscape thumbnail grid (picker)
@@ -18,6 +18,7 @@ export function BgArt({ id, dark, cols, rows, keep }: { id: BgId; dark: boolean;
     <div className="absolute inset-0 overflow-hidden" style={{ background: sky }}>
       {rects.length > 0 && (
         <svg className="absolute inset-0 size-full" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMax slice" shapeRendering="crispEdges">
+          <defs>{[...new Set(rects.map((r) => r[4]).filter((c) => DITHER.test(c)))].map((c) => { const [, dot, base, m] = DITHER.exec(c)!, mask = parseInt(m, 16); return <pattern key={c} id={c.slice(5, -1)} patternUnits="userSpaceOnUse" width={4} height={1}><rect width={4} height={1} fill={'#' + base} />{[0, 1, 2, 3].filter((x) => mask & (1 << x)).map((x) => <rect key={x} x={x} width={1} height={1} fill={'#' + dot} />)}</pattern>; })}</defs>
           {rects.map(([x, y, rw, rh, c], i) => <rect key={i} x={x} y={y} width={rw} height={rh} fill={c} />)}
           <g data-decor>{decor.map(([x, y, rw, rh, c], i) => <rect key={i} x={x} y={y} width={rw} height={rh} fill={c} />)}</g>
         </svg>
