@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { flameTier } from '../src/lib/streak.ts';
+import { flameTier, FLAME_NAME } from '../src/lib/streak.ts';
 
 test('flameTier: grows and changes colour at the streak milestones', () => {
   const tiers = [0, 1, 3, 4, 7, 8, 11, 12, 19, 20, 50].map((n) => flameTier(n).tier);
@@ -33,4 +33,8 @@ test('StreakFlame: sparks only at 20+ weeks; hidden from screen readers', () => 
   assert.ok(!html(19).includes('flame-sparks'));
   assert.ok(html(20).includes('flame-sparks'));
   assert.match(html(3), /aria-hidden="true"/);
+});
+
+test('FLAME_NAME: pink (20+ weeks) is Max', () => {
+  assert.deepEqual([0, 2, 5, 9, 15, 20].map((n) => FLAME_NAME[flameTier(n).tier]), ['Out', 'Small', 'Growing', 'Green', 'Blue', 'Max']);
 });

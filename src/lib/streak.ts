@@ -10,6 +10,9 @@ const TIERS = [
   { from: 20, colors: ['#d1308a', '#ff6ec7', '#ffe0f4'], size: 22 }, // pink, sparks
 ] as const;
 
+/** Name of each flame stage, for the streak pop-up. */
+export const FLAME_NAME = ['Out', 'Small', 'Growing', 'Green', 'Blue', 'Max'] as const;
+
 export function flameTier(streak: number): FlameTier {
   const n = Math.max(0, Math.floor(streak || 0));
   let i = 0;
