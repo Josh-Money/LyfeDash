@@ -17,9 +17,9 @@ test('buildQueue: goal only when newer than the seen week', () => {
   assert.deepEqual(C.buildQueue(ev, [], '2026-12-14', {}), []);
 });
 
-test('buildQueue: every unseen goal week gets its own pop-up, oldest first', () => {
+test('buildQueue: several unseen goal weeks give one pop-up, for the latest', () => {
   const ev = [goal('2026-12-14'), goal('2026-11-30'), goal('2026-12-07'), goal('2026-12-07', 'chest')];
-  assert.deepEqual(C.buildQueue(ev, [], '2026-11-30', {}).map((i) => i.week), ['2026-12-07', '2026-12-14']);
+  assert.deepEqual(C.buildQueue(ev, [], '2026-11-30', {}).map((i) => i.week), ['2026-12-14']);
 });
 
 test('buildQueue: evolutions only (plain level-ups live in the Logged pop-up), order, and no change', () => {

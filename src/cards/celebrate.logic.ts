@@ -20,10 +20,11 @@ export const goalWeeks = (events: XpEvent[]) =>
 export const latestGoalWeek = (events: XpEvent[]) =>
   events.reduce<string | null>((m, e) => { const w = e.kind === 'goal' && !e.gainlingId && /^goal:[^:]+$/.test(e.key ?? '') ? e.key!.slice(5) : null; return w && (!m || w > m) ? w : m; }, null);
 
-/** Queue order: each unseen goal week (oldest first), then each evolution. Plain level-ups show in the Logged pop-up instead. Only upward moves count; Mites missing from `prev` are skipped. */
+/** Queue order: the latest unseen goal week (one pop-up at most), then each evolution. Plain level-ups show in the Logged pop-up instead. Only upward moves count; Mites missing from `prev` are skipped. */
 export function buildQueue(events: XpEvent[], gs: (Snap & { id: GainlingId })[], seenWeek: string, prev: Record<string, Snap>): Item[] {
   const out: Item[] = [];
-  for (const week of goalWeeks(events)) if (week > seenWeek) out.push({ kind: 'goal', week }); // one per unseen goal week
+  const week = goalWeeks(events).at(-1); // one pop-up at most: the latest unseen goal week
+  if (week && week > seenWeek) out.push({ kind: 'goal', week });
   const now = snapOf(gs);
   for (const g of gs) {
     const from = prev[g.id], to = now[g.id];
