@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { listed, planFor, planOwners } from '../src/cards/history.logic.ts';
+import { listed, planFor, planOwners, rangesOf } from '../src/cards/history.logic.ts';
 
 const set = (w, r, type = 'normal') => ({ type, weight_kg: w, reps: r });
 const ex = (t, sets) => ({ exercise_template_id: t, title: t, sets });
@@ -37,4 +37,15 @@ test('warm-ups are left out on both sides, and listed() drops exercises with onl
   const routine = { data: { exercises: [ex('a', [set(20, 10, 'warmup'), set(62.5, 8)])] } };
   assert.deepEqual(planFor(done, routine)[0].map((s) => [s.weight_kg, s.dw, s.dr]), [[62.5, 1, 0]]);
   assert.deepEqual(listed([ex('w', [set(20, 10, 'warmup')]), ex('a', [set(60, 8)])]).map((e) => e.exercise_template_id), ['a']);
+});
+
+test('rangesOf gives each exercise its range from the first working set that has one', () => {
+  const r = { data: { exercises: [
+    { exercise_template_id: 'a', sets: [{ type: 'warmup', rep_range: { start: 15, end: 20 } }, { type: 'normal', rep_range: { start: 8, end: 12 } }] },
+    { exercise_template_id: 'b', sets: [{ type: 'normal', rep_range: null }] },
+    { exercise_template_id: 'c', sets: [{ type: 'normal', rep_range: { start: 5, end: 5 } }] },
+    { exercise_template_id: 'a', sets: [{ type: 'normal', rep_range: { start: 1, end: 3 } }] },
+  ] } };
+  assert.deepEqual([...rangesOf(r)], [['a', '8–12'], ['c', '5']]);
+  assert.equal(rangesOf(undefined).size, 0);
 });

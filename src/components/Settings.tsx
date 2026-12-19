@@ -149,7 +149,7 @@ export function Settings({ ctx }: { ctx: Ctx }) {
             <div role="tablist" aria-label={sel.title + ' settings'} className="mt-2 flex gap-4 border-b border-ink/10">
               {([['ranges', 'Rep ranges'], ['jump', 'Weight jump']] as const).map(([k, name]) => (
                 <button key={k} id={'rt-' + k} type="button" role="tab" aria-selected={rtab === k} aria-controls="rt-panel" autoFocus={k === 'ranges'}
-                  className={'-mb-px border-b-[3px] pb-1.5 font-semibold ' + (rtab === k ? 'border-[#7fc42e]' : 'border-transparent text-muted')}
+                  className={'-mb-px border-b-[3px] pb-1.5 font-semibold ' + (rtab === k ? 'border-ink' : 'border-transparent text-muted')}
                   onClick={() => setRtab(k)}>{name}</button>
               ))}
             </div>
