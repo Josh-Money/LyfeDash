@@ -5,7 +5,7 @@ import { Icon } from './Icons';
 import { Gainling, PixelIcon } from '@/gainlings/Gainling';
 import { HevyLogin } from './HevyLogin';
 
-interface Props { message: string; demo: boolean; connectUrl: string; gains?: { balance: number; earned: number; spent: number }; streak?: { weeks: number }; theme: 'light' | 'dark'; setTheme: (t: 'light' | 'dark') => void; bell?: React.ReactNode; menu?: React.ReactNode; settings?: boolean }
+interface Props { message: string; demo: boolean; demoBadge?: boolean; connectUrl: string; gains?: { balance: number; earned: number; spent: number }; streak?: { weeks: number }; theme: 'light' | 'dark'; setTheme: (t: 'light' | 'dark') => void; bell?: React.ReactNode; menu?: React.ReactNode; settings?: boolean }
 
 // How Gains are earned: the backend's rule (supabase/functions/_shared/engine/xp.mjs: WORKOUT_GAINS, PB_GAINS, GOAL_GAINS, milestone rewards).
 const EARN = [['Log a session', 5], ['Set a PB', 10], ['Hit your weekly goal', 15]] as const;
@@ -46,7 +46,7 @@ function GainsInfo({ g, onClose }: { g: NonNullable<Props['gains']>; onClose: ()
 
 // Row 1: menu button (the logo before sign-in), wordmark, theme dial, Gains pill. Settings lives in the nav.
 // Row 2: demo badge (centred) and status line, only when there is something to show. In demo the Hevy button sits by the title.
-export function Header({ message, demo, connectUrl, gains, streak, theme, setTheme, bell, menu, settings }: Props) {
+export function Header({ message, demo, demoBadge = demo, connectUrl, gains, streak, theme, setTheme, bell, menu, settings }: Props) {
   const [pop, setPop] = useState<'gains' | null>(null);
   const close = useCallback(() => setPop(null), []);
   return (
@@ -72,7 +72,7 @@ export function Header({ message, demo, connectUrl, gains, streak, theme, setThe
           <DaylightDial size={52} scene={false} value={theme} onChange={setTheme} label="Light theme" style={{ overflow: 'visible' }} />
         </div>
       </div>
-      {demo && <div className="mt-2 flex justify-center"><span className="chip chip-lime">Demo</span></div>}
+      {demoBadge && <div className="mt-2 flex justify-center"><span className="chip chip-lime">Demo</span></div>}
       <p role="status" aria-live="polite" className="muted mt-1 text-center empty:hidden">{message}</p>
     </header>
   );

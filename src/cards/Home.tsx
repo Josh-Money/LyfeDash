@@ -58,7 +58,7 @@ export function Home({ ctx }: { ctx: Ctx }) {
 
       <a href="#/pbs" data-testid="door-pbs" className={DOOR + ' overflow-hidden'}>
         {pb && <span aria-hidden="true" className="absolute -right-2 -bottom-8 font-num text-[9rem] leading-none font-bold text-transparent [-webkit-text-stroke:2px_rgb(20_16_43/.16)] dark:[-webkit-text-stroke:2px_rgb(255_255_255/.18)]">{num(pb.best.value)}</span>}
-        <span className={WORD + ' relative'}>PBS</span>
+        <span className={WORD + ' relative'}><span aria-hidden="true">PB<span className="text-[.62em]">S</span></span><span className="sr-only">PBs</span></span>
         <span className={LINE}>{pb ? split(pb.title).name + ', ' + pbValue : 'No bests yet'}</span>
         <span className={SUB}>{pb ? 'Your newest best, set ' + fmt.date(pb.best.date) : 'Log a session in Hevy to set one'}</span>
       </a>
