@@ -2,6 +2,7 @@ import { assert, assertEquals, assertRejects } from 'jsr:@std/assert';
 import { fakeDb } from './fake_db.ts';
 import { fullSync, incrementalSync, runCron, type Deps } from './sync.ts';
 import { RateLimited, Reauth } from './hevy.ts';
+import { Busy } from './routine_write.ts';
 
 const NOW = new Date('2026-06-01T12:00:00Z');
 const tpl = (id: string) => ({ id, title: 'T ' + id, type: 'weight_reps', primary_muscle_group: 'chest', secondary_muscle_groups: [], equipment: 'barbell', is_custom: false });
@@ -470,4 +471,47 @@ Deno.test('delete: a cosmetics write that keeps missing ends as Busy', async () 
   const from = db.from;
   db.from = ((t: string) => { const b = from(t); if (t === 'users') { const u = b.update; b.update = (v: any) => v.cosmetics ? u({ ...v, hevy_user_id: 'nobody' }).eq('hevy_user_id', 'nobody') : u(v); } return b; }) as any;
   await assertRejects(() => incrementalSync('u1', deps(db, hevy)), Error, 'cosmetics busy');
+});
+
+Deno.test('incrementalSync: a range changed in Hevy re-plans only that exercise and stores it; busy retries next sync', async () => {
+  const r68 = { start: 6, end: 8 }, r812 = { start: 8, end: 12 };
+  const inHevy = {
+    ...routine(['T1', 'T2']),
+    exercises: [
+      { index: 0, exercise_template_id: 'T1', sets: [{ index: 0, type: 'normal', weight_kg: 50, reps: 11, rep_range: r68 }] },
+      { index: 1, exercise_template_id: 'T2', sets: [{ index: 0, type: 'normal', weight_kg: 50, reps: 11, rep_range: r812 }] },
+    ],
+  };
+  const db = fakeDb({
+    users: [{ ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z' }],
+    workouts: [{ hevy_user_id: 'u1', id: 'w1', routine_id: 'r1', start_time: '2026-05-20T10:00:00Z', data: wk('w1', '2026-05-20T10:00:00Z', 'T1') }],
+    templates: [{ hevy_user_id: 'u1', id: 'T1', data: tpl('T1') }, { hevy_user_id: 'u1', id: 'T2', data: tpl('T2') }],
+    routines: [{ hevy_user_id: 'u1', id: 'r1', data: {}, enabled: true, seen_template_ids: ['T1', 'T2'], ranges: { T1: r812, T2: r812 } }],
+  });
+  const { hevy } = fakeHevy({
+    '/v1/workouts/events': () => ({ page_count: 1, events: [] }),
+    '/v1/routines': () => ({ page_count: 1, routines: [inHevy] }),
+  });
+  const calls: any[] = [];
+  let busy = true;
+  const write = async (_d: any, _h: any, _u: any, rid: string, build: any) => {
+    if (busy) throw new Busy('routine busy');
+    const groups = await build(structuredClone(inHevy));
+    calls.push({ rid, groups });
+    return { applied: groups.flatMap((g: any) => g.changes), conflicts: [], rows: [], routine: inHevy };
+  };
+
+  await incrementalSync('u1', deps(db, hevy, { write: write as any }));
+  assertEquals(db.tables.routines[0].ranges, { T1: r812, T2: r812 }); // busy: not stored, so the next sync retries
+
+  busy = false;
+  await incrementalSync('u1', deps(db, hevy, { write: write as any }));
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0].groups.length, 1); // T2's range is the stored one: left alone
+  // 50×10 tops 6–8: weight up, reps back to 6. The range is cleared in Hevy.
+  assertEquals(calls[0].groups[0].changes.map((c: any) => [c.templateId, c.after]), [['T1', { weight_kg: 52.5, reps: 6, rep_range: null }]]);
+  assertEquals(db.tables.routines[0].ranges, { T1: r68, T2: r812 });
+
+  await incrementalSync('u1', deps(db, hevy, { write: write as any })); // stored now matches Hevy: no write
+  assertEquals(calls.length, 1);
 });

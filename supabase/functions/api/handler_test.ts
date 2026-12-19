@@ -191,6 +191,19 @@ Deno.test('setup enables the routine and resolves the prompt', async () => {
   assert(tables.prompts[0].resolved_at);
 });
 
+Deno.test('setup on an enabled routine re-plans only exercises whose range changed', async () => {
+  const set = { index: 0, type: 'normal', weight_kg: 80, reps: 8, rep_range: { start: 6, end: 8 } };
+  const two = { ...routine, exercises: [routine.exercises[0], { exercise_template_id: 'T2', title: 'Row', sets: [{ ...set }] }] };
+  const { call, tables, calls } = await setup({}, { routine: two });
+  tables.routines[0].enabled = true;
+  tables.templates.push({ hevy_user_id: 'u1', id: 'T2', data: { id: 'T2', title: 'Row', type: 'weight_reps', equipment: 'barbell', primary_muscle_group: 'upper_back', secondary_muscle_groups: [] } });
+  // T2 sent unchanged: without the filter it would be re-planned to 6 reps (no history: reps = start).
+  assertEquals((await call('POST', '/routines/R1/setup', { enabled: true, ranges: { 0: { start: 4, end: 6 }, 1: { start: 6, end: 8 } } })).status, 200);
+  assertEquals(calls[0].groups.length, 1);
+  assertEquals(calls[0].groups[0].changes.map((c: any) => c.templateId), ['T1']);
+  assertEquals(tables.routines[0].ranges, { T1: { start: 4, end: 6 }, T2: { start: 6, end: 8 } });
+});
+
 Deno.test('setup disabled writes nothing', async () => {
   const { call, tables, calls } = await setup();
   assertEquals((await call('POST', '/routines/R1/setup', { enabled: false })).status, 200);
