@@ -12,14 +12,18 @@ const rank = (s: Snap) => (s.legend ? FORMS.length : FORMS.indexOf(s.form));
 export const snapOf = (gs: (Snap & { id: GainlingId })[]) =>
   Object.fromEntries(gs.map((g) => [g.id, { level: g.level, form: g.form, legend: g.legend, stripes: g.stripes }])) as Record<string, Snap>;
 
+/** Every goal week (Monday date) from bare `goal:<week>` events, oldest first. */
+export const goalWeeks = (events: XpEvent[]) =>
+  [...new Set(events.flatMap((e) => (e.kind === 'goal' && !e.gainlingId && /^goal:[^:]+$/.test(e.key ?? '') ? [e.key!.slice(5)] : [])))].sort();
+
 /** The newest goal week (Monday date) whose `goal:<week>` event is after the stored one; null when nothing is new. */
 export const latestGoalWeek = (events: XpEvent[]) =>
   events.reduce<string | null>((m, e) => { const w = e.kind === 'goal' && !e.gainlingId && /^goal:[^:]+$/.test(e.key ?? '') ? e.key!.slice(5) : null; return w && (!m || w > m) ? w : m; }, null);
 
-/** Queue order: goal, then each evolution. Plain level-ups show in the Logged pop-up instead. Only upward moves count; Mites missing from `prev` are skipped. */
+/** Queue order: each unseen goal week (oldest first), then each evolution. Plain level-ups show in the Logged pop-up instead. Only upward moves count; Mites missing from `prev` are skipped. */
 export function buildQueue(events: XpEvent[], gs: (Snap & { id: GainlingId })[], seenWeek: string, prev: Record<string, Snap>): Item[] {
-  const out: Item[] = [], week = latestGoalWeek(events);
-  if (week && week > seenWeek) out.push({ kind: 'goal', week });
+  const out: Item[] = [];
+  for (const week of goalWeeks(events)) if (week > seenWeek) out.push({ kind: 'goal', week }); // one per unseen goal week
   const now = snapOf(gs);
   for (const g of gs) {
     const from = prev[g.id], to = now[g.id];
