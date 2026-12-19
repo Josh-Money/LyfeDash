@@ -37,10 +37,11 @@ const hosts = new Set();
 for (const p of text) for (const m of readFileSync(p, 'utf8').matchAll(/https?:\/\/([a-z0-9.-]+)/gi)) hosts.add(m[1].toLowerCase());
 for (const h of hosts) must(allowed.has(h), `unexpected external host in dist: ${h}`);
 
-// Size budget: total JS + CSS under 450 KB raw (React and ReactDOM are ~190 KB of it; ~110 KB gzipped today).
+// Size budget: total JS + CSS under 475 KB raw (React and ReactDOM are ~190 KB of it; ~135 KB gzipped today).
+// 450 -> 475 with the goal/evolution pop-ups and XP explainer (+~10 KB raw, ~3 KB gzipped).
 const assets = all.filter((p) => /\.(js|css)$/.test(p));
 const kb = assets.reduce((n, p) => n + statSync(p).size, 0) / 1024;
-must(kb < 450, `JS + CSS is ${kb.toFixed(0)} KB; budget is 450 KB`);
+must(kb < 475, `JS + CSS is ${kb.toFixed(0)} KB; budget is 475 KB`);
 
 if (problems.length) {
   console.error(problems.map((p) => '✗ ' + p).join('\n'));
