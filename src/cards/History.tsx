@@ -1,11 +1,14 @@
 import { useState } from 'react';
+import { redo, undo } from '@/lib/data';
+import { Summary } from './Changes';
 import { fmt } from '@/lib/fmt';
 import { Gainling } from '@/gainlings/Gainling';
 import { GAINLINGS, gainlingsFor } from '@/gainlings/rules';
 import { Icon } from '@/components/Icons';
 import { weightText } from './next.logic';
-import { listed, planFor, planOwners, rangesOf, type PlanSet } from './history.logic';
-import type { Ctx } from './ctx';
+import { actionFor, changeFor, listed, looseEdits, planFor, planOwners, rangesOf, type PlanSet } from './history.logic';
+import { errText, type Ctx } from './ctx';
+import type { Change } from '@/lib/types';
 
 type Tpl = { equipment?: string; title?: string } | undefined;
 
@@ -58,6 +61,24 @@ function SetTable({ title, sets, label, plan, tpl }: { title: string; sets: Done
   );
 }
 
+function ExUndo({ c, ctx }: { c: Change; ctx: Ctx }) {
+  const [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const a = actionFor(c);
+  if (!a) return null;
+  async function go() {
+    setBusy(true); setErr('');
+    const r = await ctx.act((a === 'redo' ? redo : undo)(c.id), { quiet: true });
+    setBusy(false);
+    if (!r.ok) setErr(errText(r));
+  }
+  return (
+    <>
+      <button type="button" className="btn min-h-8 shrink-0 text-xs" disabled={busy} aria-label={(a === 'redo' ? 'Redo: ' : 'Undo: ') + c.summary} onClick={go}>{a === 'redo' ? 'Redo' : 'Undo'}</button>
+      {err && <p role="alert" className="err basis-full">{err}</p>}
+    </>
+  );
+}
+
 export function History({ ctx }: { ctx: Ctx }) {
   const { model, state } = ctx;
   const perHand = Object.fromEntries(model.exercises.map((x) => [x.templateId, x.perHand]));
@@ -70,6 +91,16 @@ export function History({ ctx }: { ctx: Ctx }) {
   const first = (recent.find((w) => owners.has(w.id)) || recent[0])?.id;
   return (
     <section className="card" aria-labelledby="history-h">
+      {(() => {
+        // Edits made outside a session (prompt answers, Settings rep ranges) get their Undo / Redo here.
+        const edits = looseEdits(state.changes, Date.now());
+        return edits.length > 0 && (
+          <div className="mb-4" data-testid="loose-edits">
+            <h3 className="mb-1 text-sm">Your recent edits</h3>
+            <ul className="grid gap-1.5">{edits.map((c) => <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm"><span className="min-w-0 flex-1"><Summary c={c} /></span><ExUndo c={c} ctx={ctx} /></li>)}</ul>
+          </div>
+        );
+      })()}
       <h2 id="history-h">Recent sessions</h2>
       {!recent.length && <p className="muted">No sessions yet. Your history fills in as you train.</p>}
       {owners.size > 0 && <p className="muted mb-2 text-sm">The latest session of each routine shows its plan for next time, set by set. <Mark d={1}>Up</Mark> and <Mark d={-1}>down</Mark> mark what changes; grey means the same.</p>}
@@ -99,7 +130,10 @@ export function History({ ctx }: { ctx: Ctx }) {
                 )}
                 {w.exercises.map((x, i) => (
                   <div key={i} className="rounded-[14px] bg-white/50 px-3 py-2 dark:bg-white/5">
-                    <div className="mb-1 font-semibold">{x.title} {ranges.has(x.templateId) && <span className="muted ml-1 font-normal"><span className="font-num">{ranges.get(x.templateId)}</span> reps</span>} {x.pb && <span className="chip chip-lime inline-flex items-center align-middle"><Icon name="pbs" size={14} /> PB</span>}</div>
+                    <div className="mb-1 flex flex-wrap items-start justify-between gap-x-2 gap-y-1 font-semibold">
+                      <span className="min-w-0 flex-1">{x.title} {ranges.has(x.templateId) && <span className="muted ml-1 font-normal"><span className="font-num">{ranges.get(x.templateId)}</span> reps</span>} {x.pb && <span className="chip chip-lime inline-flex items-center align-middle"><Icon name="pbs" size={14} /> PB</span>}</span>
+                      {(() => { const c = changeFor(state.changes, w.id, x.templateId); return c && <ExUndo c={c} ctx={ctx} />; })()}
+                    </div>
                     <SetTable
                       title={x.title}
                       sets={x.sets}

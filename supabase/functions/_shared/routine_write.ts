@@ -100,3 +100,12 @@ export async function undoChange(
   }
   return { applied: r.applied, conflicts: r.conflicts };
 }
+
+// Re-applies an undone change forward as a fresh, undoable row; the original keeps its undone_at.
+export async function redoChange(
+  d: Db, h: Hevy, uid: string, c: any, write: typeof writeRoutine = writeRoutine,
+): Promise<{ applied: Change[]; conflicts: Change[] }> {
+  const r = await write(d, h, uid, c.routine_id,
+    () => [{ kind: c.kind, summary: c.summary, changes: c.diff, workoutId: c.workout_id }]);
+  return { applied: r.applied, conflicts: r.conflicts };
+}

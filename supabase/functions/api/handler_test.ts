@@ -239,6 +239,26 @@ Deno.test('undo: applied marks undone_at, nothing applied is 409 with conflicts'
   assertEquals(f.tables.changes[0].undone_at, null);
 });
 
+Deno.test('redo: forward write of the original diff, only after an undo', async () => {
+  const t = await setup({ changes: [{ ...chg, undone_at: 'earlier', workout_id: 'w1' }] });
+  assertEquals((await t.call('POST', '/changes/c1/redo')).status, 200);
+  assertEquals(t.calls[0].opts, undefined);
+  assertEquals(t.calls[0].groups, [{ kind: 'target', summary: 'Bench up', changes: chg.diff, workoutId: 'w1' }]);
+
+  const n = await setup({ changes: [{ ...chg }] });
+  const r = await n.call('POST', '/changes/c1/redo');
+  assertEquals([r.status, (await r.json()).error], [409, 'not_undone']);
+
+  const u = await setup({ changes: [{ ...chg, kind: 'undo', undone_at: 'x' }] });
+  assertEquals((await (await u.call('POST', '/changes/c1/redo')).json()).error, 'not_undoable');
+
+  const conflicts = [chg.diff[0]];
+  const f = await setup({ changes: [{ ...chg, undone_at: 'earlier' }] }, { write: async () => ({ routine, rows: [], applied: [], conflicts }) });
+  const x = await f.call('POST', '/changes/c1/redo');
+  assertEquals(x.status, 409);
+  assertEquals((await x.json()).conflicts, conflicts);
+});
+
 Deno.test('Busy and RateLimited map to 503', async () => {
   const { call } = await setup(stall({ deload: null }), { write: async () => { throw new Busy(); } });
   const r = await call('POST', '/prompts/p1', { choice: 'hold' });

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<!-- Dev only (not built): the app on a phone and a desktop side by side. Open http://localhost:5173/devices.html -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Muscle Mites · phone + desktop</title>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; background: #1b1638; color: #fff; height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; gap: 8px; align-items: center; padding: 10px 16px; flex-wrap: wrap; }
+  header b { margin-right: 8px; }
+  button { font: inherit; color: inherit; background: #2e2660; border: 1px solid #4a3f8f; border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+  button[aria-pressed=true] { background: #b8f06a; color: #14102b; border-color: #b8f06a; }
+  main { flex: 1; min-height: 0; display: flex; gap: 24px; padding: 0 16px 16px; align-items: flex-start; }
+  figure { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+  figcaption { opacity: .7; font-size: 12px; }
+  .phone { flex: none; }
+  .phone .shell { width: 390px; height: 844px; border-radius: 44px; border: 10px solid #000; overflow: hidden; background: #000; transform-origin: top left; }
+  .desk { flex: 1; min-width: 0; }
+  .desk .shell { width: 1280px; height: 800px; border-radius: 10px; border: 1px solid #4a3f8f; overflow: hidden; transform-origin: top left; }
+  iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <b>Phone + desktop</b>
+  <span id="pages"></span>
+  <button id="reload" type="button">Reload</button>
+</header>
+<main>
+  <figure class="phone"><div class="box"><div class="shell"><iframe id="f-phone" title="Phone"></iframe></div></div><figcaption>Phone · 390 × 844</figcaption></figure>
+  <figure class="desk"><div class="box"><div class="shell"><iframe id="f-desk" title="Desktop"></iframe></div></div><figcaption>Desktop · 1280 × 800</figcaption></figure>
+</main>
+<script>
+  const PAGES = ['home', 'lifts', 'squad', 'pbs', 'settings'];
+  const frames = [document.getElementById('f-phone'), document.getElementById('f-desk')];
+  const base = '/' + (location.search || '?demo');
+  let page = (location.hash.slice(2) || 'home');
+  const bar = document.getElementById('pages');
+  function go(p) {
+    page = p; history.replaceState(null, '', '#/' + p);
+    frames.forEach((f) => { if (f.contentWindow && f.src) f.contentWindow.location.hash = '#/' + p; else f.src = base + '#/' + p; });
+    bar.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.p === p));
+  }
+  PAGES.forEach((p) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.p = p; b.textContent = p; b.onclick = () => go(p); bar.append(b); });
+  document.getElementById('reload').onclick = () => frames.forEach((f) => f.contentWindow.location.reload());
+  // Scale both screens to fit the window, keeping their real CSS size inside.
+  function fit() {
+    const main = document.querySelector('main'), h = main.clientHeight - 30;
+    const ph = document.querySelector('.phone .shell'), dk = document.querySelector('.desk .shell');
+    const sp = Math.min(1, h / 864);
+    const sd = Math.min(1, (main.clientWidth - 390 * sp - 56) / 1280, h / 800);
+    ph.style.transform = `scale(${sp})`; ph.parentElement.style.cssText = `width:${410 * sp}px;height:${864 * sp}px`;
+    dk.style.transform = `scale(${sd})`; dk.parentElement.style.cssText = `width:${1280 * sd}px;height:${800 * sd}px`;
+  }
+  addEventListener('resize', fit); fit(); go(page);
+</script>
+</body>
+</html>

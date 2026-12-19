@@ -56,32 +56,54 @@ async function run(name, { width, height, path = '/', apiBase, session, api, red
 }
 
 async function demo(page, problems) {
-  await page.waitForSelector('[data-testid=six-tile]', { timeout: 10000 });
+  // Home: open prompts pop up as a stack (the demo has 3, one a stall with Deload pre-selected).
+  await page.waitForSelector('[data-testid=prompt-stack]', { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(300);
   const r = await page.evaluate(() => ({
-    empty: ['six', 'next', 'changes'].filter((id) => !document.querySelector(`[data-testid=card-${id}]`)?.textContent.trim()),
-    tiles: document.querySelectorAll('[data-testid=six-tile]').length,
-    deload: !!document.querySelector('[data-testid=card-next] input[type=radio][value=deload]:checked'),
+    deload: !!document.querySelector('[data-testid=prompt-stack] input[type=radio][value=deload]:checked'),
+    cards: document.querySelectorAll('[data-testid=prompt-stack] article').length,
     errors: [...document.querySelectorAll('.card-error')].map((e) => e.textContent),
     text: document.body.innerText,
   }));
-  if (r.empty.length) problems.push('empty mounts: ' + r.empty.join(', '));
-  if (r.tiles !== 6) problems.push(`expected 6 Gainling tiles, got ${r.tiles}`);
-  if (!r.deload) problems.push('stall card with Deload pre-selected not found');
+  if (!r.deload) problems.push('stall pop-up with Deload pre-selected not found');
+  if (r.cards < 2) problems.push(`expected a stack of prompt pop-ups, got ${r.cards}`);
   r.errors.forEach((e) => problems.push('card error: ' + e));
   if (/card could not draw/i.test(r.text)) problems.push('"card could not draw" shown');
-  const undo = page.locator('[data-testid=card-changes] button', { hasText: 'Undo' }).first();
+  // Dismiss each front card in turn; the stack closes after the last.
+  for (let i = 0; i < r.cards; i++) {
+    await page.locator('[data-testid=prompt-stack] article[data-depth="0"] .ui-ns__close').click().catch(() => {});
+    await page.waitForTimeout(450);
+  }
+  if (await page.locator('[data-testid=prompt-stack]').count()) problems.push('prompt stack still open after dismissing every card');
+  if (!(await page.locator('[data-testid=bell]').count())) problems.push('no bell to reopen prompts');
+  if (await page.locator('[data-testid=header-settings]').count()) problems.push('Settings button shown in the demo header');
+  // Per-exercise Undo lives on Lifts.
+  await go(page, 'lifts');
+  await page.waitForSelector('[data-testid=card-history]', { timeout: 3000 }).catch(() => {});
+  await page.evaluate(() => document.querySelectorAll('[data-testid=card-history] details').forEach((d) => { d.open = true; }));
+  const undo = page.locator('[data-testid=card-history] button[aria-label^="Undo:"]').first();
   if (!(await undo.count())) return problems.push('no Undo button to test a demo write');
   await undo.click();
   await page.waitForFunction(() => /Demo: connect Hevy to use this/.test(document.body.innerText), null, { timeout: 3000 })
     .catch(() => problems.push('demo write did not show "Demo: connect Hevy to use this"'));
-  // Each nav tab is its own page: click it, then its card must draw.
-  for (const [nav, card] of [['lifts', 'history'], ['squad', 'squad'], ['pbs', 'pbs'], ['settings', 'settings'], ['home', 'six']]) {
-    await page.click(`[data-testid=nav-${nav}]`, { force: true }); // the tab label is pointer-events:none; the bar under it takes the tap
+  // Home is three doors; each must point at its page.
+  await go(page, 'home');
+  for (const d of ['lifts', 'squad', 'pbs']) if ((await page.locator(`[data-testid=door-${d}]`).getAttribute('href', { timeout: 2000 }).catch(() => null)) !== '#/' + d) problems.push(`Home door to ${d} missing`);
+  // Each nav item is its own page: click it, then its card must draw.
+  for (const [nav, card] of [['lifts', 'history'], ['squad', 'squad'], ['pbs', 'pbs'], ['settings', 'settings'], ['home', 'home']]) {
+    await go(page, nav);
     const ok = await page.waitForFunction((c) => document.querySelector(`[data-testid=card-${c}]`)?.textContent.trim(), card, { timeout: 3000 }).then(() => true, () => false);
     if (!ok) problems.push(`nav ${nav}: card-${card} missing or empty`);
     if (await page.locator('.card-error').count()) problems.push(`nav ${nav}: card error shown`);
   }
+}
+
+// Opens the side menu when it is not docked (phones), then picks a page; the menu closes after.
+async function go(page, nav) {
+  const menu = page.locator('[data-testid=menu]');
+  if (await menu.isVisible()) { await menu.click(); await page.waitForTimeout(250); }
+  await page.click(`[data-testid=nav-${nav}]`);
+  await page.waitForTimeout(250);
 }
 
 async function signedOut(page, problems) {
@@ -160,6 +182,9 @@ async function onboarding(page, problems, { s, log }) {
   await page.getByRole('button', { name: 'Turn on' }).click();
   await page.waitForSelector('[data-testid=home]', { timeout: 5000 }).catch(() => problems.push('flow did not end on Home'));
   if (!log.some((c) => c.key === 'POST /api/onboarding' && c.body.done)) problems.push('finish was not sent');
+  // Signed in: the header has a Settings shortcut and no Hevy connect badge (demo shows the badge instead).
+  if (!(await page.locator('[data-testid=header-settings]').count())) problems.push('no Settings button in the signed-in header');
+  if (await page.locator('[data-testid=demo-login]').count()) problems.push('Hevy badge shown in the signed-in header');
   if (log.filter((c) => /\/setup$/.test(c.key)).length !== 1) problems.push('only the routine turned on should be written');
 }
 

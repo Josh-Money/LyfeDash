@@ -2,7 +2,7 @@ import { db as realDb, type Db, ok } from '../_shared/db.ts';
 import { forgetUser } from '../_shared/forget.ts';
 import { hevy as realHevy, RateLimited, Reauth } from '../_shared/hevy.ts';
 import { json, preflight } from '../_shared/http.ts';
-import { Busy, type Group, undoChange, writeRoutine as realWrite } from '../_shared/routine_write.ts';
+import { Busy, redoChange, type Group, undoChange, writeRoutine as realWrite } from '../_shared/routine_write.ts';
 import { deleteSession, requireSession } from '../_shared/session.ts';
 import { incrementalSync as realSync } from '../_shared/sync.ts';
 import type { Hevy } from '../_shared/store.ts';
@@ -170,6 +170,15 @@ export function makeHandler(deps: Deps) {
     if (!r.applied.length) throw bad('conflict', 409, { conflicts: r.conflicts });
   }
 
+  async function redo(uid: string, id: string) {
+    const c = ok(await d.from('changes').select('*').eq('hevy_user_id', uid).eq('id', id).maybeSingle());
+    if (!c) throw bad('not_found', 404);
+    if (c.kind === 'undo' || !c.diff?.length) throw bad('not_undoable');
+    if (!c.undone_at) throw bad('not_undone', 409, { conflicts: [] });
+    const r = await redoChange(d, deps.hevy(uid), uid, c, deps.writeRoutine);
+    if (!r.applied.length) throw bad('conflict', 409, { conflicts: r.conflicts });
+  }
+
   async function setGoal(uid: string, body: any) {
     if (!int(body.goal) || body.goal < 2 || body.goal > 7) throw bad('bad_goal');
     const u = ok(await d.from('users').select('tz, goal_history, onboarded_at').eq('hevy_user_id', uid).maybeSingle())!;
@@ -228,6 +237,7 @@ export function makeHandler(deps: Deps) {
     if (m === 'POST' && a === 'routines' && b && c === 'setup') await setup(uid, b, body);
     else if (m === 'POST' && a === 'prompts' && b) await answer(uid, b, body);
     else if (m === 'POST' && a === 'changes' && b && c === 'undo') await undo(uid, b);
+    else if (m === 'POST' && a === 'changes' && b && c === 'redo') await redo(uid, b);
     else if (m === 'POST' && a === 'exercises' && b) {
       if (body.jump_kg !== null && !(typeof body.jump_kg === 'number' && body.jump_kg >= 0 && isFinite(body.jump_kg))) throw bad('bad_jump'); // 0 = no weight progression
       ok(await d.from('exercise_settings').upsert({ hevy_user_id: uid, template_id: b, jump_kg: body.jump_kg }, { onConflict: 'hevy_user_id,template_id' }));
