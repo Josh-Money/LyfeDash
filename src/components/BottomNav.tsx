@@ -20,7 +20,7 @@ const ITEMS: LiquidGlassTabItem[] = LINKS.map((l) => ({
 export function BottomNav({ page }: { page: Page }) {
   return (
     <nav aria-label="Pages" className="fixed inset-x-3 bottom-[calc(.75rem+env(safe-area-inset-bottom))] z-10 mx-auto flex max-w-sm justify-center min-[720px]:static min-[720px]:mb-4 min-[720px]:max-w-md">
-      <LiquidGlassTabBar items={ITEMS} value={page} accent="light-dark(#3f7d0c, #c9f364)" ariaLabel="Pages" labels="active"
+      <LiquidGlassTabBar items={ITEMS} value={page} accent="light-dark(#14102b, #ffffff)" ariaLabel="Pages" labels="active"
         onChange={(id) => { if (id !== page) location.hash = '#/' + id; }} />
     </nav>
   );

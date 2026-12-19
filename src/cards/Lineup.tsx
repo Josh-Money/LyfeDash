@@ -35,7 +35,7 @@ export function Lineup({ list, value, onPick }: Props) {
               }}
               className="relative flex h-[58px] w-12 flex-col items-center justify-end rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2">
               <span className={'relative z-10 transition-transform duration-200 motion-reduce:transition-none ' + (on ? '-translate-y-2' : 'opacity-80')}>
-                <Gainling type={x.id} form="toned" still size={on ? 44 : 34} />
+                <Gainling type={x.id} form="buff" still size={on ? 44 : 34} />
               </span>
               <span className="absolute -bottom-[5px] h-2.5 rounded-[50%] transition-all duration-200 motion-reduce:transition-none"
                 style={{ width: on ? 44 : 26, background: on ? p['2'] : 'rgba(120,110,170,.3)', boxShadow: on ? `0 0 14px 4px ${p['2']}` : 'none' }} />
