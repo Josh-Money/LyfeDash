@@ -62,3 +62,12 @@ test('changeFor finds the newest non-undo write for the exercise in that workout
   assert.equal(actionFor({ kind: 'target', diff: [] }), null);
   assert.equal(actionFor(undefined), null);
 });
+
+test('loose edits: undoable changes with no workout, newest first, last 14 days, at most 3', async () => {
+  const { looseEdits } = await import('../src/cards/history.logic.ts');
+  const now = Date.parse('2026-12-19T12:00:00Z'), at = (d) => new Date(now - d * 86400000).toISOString();
+  const c = (id, d, extra = {}) => ({ id, workout_id: null, kind: 'deload', summary: id, diff: [{ templateId: 't' }], created_at: at(d), undone_at: null, ...extra });
+  const list = [c('a', 1), c('b', 2, { undone_at: at(1) }), c('w', 1, { workout_id: 'x' }), c('hold', 1, { kind: 'hold' }), c('old', 20), c('c', 3), c('d', 4)];
+  assert.deepEqual(looseEdits(list, now).map((x) => x.id), ['a', 'b', 'c']);
+  assert.deepEqual(looseEdits(undefined, now), []);
+});

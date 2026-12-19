@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { redo, undo } from '@/lib/data';
+import { Summary } from './Changes';
 import { fmt } from '@/lib/fmt';
 import { Gainling } from '@/gainlings/Gainling';
 import { GAINLINGS, gainlingsFor } from '@/gainlings/rules';
 import { Icon } from '@/components/Icons';
 import { weightText } from './next.logic';
-import { actionFor, changeFor, listed, planFor, planOwners, rangesOf, type PlanSet } from './history.logic';
+import { actionFor, changeFor, listed, looseEdits, planFor, planOwners, rangesOf, type PlanSet } from './history.logic';
 import { errText, type Ctx } from './ctx';
 import type { Change } from '@/lib/types';
 
@@ -90,6 +91,16 @@ export function History({ ctx }: { ctx: Ctx }) {
   const first = (recent.find((w) => owners.has(w.id)) || recent[0])?.id;
   return (
     <section className="card" aria-labelledby="history-h">
+      {(() => {
+        // Edits made outside a session (prompt answers, Settings rep ranges) get their Undo / Redo here.
+        const edits = looseEdits(state.changes, Date.now());
+        return edits.length > 0 && (
+          <div className="mb-4" data-testid="loose-edits">
+            <h3 className="mb-1 text-sm">Your recent edits</h3>
+            <ul className="grid gap-1.5">{edits.map((c) => <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm"><span className="min-w-0 flex-1"><Summary c={c} /></span><ExUndo c={c} ctx={ctx} /></li>)}</ul>
+          </div>
+        );
+      })()}
       <h2 id="history-h">Recent sessions</h2>
       {!recent.length && <p className="muted">No sessions yet. Your history fills in as you train.</p>}
       {owners.size > 0 && <p className="muted mb-2 text-sm">The latest session of each routine shows its plan for next time, set by set. <Mark d={1}>Up</Mark> and <Mark d={-1}>down</Mark> mark what changes; grey means the same.</p>}
