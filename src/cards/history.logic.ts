@@ -39,3 +39,13 @@ export function planFor(done: Pick<HevyExercise, 'exercise_template_id' | 'sets'
     });
   });
 }
+
+/** Exercise template id -> the routine's current rep range ("8–12"), from the first working set that has one. */
+export function rangesOf(routine: Pick<Routine, 'data'> | undefined) {
+  const out = new Map<string, string>();
+  for (const e of routine?.data?.exercises || []) {
+    const rr = (e.sets || []).find((s) => working(s) && s.rep_range && s.rep_range.start != null)?.rep_range;
+    if (rr && !out.has(e.exercise_template_id)) out.set(e.exercise_template_id, rr.start === rr.end ? String(rr.start) : rr.start + '–' + rr.end);
+  }
+  return out;
+}

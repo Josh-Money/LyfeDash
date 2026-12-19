@@ -20,7 +20,7 @@
   --color-bg: #fbfaf6;
   --color-card: #ffffff;
   --color-ink: #14102b;
-  --color-muted: #5b5770;
+  --color-muted: #48445e;
   --color-line: #14102b;
   --color-dash: #dcd9e6;
   --color-track: #f1eff7;
@@ -34,7 +34,7 @@
   --color-bg: #100e1c;
   --color-card: #1b1830;
   --color-ink: #f4f2ff;
-  --color-muted: #b4b0cc;
+  --color-muted: #d4d0ea;
   --color-line: #4a4470;
   --color-dash: #2e2a48;
   --color-track: #14122a;
@@ -67,8 +67,8 @@ canvas { image-rendering: pixelated; }
 
 /* Glass (RESTYLE.md): frosted surface, soft shadow, top highlight. Dark values on `.dark`. */
 @utility glass {
-  background: rgba(255,255,255,.52); backdrop-filter: blur(18px) saturate(1.7); border: 1px solid rgba(255,255,255,.8); box-shadow: 0 12px 32px rgba(20,16,43,.14), inset 0 1px 0 rgba(255,255,255,.95);
-  &:where(.dark, .dark *) { background: rgba(36,28,80,.55); border-color: rgba(255,255,255,.16); box-shadow: 0 12px 32px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.18); }
+  background: rgba(255,255,255,.74); backdrop-filter: blur(18px) saturate(1.7); border: 1px solid rgba(255,255,255,.8); box-shadow: 0 12px 32px rgba(20,16,43,.14), inset 0 1px 0 rgba(255,255,255,.95);
+  &:where(.dark, .dark *) { background: rgba(36,28,80,.78); border-color: rgba(255,255,255,.16); box-shadow: 0 12px 32px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.18); }
 }
 
 @utility glass-pill { @apply glass rounded-full; }
@@ -81,6 +81,8 @@ canvas { image-rendering: pixelated; }
   /* Buttons are rounded rectangles, not pills (cards stay round). Only the main action of a view is filled (btn-primary / btn-danger);
      the rest are quiet: a thin outline, no glass. */
   .btn { @apply appearance-none touch-manipulation [-webkit-tap-highlight-color:transparent] font-sans font-semibold text-ink px-3.5 min-h-10 inline-flex items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-ink/15 bg-transparent transition-colors hover:bg-ink/5 active:translate-y-px disabled:opacity-50 aria-disabled:opacity-60 dark:border-white/20 dark:hover:bg-white/10; }
+  /* A plain button on a lime card (a selected shop item) keeps dark ink in both themes: white is unreadable on lime. */
+  .bg-lime .btn { color: var(--color-onlime); border-color: rgb(20 16 43 / .2); }
   .btn-primary { background: #b8f06a; color: var(--color-onlime); border-color: transparent; box-shadow: inset 0 -3px 0 #7fc42e; }
   .btn-primary:hover { background: #c4f47e; }
   .btn-danger { background: #ff4d6d; color: var(--color-onlime); border-color: transparent; box-shadow: inset 0 -3px 0 #c9304e; }

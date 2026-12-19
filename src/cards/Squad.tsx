@@ -83,7 +83,7 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
             <li key={b.id} className="w-24 shrink-0">
               <button type="button" aria-pressed={on} aria-label={has ? (on ? b.name + ', selected' : 'Use ' + b.name) : `${b.name}, ${b.price} Gains. Open shop`}
                 onClick={() => has ? go(equip(dressId, 'bg', b.id), b.name + ' background set.') : (setStab('bg'), setShop(true))}
-                className="flex w-full flex-col items-center gap-1 p-0">
+                className="flex w-full flex-col items-center gap-2 p-0">
                 <Scene id={b.id} className={'block aspect-video w-full rounded-[14px] ' + (on ? 'outline outline-[3px] outline-offset-2 outline-ink ' : '') + (has ? '' : 'opacity-60')} />
                 <span className="flex items-center gap-1 text-[11px] font-semibold">{has ? (on ? 'On' : b.name) : <><PixelIcon name="gains" size={12} /><span className="font-num">{b.price}</span></>}</span>
               </button>
@@ -107,8 +107,8 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
         <section className="card !rounded-[26px]" aria-labelledby="sq-miles">
           <h3 id="sq-miles" className="mb-1 text-sm">Milestones</h3>
           <ul>{G.milestones.map((m) => (
-            <li key={m.id} className={'flex items-center gap-2.5 border-t border-ink/10 py-2 first:border-0 ' + (m.earned ? '' : 'opacity-70')}>
-              <PixelIcon name={m.earned ? 'trophy' : 'lock'} size={24} />
+            <li key={m.id} className={'flex items-center gap-2.5 border-t border-ink/10 py-2 first:border-0'}>
+              <span className={m.earned ? '' : 'opacity-60'}><PixelIcon name={m.earned ? 'trophy' : 'lock'} size={24} /></span>
               <span className="min-w-0 flex-1">{m.name}<span className="muted block text-xs">{m.earned ? 'Earned' : <><span className="font-num">{m.progress}/{m.at}</span>{m.kind === 'volume' ? ' t' : ''}</>}</span></span>
               <span className="flex items-center gap-1 rounded-full bg-[#ffd23f]/35 py-0.5 pl-1.5 pr-2.5"><PixelIcon name="gains" size={18} /><span className="font-num text-[13px]">+{m.reward}</span><span className="sr-only"> Gains</span></span>
             </li>))}
@@ -126,7 +126,7 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
               </div>
             </div>
             <div className="mt-2 flex justify-center pb-2">
-              <LiquidGlassTabBar ariaLabel="Shop sections" labels="always" value={stab} accent="light-dark(#3f7d0c, #c9f364)"
+              <LiquidGlassTabBar ariaLabel="Shop sections" labels="always" value={stab} accent="light-dark(#14102b, #ffffff)"
                 items={(['bg', ...groups.map(([slot]) => slot)] as const).map((k) => ({ id: k, label: k === 'bg' ? 'Scenes' : cap(k), icon: <Icon name={SECTION_ICON[k]} size={26} /> }))}
                 onChange={(id) => setStab(id as 'bg' | Slot)} />
             </div>

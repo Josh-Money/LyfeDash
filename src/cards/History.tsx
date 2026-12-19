@@ -4,7 +4,7 @@ import { Gainling } from '@/gainlings/Gainling';
 import { GAINLINGS, gainlingsFor } from '@/gainlings/rules';
 import { Icon } from '@/components/Icons';
 import { weightText } from './next.logic';
-import { listed, planFor, planOwners, type PlanSet } from './history.logic';
+import { listed, planFor, planOwners, rangesOf, type PlanSet } from './history.logic';
 import type { Ctx } from './ctx';
 
 type Tpl = { equipment?: string; title?: string } | undefined;
@@ -19,19 +19,42 @@ function Mark({ d, children }: { d: -1 | 0 | 1; children: React.ReactNode }) {
   );
 }
 
-function Plan({ sets, tpl }: { sets: PlanSet[]; tpl: Tpl }) {
-  const same = sets.every((s) => !s.dw && !s.dr);
+// One planned set; a target that stays the same is muted so the changes stand out.
+function Planned({ s, tpl }: { s: PlanSet; tpl: Tpl }) {
   return (
-    <p className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[.9em]">
-      <span className="font-semibold">Next</span>
-      {sets.map((s, j) => (
-        <span key={j} className="font-num">
-          {s.weight_kg ? <><Mark d={s.dw}>{weightText(s.weight_kg, tpl, fmt)}</Mark> × </> : null}
-          <Mark d={s.dr}>{s.reps ?? '?'}{s.weight_kg ? '' : ' reps'}</Mark>{j < sets.length - 1 ? <span className="opacity-40"> ·</span> : null}
-        </span>
-      ))}
-      {same && <span className="muted">same as this time</span>}
-    </p>
+    <span className={s.dw || s.dr ? '' : 'text-muted'}>
+      {s.weight_kg ? <><span className="whitespace-nowrap"><Mark d={s.dw}>{weightText(s.weight_kg, tpl, fmt)}</Mark> ×</span> </> : null}
+      <span className="whitespace-nowrap"><Mark d={s.dr}>{s.reps ?? '?'}{s.weight_kg ? '' : ' reps'}</Mark></span>
+    </span>
+  );
+}
+
+type Done = { weight: number | null; reps: number | null };
+
+// One exercise as a set-by-set table: what was done, and (for the latest session of a routine) next time's targets beside it.
+function SetTable({ title, sets, label, plan, tpl }: { title: string; sets: Done[]; label: (s: Done) => string; plan: PlanSet[] | null | undefined; tpl: Tpl }) {
+  const rows = Math.max(sets.length, plan?.length || 0);
+  const cell = 'border-t border-dashed border-ink/10 py-1 pr-3 align-baseline';
+  return (
+    <table className="font-num w-full text-left text-[.9em] min-[420px]:text-base">
+      <caption className="sr-only">{title}</caption>
+      <thead>
+        <tr className="muted text-xs">
+          <th scope="col" className="pb-1 pr-3 font-semibold"><span className="sr-only">Set</span></th>
+          <th scope="col" className="min-w-[7.5rem] pb-1 pr-3 font-semibold">{plan ? 'This time' : 'Done'}</th>
+          {plan && <th scope="col" className="w-full pb-1 font-semibold">Next</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {Array.from({ length: rows }, (_, j) => (
+          <tr key={j}>
+            <th scope="row" className={cell + ' muted text-xs font-normal'}>{j + 1}</th>
+            <td className={cell + ' whitespace-nowrap'}>{sets[j] ? label(sets[j]!) : <span className="muted">–</span>}</td>
+            {plan && <td className={cell}>{plan[j] ? <Planned s={plan[j]!} tpl={tpl} /> : <span className="muted">–</span>}</td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -42,17 +65,19 @@ export function History({ ctx }: { ctx: Ctx }) {
   const recent = model.workouts.slice(0, count);
   const raw = new Map((state.workouts || []).map((w) => [w.id, w]));
   const owners = planOwners(state.workouts, state.routines);
+  const routineById = new Map((state.routines || []).map((r) => [r.id, r]));
   // Open the newest session that has a plan (else the newest), so next time's targets are in view.
   const first = (recent.find((w) => owners.has(w.id)) || recent[0])?.id;
   return (
     <section className="card" aria-labelledby="history-h">
       <h2 id="history-h">Recent sessions</h2>
       {!recent.length && <p className="muted">No sessions yet. Your history fills in as you train.</p>}
-      {owners.size > 0 && <p className="muted mb-2 text-sm">The latest session of each routine shows its plan for next time. <Mark d={1}>Up</Mark> and <Mark d={-1}>down</Mark> mark what changes.</p>}
+      {owners.size > 0 && <p className="muted mb-2 text-sm">The latest session of each routine shows its plan for next time, set by set. <Mark d={1}>Up</Mark> and <Mark d={-1}>down</Mark> mark what changes; grey means the same.</p>}
       <div className="grid gap-2">
         {recent.map((w) => {
           const rt = owners.get(w.id), rw = raw.get(w.id);
           const plan = rt && rw ? planFor(listed(rw.exercises), rt) : null;
+          const ranges = rangesOf(rw?.routine_id ? routineById.get(rw.routine_id) : undefined);
           const pbs = w.exercises.filter((x) => x.pb).length;
           const hit = new Set(w.exercises.flatMap((x) => gainlingsFor(state.templates?.[x.templateId])));
           const worked = GAINLINGS.filter((g) => hit.has(g.id));
@@ -73,10 +98,15 @@ export function History({ ctx }: { ctx: Ctx }) {
                   </ul>
                 )}
                 {w.exercises.map((x, i) => (
-                  <div key={i}>
-                    <div className="font-semibold">{x.title} {x.pb && <span className="chip chip-lime inline-flex items-center align-middle"><Icon name="pbs" size={14} /><span className="sr-only">PB</span></span>}</div>
-                    <p className="muted font-num text-[.8em]">{x.sets.map((s) => (s.weight == null ? s.reps + ' reps' : (perHand[x.templateId] ? fmt.perHand(s.weight) : fmt.kg(s.weight)) + ' × ' + s.reps)).join(' · ')}</p>
-                    {plan?.[i] && <Plan sets={plan[i]!} tpl={state.templates?.[x.templateId] || { title: x.title }} />}
+                  <div key={i} className="rounded-[14px] bg-white/50 px-3 py-2 dark:bg-white/5">
+                    <div className="mb-1 font-semibold">{x.title} {ranges.has(x.templateId) && <span className="muted ml-1 font-normal"><span className="font-num">{ranges.get(x.templateId)}</span> reps</span>} {x.pb && <span className="chip chip-lime inline-flex items-center align-middle"><Icon name="pbs" size={14} /> PB</span>}</div>
+                    <SetTable
+                      title={x.title}
+                      sets={x.sets}
+                      label={(s) => (s.weight == null ? s.reps + ' reps' : (perHand[x.templateId] ? fmt.perHand(s.weight) : fmt.kg(s.weight)) + ' × ' + s.reps)}
+                      plan={plan?.[i]}
+                      tpl={state.templates?.[x.templateId] || { title: x.title }}
+                    />
                   </div>
                 ))}
               </div>
