@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { StreakFlame } from './StreakFlame';
 import { DaylightDial } from '@/components/ui/daylight-dial';
 import { Icon } from './Icons';
 import { Gainling, PixelIcon } from '@/gainlings/Gainling';
 import { HevyLogin } from './HevyLogin';
 
-interface Props { message: string; demo: boolean; connectUrl: string; gains?: { balance: number; earned: number; spent: number }; theme: 'light' | 'dark'; setTheme: (t: 'light' | 'dark') => void }
+interface Props { message: string; demo: boolean; connectUrl: string; gains?: { balance: number; earned: number; spent: number }; streak?: number; theme: 'light' | 'dark'; setTheme: (t: 'light' | 'dark') => void }
 
 // How Gains are earned: the backend's rule (supabase/functions/_shared/engine/xp.mjs: WORKOUT_GAINS, PB_GAINS, GOAL_GAINS, milestone rewards).
 const EARN = [['Log a session', 5], ['Set a PB', 10], ['Hit your weekly goal', 15]] as const;
@@ -35,25 +36,30 @@ function GainsInfo({ g, onClose }: { g: NonNullable<Props['gains']>; onClose: ()
 
 // Row 1: logo, wordmark, theme dial, Gains pill. Settings lives in the nav.
 // Row 2: demo badge (centred) and status line, only when there is something to show. In demo the Hevy button sits by the title.
-export function Header({ message, demo, connectUrl, gains, theme, setTheme }: Props) {
+export function Header({ message, demo, connectUrl, gains, streak, theme, setTheme }: Props) {
   const [info, setInfo] = useState(false);
   return (
     <header className="mx-auto w-full max-w-6xl px-4 py-3">
       <div className="flex items-center gap-2 min-[401px]:gap-3">
         <Gainling type="back" form="buff" size={44} className={demo ? "max-[400px]:hidden" : undefined} />
         <h1 data-bg-text className="font-pixel text-2xl leading-none max-[400px]:text-xl">Muscle Mites</h1>
-        {demo && <HevyLogin href={connectUrl} size="sm" testId="demo-login" />}
-        <div className="ml-auto flex items-center gap-2">
+        {demo && <span className="max-[400px]:hidden"><HevyLogin href={connectUrl} size="sm" testId="demo-login" /></span>}
+        <div className="ml-auto flex items-center gap-1.5 min-[401px]:gap-2">
+          {streak != null && (
+            <span data-testid="streak-pill" role="img" className="glass-pill !border-0 flex h-[38px] items-center gap-1 py-1.5 pr-2.5 pl-2" aria-label={streak === 1 ? 'Streak: 1 week' : 'Streak: ' + streak + ' weeks in a row'} title="Weekly goal streak">
+              <StreakFlame streak={streak} /><span className="font-num text-base">{streak}</span>
+            </span>
+          )}
           {gains != null && (
             <div className="relative">
-              <button type="button" data-testid="gains-pill" className="glass-pill flex items-center gap-1.5 py-1.5 pr-3 pl-2 active:translate-y-px" aria-label={gains.balance + ' Gains. How to earn them'} aria-expanded={info} aria-controls="gains-pop" onClick={() => setInfo(!info)}><PixelIcon name="gains" size={22} /><span className="font-num text-base">{gains.balance}</span></button>
+              <button type="button" data-testid="gains-pill" className="glass-pill !border-0 flex items-center gap-1.5 py-1.5 pr-3 pl-2 active:translate-y-px" aria-label={gains.balance + ' Gains. How to earn them'} aria-expanded={info} aria-controls="gains-pop" onClick={() => setInfo(!info)}><PixelIcon name="gains" size={22} /><span className="font-num text-base">{gains.balance}</span></button>
               {info && <GainsInfo g={gains} onClose={() => setInfo(false)} />}
             </div>
           )}
           <DaylightDial size={52} scene={false} value={theme} onChange={setTheme} label="Light theme" style={{ overflow: 'visible' }} />
         </div>
       </div>
-      {demo && <div className="mt-2 flex justify-center"><span className="chip chip-lime">Demo</span></div>}
+      {demo && <div className="mt-2 flex items-center justify-center gap-2"><span className="chip chip-lime">Demo</span><span className="min-[401px]:hidden"><HevyLogin href={connectUrl} size="sm" /></span></div>}
       <p role="status" aria-live="polite" className="muted mt-1 text-center empty:hidden">{message}</p>
     </header>
   );

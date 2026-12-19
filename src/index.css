@@ -138,3 +138,19 @@ dialog.evo { background: #14102b; color: #fff; border-color: rgba(255,255,255,.1
 .evo-pop { animation: evo-pop .5s ease-out both; }
 .evo-burst { position: absolute; width: 160px; height: 160px; border-radius: 50%; background: radial-gradient(circle, #fff 0%, rgba(255,255,255,.6) 40%, transparent 70%); animation: evo-burst .8s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .confetti i, .evo-sil, .evo-pop, .evo-burst { animation: none; } .evo-burst { display: none; } }
+
+/* Streak flame (header): grows, flickers and glows more with the streak. Tiers in src/lib/streak.ts. */
+@keyframes fl-flick { 0%, 100% { transform: scale(1, 1); } 25% { transform: scale(.94, 1.06) skewX(-3deg); } 50% { transform: scale(1.03, .97); } 75% { transform: scale(.96, 1.05) skewX(3deg); } }
+@keyframes fl-core { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@keyframes fl-spark { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-3px); opacity: 0; } }
+.flame { overflow: visible; }
+.flame-body, .flame-sparks { transform-box: fill-box; transform-origin: 50% 100%; }
+.flame-0 { opacity: .7; }
+.flame-2 .flame-body { animation: fl-flick 1.4s steps(4) infinite; }
+.flame-3 .flame-body, .flame-4 .flame-body, .flame-5 .flame-body { animation: fl-flick 1s steps(4) infinite; }
+.flame-3 .flame-core, .flame-4 .flame-core, .flame-5 .flame-core { animation: fl-core .5s steps(2) infinite; }
+.flame-3 { filter: drop-shadow(0 0 2px var(--glow)); }
+.flame-4, .flame-5 { filter: drop-shadow(0 0 4px var(--glow)); }
+.flame-4 .flame-body, .flame-5 .flame-body { animation-duration: .8s; }
+.flame-sparks { animation: fl-spark .9s steps(3) infinite; }
+@media (prefers-reduced-motion: reduce) { .flame-body, .flame-core, .flame-sparks { animation: none !important; } }
