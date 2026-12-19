@@ -66,7 +66,7 @@ function Picker({ name, gid, list, picks, setPicks, onClose }: { name: string; g
   return (
     <Dialog label={'pbp-' + gid} onClose={onClose}>
       <div className="sticky -top-5 z-10 -mx-5 -mt-5 mb-3 flex items-center justify-between gap-2 bg-card/85 px-5 pt-5 pb-2 backdrop-blur-md">
-        <h2 id={'pbp-' + gid} className="h-pixel !mb-0 flex items-center gap-2 !text-2xl">{gid !== 'other' && <Gainling type={gid} form="toned" still size={36} />}{name}</h2>
+        <h2 id={'pbp-' + gid} className="h-pixel !mb-0 flex items-center gap-2 !text-2xl">{gid !== 'other' && <Gainling type={gid} form="buff" still size={36} />}{name}</h2>
         <button type="button" className="btn min-h-9 text-sm" onClick={onClose}>Close</button>
       </div>
       <p className="muted mb-3" aria-live="polite">Pick up to {PER_GAINLING} to show. {current.length}/{PER_GAINLING} chosen{!current.length ? ', so the latest ' + PER_GAINLING + ' show' : ''}.</p>
@@ -127,7 +127,7 @@ export function Pbs({ ctx }: { ctx: Ctx }) {
                 <button key={x.id} id={'pbt-' + x.id} type="button" role="tab" aria-selected={on} aria-controls="pbs-panel" tabIndex={on ? 0 : -1} aria-label={x.name + ' (' + x.list.length + ')'} title={x.name}
                   className={'flex aspect-square min-h-11 items-center justify-center rounded-[18px] ' + (on ? 'bg-lime shadow-[inset_0_-3px_0_#7fc42e]' : 'bg-white/45 dark:bg-white/10') + (x.list.length ? '' : ' opacity-40')}
                   onClick={() => setTab(x.id)}>
-                  {x.id === 'other' ? <span className="text-xs font-semibold">Other</span> : <Gainling type={x.id} form="toned" still size={34} />}
+                  {x.id === 'other' ? <span className="text-xs font-semibold">Other</span> : <Gainling type={x.id} form="buff" still size={34} />}
                 </button>
               );
             })}
