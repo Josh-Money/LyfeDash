@@ -13,3 +13,24 @@ test('flameTier: grows and changes colour at the streak milestones', () => {
   assert.equal(flameTier(-2).tier, 0);
   assert.equal(flameTier(NaN).tier, 0);
 });
+
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { StreakFlame } from '../src/components/StreakFlame.tsx';
+
+const html = (n) => renderToStaticMarkup(createElement(StreakFlame, { streak: n }));
+
+test('StreakFlame: tier class, size and colours follow the streak', () => {
+  for (const [n, tier] of [[0, 0], [2, 1], [5, 2], [9, 3], [15, 4], [25, 5]]) {
+    const out = html(n), t = flameTier(n);
+    assert.match(out, new RegExp(`class="flame flame-${tier}"`), `streak ${n}`);
+    assert.match(out, new RegExp(`height="${t.size}"`));
+    for (const c of t.colors) assert.ok(out.includes(`fill="${c}"`), `streak ${n} uses ${c}`);
+  }
+});
+
+test('StreakFlame: sparks only at 20+ weeks; hidden from screen readers', () => {
+  assert.ok(!html(19).includes('flame-sparks'));
+  assert.ok(html(20).includes('flame-sparks'));
+  assert.match(html(3), /aria-hidden="true"/);
+});
