@@ -113,7 +113,7 @@ export function Six({ ctx }: { ctx: Ctx }) {
                 <Gainling type={g.id} form={viewForm(g)} mood={face(g)} equipped={g.equipped} stripes={stripesOf(g)} size={64} />
                 <span className="text-[13px] font-semibold">{g.name}</span>
                 <span className="font-num text-[11px]">LV {g.level}</span>
-                {g.mood !== 'ok' && <span className={'chip ' + (g.mood === 'weak' ? 'chip-weak' : 'chip-rec')}>{moodText(g)}</span>}
+                <span className={'chip ' + (g.mood === 'weak' ? 'chip-weak' : g.mood === 'tired' ? 'chip-rec' : 'chip-lime')}>{g.mood === 'ok' ? 'Ready' : moodText(g)}</span>
               </button>
             </li>
           ))}

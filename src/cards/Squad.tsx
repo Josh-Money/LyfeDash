@@ -55,18 +55,21 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
           <Scene id={g.bg || 'gym'} big className="absolute inset-0 size-full" />
           <Gainling type={g.id} form={viewForm(g)} mood={g.mood === 'ok' ? 'happy' : g.mood} equipped={g.equipped} stripes={stripesOf(g)} size={140} className="absolute bottom-1 left-1/2 -translate-x-1/2" />
         </div>
-        <div className="flex flex-wrap items-center gap-2 px-2 pb-1 pt-2.5">
-          <h3 id="sq-name" className="font-pixel text-[22px] font-normal leading-tight">{g.name}</h3>
+        <div className="flex items-center justify-between gap-2 px-2 pt-2.5">
+          <h3 id="sq-name" className="min-w-0 truncate font-pixel text-[22px] font-normal leading-tight">{g.name}</h3>
+          <button type="button" className="btn btn-primary min-h-9 shrink-0 text-sm" onClick={() => setWardrobe(true)}><Icon name="wardrobe" size={18} />Dress up</button>
+        </div>
+        <div className="flex items-center gap-2 px-2 pb-1 pt-1">
           <span className="inline-flex items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-1 text-[13px] font-semibold text-[#14102b]"
             style={{ background: `linear-gradient(180deg, ${palette(g.id)['1']}, ${palette(g.id)['2']})`, boxShadow: `inset 0 -2px 0 ${palette(g.id)['3']}, inset 0 1px 0 ${palette(g.id)['4']}` }}>
             <span className="grid size-5 place-items-center rounded-full font-num text-[11px] text-white" style={{ background: palette(g.id)['3'] }}>{g.level}</span>
             {cap(viewForm(g))}<span className="sr-only">, level {g.level}</span>
           </span>
-          {g.mood !== 'ok' && <span className={'chip ' + (g.mood === 'tired' ? 'chip-rec' : 'chip-weak')}>{g.mood === 'tired' ? 'Recovering' : 'Weak'}</span>}
-          <button type="button" className="btn btn-primary ml-auto min-h-9 text-sm" onClick={() => setWardrobe(true)}><Icon name="wardrobe" size={18} />Dress up</button>
+          <span className={'chip ' + (g.mood === 'tired' ? 'chip-rec' : g.mood === 'weak' ? 'chip-weak' : 'chip-lime')}>{g.mood === 'tired' ? 'Recovering' : g.mood === 'weak' ? 'Weak' : 'Ready'}</span>
         </div>
-        <p className="muted px-2"><span className="font-num">{xpText(g)}</span>{g.mood === 'tired' ? ' · Recovering: trained ' + agoText(g.lastTrainedAt) : ''}</p>
-        {g.mood === 'weak' && <p className="px-2 font-semibold">{WEAK_LINE[g.id]}</p>}
+        <p className="muted truncate px-2"><span className="font-num">{xpText(g)}</span></p>
+        {/* Reserved two lines so the card is the same height in every mood. */}
+        <p className={'min-h-[3.25rem] px-2 ' + (g.mood === 'weak' ? 'font-semibold' : 'muted')}>{g.mood === 'weak' ? WEAK_LINE[g.id] : g.mood === 'tired' ? 'Recovering: trained ' + agoText(g.lastTrainedAt) : ''}</p>
         <div className="pb-1.5">
           <Lineup list={G.gainlings} value={dressId} onPick={(id) => { setDressId(id); announce('Dressing ' + G.gainlings.find((x) => x.id === id)?.name + '.'); }} />
         </div>
@@ -101,7 +104,7 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
             <output aria-live="polite" className="font-num w-6 text-center text-lg">{shown}</output>
             <button type="button" className="btn size-10 !rounded-full !px-0" aria-label="Raise weekly goal" disabled={shown >= GOAL_MAX} onClick={() => go(setGoal(shown + 1), 'Weekly goal updated. It applies from Monday.')}>+</button>
           </div>
-          <p className="muted mt-1">Changes apply from Monday.</p>
+          <p className="muted mt-1">Count resets every Monday. Goal changes apply from Monday too.</p>
           {G.nextGoal != null && <p className="mt-1 text-sm"><span className="font-num">{G.nextGoal}</span> a week from Monday (this week stays <span className="font-num">{G.goal}</span>). <button type="button" className="underline" onClick={() => go(setGoal(G.goal), 'Weekly goal updated. It applies from Monday.')}>Keep {G.goal}</button></p>}
         </section>
         <section className="card !rounded-[26px]" aria-labelledby="sq-miles">
