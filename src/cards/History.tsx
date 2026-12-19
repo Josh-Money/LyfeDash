@@ -5,7 +5,8 @@ import { Gainling } from '@/gainlings/Gainling';
 import { GAINLINGS, gainlingsFor } from '@/gainlings/rules';
 import { Icon } from '@/components/Icons';
 import { weightText } from './next.logic';
-import { actionFor, changeFor, listed, planFor, planOwners, rangesOf, type PlanSet } from './history.logic';
+import { Summary } from './Changes';
+import { actionFor, changeFor, listed, planFor, strayEdits, planOwners, rangesOf, type PlanSet } from './history.logic';
 import { errText, type Ctx } from './ctx';
 import type { Change } from '@/lib/types';
 
@@ -88,6 +89,9 @@ export function History({ ctx }: { ctx: Ctx }) {
   const routineById = new Map((state.routines || []).map((r) => [r.id, r]));
   // Open the newest session that has a plan (else the newest), so next time's targets are in view.
   const first = (recent.find((w) => owners.has(w.id)) || recent[0])?.id;
+  // Edits made outside a session sit on their exercise's row above; the few with no row to sit on are listed after the sessions.
+  const rows = recent.flatMap((w) => { const rt = owners.get(w.id), rw = raw.get(w.id); return rt && rw ? [{ routineId: rt.id, since: rw.start_time, templateIds: new Set(w.exercises.map((x) => x.templateId)) }] : []; });
+  const strays = strayEdits(state.changes, rows, Date.now());
   return (
     <section className="card" aria-labelledby="history-h">
       <h2 id="history-h">Recent sessions</h2>
@@ -137,6 +141,12 @@ export function History({ ctx }: { ctx: Ctx }) {
           );
         })}
       </div>
+      {strays.length > 0 && (
+        <div className="mt-3" data-testid="stray-edits">
+          <h3 className="mb-1 text-sm">Changes to exercises not shown above</h3>
+          <ul className="grid gap-1.5">{strays.map((c) => <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm"><span className="min-w-0 flex-1"><Summary c={c} /></span><ExUndo c={c} ctx={ctx} /></li>)}</ul>
+        </div>
+      )}
       {model.workouts.length > count && <div className="mt-3 text-center"><button type="button" className="btn" onClick={() => setCount(count + 10)}>See more</button></div>}
     </section>
   );

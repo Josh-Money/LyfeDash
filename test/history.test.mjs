@@ -63,6 +63,17 @@ test('changeFor finds the newest non-undo write for the exercise in that workout
   assert.equal(actionFor(undefined), null);
 });
 
+test('strayEdits keeps only undoable edits made outside a session that no shown exercise row can carry', async () => {
+  const { strayEdits } = await import('../src/cards/history.logic.ts');
+  const now = Date.parse('2026-12-19T12:00:00Z'), at = (d) => new Date(now - d * 86400000).toISOString();
+  const c = (id, d, t, extra = {}) => ({ id, routine_id: 'r1', workout_id: null, kind: 'deload', diff: [{ templateId: t }], created_at: at(d), undone_at: null, ...extra });
+  const rows = [{ routineId: 'r1', since: at(5), templateIds: new Set(['bench']) }];
+  const list = [c('onRow', 1, 'bench'), c('newEx', 1, 'fly'), c('beforeSession', 6, 'bench'), c('noSession', 2, 'bench', { routine_id: 'r2' }),
+    c('session', 1, 'fly', { workout_id: 'w1' }), c('hold', 1, 'fly', { kind: 'hold' }), c('old', 20, 'fly')];
+  assert.deepEqual(strayEdits(list, rows, now).map((x) => x.id), ['newEx', 'noSession', 'beforeSession']);
+  assert.deepEqual(strayEdits(undefined, [], now), []);
+});
+
 test('changeFor with a plan also picks edits made outside a session to that routine since the workout', () => {
   const c = (id, at, extra = {}) => ({ id, routine_id: 'r1', workout_id: null, kind: 'deload', created_at: at, undone_at: null, diff: [{ templateId: 'bench' }], ...extra });
   const plan = { routineId: 'r1', since: '2026-12-10T10:00:00Z' };
