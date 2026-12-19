@@ -84,7 +84,8 @@ Deno.test('fullSync: only workouts after xp_since earn XP', async () => {
   });
   await fullSync('u1', deps(db, hevy));
   const keys = db.tables.xp_events.map((e) => e.key).sort();
-  assertEquals(keys, ['first:chest', 'hit:b:T1:chest', 'pb:b:T1']); // a is history: compared against, earns nothing
+  // a is history: compared against, earns nothing (no workout:a). welcome = sign-up Gains, workout:b = +5 for b.
+  assertEquals(keys, ['first:chest', 'hit:b:T1:chest', 'pb:b:T1', 'welcome', 'workout:b']);
 });
 
 Deno.test('incrementalSync: updated upserts + xp, deleted drops row only, new_exercise prompt once', async () => {
@@ -276,7 +277,7 @@ Deno.test('incrementalSync: a deleted workout undoes its change, resolves its ca
   assertEquals([ch[0].undone_at, ch[1].undone_at, ch[2].undone_at], [NOW.toISOString(), null, 'earlier']);
   const p = db.tables.prompts;
   assertEquals([p[0].resolved_at, p[0].resolution, p[1].resolved_at], [NOW.toISOString(), { dismissed: 'workout deleted' }, null]);
-  assertEquals(db.tables.xp_events.map((e) => e.kind), ['goal']);
+  assertEquals(db.tables.xp_events.map((e) => e.kind), []); // goal:gone is not earned by the remaining (no) workouts
   assertEquals(db.tables.users[0].events_since, '2026-05-21T00:00:00Z');
 });
 
@@ -411,4 +412,62 @@ Deno.test('incrementalSync: deleting the workout that earned a first bonus moves
   await incrementalSync('u1', deps(db, hevy));
   const first = db.tables.xp_events.filter((e) => e.kind === 'first');
   assertEquals(first.map((e) => [e.key, e.workout_id]), [['first:chest', 'next']]);
+});
+
+// Week of 2026-05-04: goal is 3. `gone` is deleted; ids a, b stay.
+const rewardSetup = (opts: { weekDays?: string[]; cosmetics?: any; xp?: any[] } = {}) => {
+  const days = opts.weekDays ?? ['2026-05-04', '2026-05-05'];
+  const row = (id: string, day: string) => { const w = wk(id, day + 'T10:00:00Z'); return { hevy_user_id: 'u1', id, routine_id: w.routine_id, start_time: w.start_time, updated_at: w.updated_at, data: w }; };
+  const ev = (key: string, kind: string, gains: number) => ({ hevy_user_id: 'u1', key, kind, gains, workout_id: null });
+  const db = fakeDb({
+    users: [{ ...user, first_sync_at: 'x', events_since: '2026-05-01T00:00:00Z', cosmetics: opts.cosmetics ?? { owned: [], equipped: {} } }],
+    workouts: days.map((d, i) => row('w' + i, d)),
+    templates: [{ hevy_user_id: 'u1', id: 'T1', data: tpl('T1') }],
+    xp_events: [ev('welcome', 'welcome', 100), ev('goal:2026-05-04', 'goal', 15), ev('goal:2026-05-04:chest', 'goal', 0), ev('ms:sessions50', 'milestone', 150), ...(opts.xp ?? [])],
+  });
+  const { hevy } = fakeHevy({
+    '/v1/workouts/events': () => ({ page_count: 1, events: [{ type: 'deleted', id: 'gone', deleted_at: '2026-05-21T00:00:00Z' }] }),
+    '/v1/routines': () => ({ page_count: 1, routines: [] }),
+  });
+  return { db, hevy };
+};
+const keys = (db: any) => db.tables.xp_events.map((e: any) => e.key);
+
+Deno.test('delete: a week that falls below goal loses its goal rewards; a milestone no longer reached is dropped', async () => {
+  const { db, hevy } = rewardSetup(); // 2 workouts left, goal 3
+  await incrementalSync('u1', deps(db, hevy));
+  assertEquals(keys(db), ['welcome']);
+});
+
+Deno.test('delete: a goal week still met keeps its rewards (no-op), and cosmetics stay put', async () => {
+  const cosmetics = { owned: ['shades'], equipped: { chest: { face: 'shades' } } };
+  const { db, hevy } = rewardSetup({ weekDays: ['2026-05-04', '2026-05-05', '2026-05-06'], cosmetics });
+  await incrementalSync('u1', deps(db, hevy));
+  assertEquals(keys(db).includes('goal:2026-05-04'), true);
+  assertEquals(db.tables.users[0].cosmetics, cosmetics);
+});
+
+Deno.test('delete: negative Gains remove bought items newest first (free ones skipped) and unequip them', async () => {
+  // welcome 100 + goal 15 = 115; owned costs 80 + 30 = 110. Losing the goal leaves 100: sweatband (newest priced) goes, 80 <= 100.
+  const cosmetics = { owned: ['shades', 'sweatband', 'gym'], equipped: { chest: { head: 'sweatband', face: 'shades' } } };
+  const { db, hevy } = rewardSetup({ cosmetics });
+  await incrementalSync('u1', deps(db, hevy));
+  assertEquals(db.tables.users[0].cosmetics, { owned: ['shades', 'gym'], equipped: { chest: { face: 'shades' } } });
+});
+
+Deno.test('delete: a lost purchase that still leaves a balance below zero removes more items; idempotent on rerun', async () => {
+  const cosmetics = { owned: ['shades', 'sweatband'], equipped: {} };
+  const { db, hevy } = rewardSetup({ cosmetics, xp: [] });
+  db.tables.xp_events.splice(0, 1); // no welcome: gains left = 0 once the goal goes
+  await incrementalSync('u1', deps(db, hevy));
+  assertEquals(db.tables.users[0].cosmetics.owned, []);
+  await incrementalSync('u1', deps(db, hevy));
+  assertEquals(db.tables.users[0].cosmetics.owned, []);
+});
+
+Deno.test('delete: a cosmetics write that keeps missing ends as Busy', async () => {
+  const { db, hevy } = rewardSetup({ cosmetics: { owned: ['cape'], equipped: {} } });
+  const from = db.from;
+  db.from = ((t: string) => { const b = from(t); if (t === 'users') { const u = b.update; b.update = (v: any) => v.cosmetics ? u({ ...v, hevy_user_id: 'nobody' }).eq('hevy_user_id', 'nobody') : u(v); } return b; }) as any;
+  await assertRejects(() => incrementalSync('u1', deps(db, hevy)), Error, 'cosmetics busy');
 });
