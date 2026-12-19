@@ -10,7 +10,7 @@ import { addWeeks, BACKGROUNDS, CATALOG, GAINLINGS, summarize, weekKey } from '.
 import { rangesInHevy, withRanges } from '../_shared/engine/ranges.mjs';
 import { changesFromTargets } from '../_shared/engine/routine.mjs';
 import { deloadSummary } from '../_shared/engine/overload.mjs';
-import { rangeGroups } from '../_shared/range_plan.ts';
+import { hevyRangeChanges, rangeGroups } from '../_shared/range_plan.ts';
 import { allRows } from '../_shared/store.ts';
 
 export type Deps = {
@@ -112,11 +112,15 @@ export function makeHandler(deps: Deps) {
           if (prev && (prev.start !== cur.start || prev.end !== cur.end)) throw bad('conflicting_ranges');
           byTemplate[ex.exercise_template_id] = cur;
         }
-        const before: Record<string, { start: number; end: number }> = { ...(row.ranges ?? {}), ...rangesInHevy(raw) };
-        merged = { ...before, ...byTemplate };
+        const stored: Record<string, { start: number; end: number }> = row.ranges ?? {};
+        merged = { ...stored, ...rangesInHevy(raw), ...byTemplate };
         // Already on (Settings): re-plan only the exercises whose range changed, so a save leaves the others'
-        // targets (a weight jump, a deload) alone. Turning it on plans every exercise.
-        const changed = Object.keys(byTemplate).filter((t) => before[t]?.start !== byTemplate[t].start || before[t]?.end !== byTemplate[t].end);
+        // targets (a weight jump, a deload) alone. Turning it on plans every exercise. Compare against the stored
+        // ranges, not Hevy's: a Hevy edit that sync has not re-planned yet (it was busy) still counts as a change.
+        const changed = [...new Set([
+          ...Object.keys(byTemplate).filter((t) => stored[t]?.start !== byTemplate[t].start || stored[t]?.end !== byTemplate[t].end),
+          ...hevyRangeChanges(raw, stored),
+        ])];
         return rangeGroups(d, uid, raw, merged, row.enabled ? changed : undefined);
       });
       // Mark today's exercises as seen, so sync's new_exercise check starts from the routine as enabled.
