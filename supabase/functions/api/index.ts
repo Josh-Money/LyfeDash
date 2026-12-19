@@ -9,8 +9,9 @@ import type { Hevy } from '../_shared/store.ts';
 import { addWeeks, BACKGROUNDS, CATALOG, GAINLINGS, summarize, weekKey } from '../_shared/engine/xp.mjs';
 import { rangesInHevy, withRanges } from '../_shared/engine/ranges.mjs';
 import { changesFromTargets } from '../_shared/engine/routine.mjs';
-import { deloadSummary, rangeSummary, setupPlan } from '../_shared/engine/overload.mjs';
-import { allRows, loadTemplates, loadWorkouts } from '../_shared/store.ts';
+import { deloadSummary } from '../_shared/engine/overload.mjs';
+import { hevyRangeChanges, rangeGroups } from '../_shared/range_plan.ts';
+import { allRows } from '../_shared/store.ts';
 
 export type Deps = {
   db: Db;
@@ -93,37 +94,8 @@ export function makeHandler(deps: Deps) {
   const stallReset = async (uid: string, templateId: string) =>
     ok(await d.from('exercise_settings').upsert({ hevy_user_id: uid, template_id: templateId, stall_reset_at: now().toISOString() }, { onConflict: 'hevy_user_id,template_id' }));
 
-  // One range group per exercise with targets; groups with no changes are dropped because writeRoutine would log them like a hold.
-  // `raw` is the Hevy GET (changes and conflict checks run against it); the plan reads the copy with `merged` ranges laid over.
-  // openStalls: a stalled exercise gets its stall card now (setup), not after the next workout. Off when answering a stall.
-  async function rangeGroups(uid: string, raw: any, merged: Record<string, { start: number; end: number }>, templateIds?: string[], openStalls = true): Promise<Group[]> {
-    // merged already holds Hevy's ranges plus the user's choice; blank Hevy's so withRanges doesn't let it win again.
-    const bare = structuredClone(raw);
-    for (const e of bare.exercises ?? []) for (const x of e.sets ?? []) x.rep_range = null;
-    const routine = withRanges(bare, merged);
-    const [workouts, templates] = await Promise.all([loadWorkouts(d, uid), loadTemplates(d, uid)]);
-    const es = ok(await d.from('exercise_settings').select('template_id, jump_kg, stall_reset_at').eq('hevy_user_id', uid)) ?? [];
-    const plan = setupPlan({ routine, workouts, templates, exerciseSettings: Object.fromEntries(es.map((r: any) => [r.template_id, r])), templateIds });
-    const out: Group[] = [];
-    for (const p of plan) {
-      if (openStalls && p.stall) {
-        const { error } = await d.from('prompts').insert({
-          hevy_user_id: uid, kind: 'stall', routine_id: raw.id, template_id: p.templateId, workout_id: p.stall.workoutId ?? null,
-          payload: { count: p.stall.count, deload: p.stall.deload, range: merged[p.templateId] ?? null, title: templates[p.templateId]?.title },
-        });
-        if (error && error.code !== '23505') throw new Error(`insert prompt: ${error.message}`); // 23505: already open
-      }
-      const changes = changesFromTargets(raw, p.exerciseIndex, p.templateId, p.targets);
-      if (!changes.length) continue;
-      const ex = routine.exercises.find((e: any) => (e.index ?? routine.exercises.indexOf(e)) === p.exerciseIndex);
-      const tpl = templates[p.templateId] ?? { title: ex.title };
-      out.push({ kind: 'range', summary: rangeSummary(tpl, merged[p.templateId], p.targets, ex), changes });
-    }
-    return out;
-  }
-
   async function setup(uid: string, routineId: string, body: any) {
-    const row = ok(await d.from('routines').select('id, ranges').eq('hevy_user_id', uid).eq('id', routineId).maybeSingle());
+    const row = ok(await d.from('routines').select('id, enabled, ranges').eq('hevy_user_id', uid).eq('id', routineId).maybeSingle());
     if (!row) throw bad('not_found', 404);
     if (typeof body.enabled !== 'boolean') throw bad('bad_enabled');
     const ranges = body.ranges ?? {};
@@ -140,8 +112,16 @@ export function makeHandler(deps: Deps) {
           if (prev && (prev.start !== cur.start || prev.end !== cur.end)) throw bad('conflicting_ranges');
           byTemplate[ex.exercise_template_id] = cur;
         }
-        merged = { ...(row.ranges ?? {}), ...rangesInHevy(raw), ...byTemplate };
-        return rangeGroups(uid, raw, merged);
+        const stored: Record<string, { start: number; end: number }> = row.ranges ?? {};
+        merged = { ...stored, ...rangesInHevy(raw), ...byTemplate };
+        // Already on (Settings): re-plan only the exercises whose range changed, so a save leaves the others'
+        // targets (a weight jump, a deload) alone. Turning it on plans every exercise. Compare against the stored
+        // ranges, not Hevy's: a Hevy edit that sync has not re-planned yet (it was busy) still counts as a change.
+        const changed = [...new Set([
+          ...Object.keys(byTemplate).filter((t) => stored[t]?.start !== byTemplate[t].start || stored[t]?.end !== byTemplate[t].end),
+          ...hevyRangeChanges(raw, stored),
+        ])];
+        return rangeGroups(d, uid, raw, merged, row.enabled ? changed : undefined);
       });
       // Mark today's exercises as seen, so sync's new_exercise check starts from the routine as enabled.
       const seen = [...new Set((res?.routine?.exercises ?? []).map((e: any) => e.exercise_template_id).filter(Boolean))];
@@ -175,7 +155,7 @@ export function makeHandler(deps: Deps) {
       const stored = ok(await d.from('routines').select('ranges').eq('hevy_user_id', uid).eq('id', p.routine_id).maybeSingle())?.ranges ?? {};
       const merged = { ...stored, ...rangesInHevy(routine), [tid]: range };
       await update('routines', { ranges: merged }, { hevy_user_id: uid, id: p.routine_id });
-      return rangeGroups(uid, routine, merged, [tid], p.kind !== 'stall');
+      return rangeGroups(d, uid, routine, merged, [tid], p.kind !== 'stall');
     });
     if (p.kind === 'stall') await stallReset(uid, tid);
     await update('prompts', { resolved_at: now().toISOString(), resolution: { choice, range: choice === 'range' ? range : null } }, { id });

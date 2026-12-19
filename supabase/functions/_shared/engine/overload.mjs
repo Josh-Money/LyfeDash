@@ -167,8 +167,20 @@ function setupFor({ routineExercise, exerciseIndex, template, sessions, override
   if (!isSupported(template)) return { targets: [], stall: null }
   const { range } = rangeOf(routineExercise)
   if (!range) return { targets: [], stall: null }
+  // The routine's weights may already be the targets that session set (a jump after hitting the top), so planning
+  // against them would read the session as short of its weight. Plan from the weight lifted in each set instead.
+  const P0 = workingSets(sessions?.[0]?.sets)
+  let k = 0
+  const asLifted = {
+    ...routineExercise,
+    sets: (routineExercise.sets || []).map((s) => {
+      if (!WORKING_TYPES.includes(s.type)) return s
+      const w = P0[k++]?.weight_kg
+      return w === null || w === undefined ? s : { ...s, weight_kg: w }
+    }),
+  }
   const p = planExercise({
-    routineExercise, exerciseIndex, template, sessions, override,
+    routineExercise: asLifted, exerciseIndex, template, sessions, override,
     stallResetAt, workoutId: sessions?.[0]?.workoutId, seenBefore: false, openPrompt: false,
   })
   if (p.status === 'progress' || p.status === 'add_weight') return { targets: p.targets, stall: null }

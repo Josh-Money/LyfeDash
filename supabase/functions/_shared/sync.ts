@@ -1,10 +1,11 @@
 // CONTRACT "sync (cron)". Deps are injectable for tests; the public signatures take only the uid.
 import { db, type Db, ok } from './db.ts';
-import { hevy, Reauth } from './hevy.ts';
+import { hevy, RateLimited, Reauth } from './hevy.ts';
 import { allRows, ensureTemplates, expectedEvents, insertXp, loadTemplates, loadWorkouts, openSetupForNewRoutines, saveRoutine, upsertWorkouts, type Hevy } from './store.ts';
 import { Busy, undoChange, writeRoutine } from './routine_write.ts';
 import { BACKGROUNDS, CATALOG } from './engine/xp.mjs';
-import { inferRange, newExercises, setupCard } from './engine/ranges.mjs';
+import { inferRange, newExercises, rangesInHevy, setupCard } from './engine/ranges.mjs';
+import { hevyRangeChanges, rangeGroups } from './range_plan.ts';
 
 export type Deps = {
   d?: Db;
@@ -160,7 +161,8 @@ async function incrementalSyncRun(uid: string, deps: Deps = {}): Promise<void> {
   await openSetupForNewRoutines(d, h, uid, routines); // before the save loop: a stored row means "known"
   for (const r of routines) await saveRoutine(d, uid, r);
 
-  const stored = ok(await d.from('routines').select('id, enabled, seen_template_ids').eq('hevy_user_id', uid), 'read routines') as any[];
+  const write = deps.write ?? writeRoutine;
+  const stored = ok(await d.from('routines').select('id, enabled, seen_template_ids, ranges').eq('hevy_user_id', uid), 'read routines') as any[];
   const enabled = new Map(stored.filter((r) => r.enabled).map((r) => [r.id, r]));
   const templates = await loadTemplates(d, uid);
   let workouts: any[] | null = null;
@@ -175,10 +177,31 @@ async function incrementalSyncRun(uid: string, deps: Deps = {}): Promise<void> {
       });
     }
     ok(await d.from('routines').update({ seen_template_ids: templateIdsOf([r]) }).eq('hevy_user_id', uid).eq('id', r.id), 'set seen');
+    if (hevyRangeChanges(r, row.ranges).length) await replanHevyRanges(d, h, uid, r.id, write);
   }
 
   const stamps = events.map((e) => e.type === 'updated' ? e.workout.updated_at : e.deleted_at).filter(Boolean).sort();
   await setUser(d, uid, { last_sync_at: now().toISOString(), ...(stamps.length && { events_since: stamps.pop() }) });
+}
+
+// A range changed in the Hevy app: re-plan only those exercises, as a Settings save would, and store the new ranges.
+// Checked again under the routine claim against a fresh GET. A busy or rate-limited write is skipped: the stored
+// ranges are left as they were, so the next sync sees the change again and retries.
+async function replanHevyRanges(d: Db, h: Hevy, uid: string, routineId: string, write: typeof writeRoutine) {
+  try {
+    let merged: Record<string, { start: number; end: number }> | null = null;
+    await write(d, h, uid, routineId, async (raw) => {
+      const row = ok(await d.from('routines').select('ranges').eq('hevy_user_id', uid).eq('id', routineId).maybeSingle(), 'read ranges') as any;
+      const changed = hevyRangeChanges(raw, row?.ranges);
+      if (!changed.length) return [];
+      const next = { ...(row?.ranges ?? {}), ...rangesInHevy(raw) };
+      merged = next;
+      return rangeGroups(d, uid, raw, next, changed);
+    });
+    if (merged) ok(await d.from('routines').update({ ranges: merged }).eq('hevy_user_id', uid).eq('id', routineId), 'save ranges');
+  } catch (e) {
+    if (!(e instanceof Busy || e instanceof RateLimited)) throw e;
+  }
 }
 
 // A failed sync clears sync_started_at, so State.sync.running goes false at once instead of after 10 min. A sync cut

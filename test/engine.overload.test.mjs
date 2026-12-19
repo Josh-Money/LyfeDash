@@ -271,6 +271,22 @@ test('setupTargets: add_weight at top of range', () => {
   assert.deepEqual(t, [{ setIndex: 0, weight_kg: 82.5, reps: 6 }])
 })
 
+test('setupTargets: plans from the weight lifted, not a target already raised from that session', () => {
+  // Last session 25×12 hit the top of 8–12, so the routine was already raised to 27.5×8. Re-planning must not read
+  // 27.5 as the weight that session was meant for (that turned it into 27.5×12).
+  const r = { start: 8, end: 12 }
+  const re = bench([rs(0, 'normal', 27.5, 8, r), rs(1, 'normal', 27.5, 8, r)])
+  const t = setup(re, [sess('a', '2026-01-02T00:00:00Z', [sx('normal', 25, 12), sx('normal', 25, 12)])])
+  assert.deepEqual(t, [{ setIndex: 0, weight_kg: 27.5, reps: 8 }, { setIndex: 1, weight_kg: 27.5, reps: 8 }])
+})
+
+test('setupTargets: a routine weight of 0 takes the weight lifted', () => {
+  const r = { start: 5, end: 8 }
+  const re = bench([rs(0, 'normal', 0, 8, r), rs(1, 'normal', 0, 8, r)])
+  const t = setup(re, [sess('a', '2026-01-02T00:00:00Z', [sx('normal', 90, 8), sx('normal', 100, 5)])])
+  assert.deepEqual(t, [{ setIndex: 0, weight_kg: 90, reps: 8 }, { setIndex: 1, weight_kg: 100, reps: 6 }])
+})
+
 test('setupTargets: stall falls back to last reps clamped into range, weight unchanged', () => {
   const re = bench([rs(0, 'normal', 80, 6, { start: 10, end: 14 }), rs(1, 'normal', 80, 6, { start: 10, end: 14 })])
   const same = (id, d) => sess(id, d, [sx('normal', 80, 6), sx('normal', 80, 16)])
