@@ -14,11 +14,11 @@ import type { GainlingId, Slot } from '@/lib/types';
 
 // Mirrors the XP rules in supabase/functions/_shared/engine/xp.mjs (HIT_PRIMARY, HIT_SECONDARY, PB_XP, FIRST_XP, GOAL_XP).
 const XP_RULES = [
-  ['Beat your last session on an exercise: its main muscle’s Mite', '+1'],
-  ['…and each Mite it works as a secondary muscle', '+½'],
-  ['New PB: the main muscle’s Mite', '+2'],
-  ['A Mite’s first session', '+3'],
-  ['Hit your weekly goal: every Mite', '+3'],
+  ['Beat last session', '+1'],
+  ['Secondary muscle', '+½'],
+  ['New PB', '+2'],
+  ['First session', '+3'],
+  ['Weekly goal (all Mites)', '+3'],
 ] as const;
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -187,13 +187,12 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
       )}
       {xpHelp && (
         <Dialog label="sq-xp-h" onClose={() => setXpHelp(false)}>
-          <h2 id="sq-xp-h" className="h-pixel !mb-1 !text-2xl">How Mites earn XP</h2>
-          <p className="text-sm">XP comes from each exercise, not the workout as a whole. A Mite grows from the exercises that train its muscles.</p>
+          <h2 id="sq-xp-h" className="h-pixel !mb-1 !text-2xl">How XP works</h2>
+          <p className="muted text-sm">Per exercise, not per workout.</p>
           <ul className="mt-2 flex flex-col text-sm">{XP_RULES.map(([what, xp]) => (
             <li key={what} className="flex items-baseline justify-between gap-3 border-t border-ink/10 py-2 first:border-0"><span>{what}</span><span className="font-num shrink-0 font-semibold">{xp}</span></li>
           ))}</ul>
-          <p className="muted mt-1 text-xs">Beating your last session means a heavier top set, or the same top weight for more reps (bodyweight moves: more total reps). An exercise's first-ever session has nothing to beat, so it starts earning next time. New forms at LV 4, 6 and 9.</p>
-          <div className="mt-3 flex justify-end"><button type="button" className="btn btn-primary px-6" onClick={() => setXpHelp(false)}>Got it</button></div>
+          <div className="mt-3 flex justify-end"><button type="button" className="btn btn-primary px-6" onClick={() => setXpHelp(false)}>OK</button></div>
         </Dialog>
       )}
       {wardrobe && (
