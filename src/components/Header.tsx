@@ -46,13 +46,13 @@ export function Header({ message, demo, connectUrl, gains, streak, theme, setThe
         {demo && <span className="max-[400px]:hidden"><HevyLogin href={connectUrl} size="sm" testId="demo-login" /></span>}
         <div className="ml-auto flex items-center gap-1.5 min-[401px]:gap-2">
           {streak != null && (
-            <span data-testid="streak-pill" role="img" className="glass-pill !border-0 flex h-[38px] items-center gap-1 py-1.5 pr-2.5 pl-2" aria-label={streak === 1 ? 'Streak: 1 week' : 'Streak: ' + streak + ' weeks in a row'} title="Weekly goal streak">
+            <span data-testid="streak-pill" data-bg-text role="img" className="flex h-[38px] items-center gap-1 px-1" aria-label={streak === 1 ? 'Streak: 1 week' : 'Streak: ' + streak + ' weeks in a row'} title="Weekly goal streak">
               <StreakFlame streak={streak} /><span className="font-num text-base">{streak}</span>
             </span>
           )}
           {gains != null && (
             <div className="relative">
-              <button type="button" data-testid="gains-pill" className="glass-pill !border-0 flex items-center gap-1.5 py-1.5 pr-3 pl-2 active:translate-y-px" aria-label={gains.balance + ' Gains. How to earn them'} aria-expanded={info} aria-controls="gains-pop" onClick={() => setInfo(!info)}><PixelIcon name="gains" size={22} /><span className="font-num text-base">{gains.balance}</span></button>
+              <button type="button" data-testid="gains-pill" data-bg-text className="flex h-[38px] items-center gap-1.5 rounded-full px-1 active:translate-y-px" aria-label={gains.balance + ' Gains. How to earn them'} aria-expanded={info} aria-controls="gains-pop" onClick={() => setInfo(!info)}><PixelIcon name="gains" size={22} /><span className="font-num text-base">{gains.balance}</span></button>
               {info && <GainsInfo g={gains} onClose={() => setInfo(false)} />}
             </div>
           )}
