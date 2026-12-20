@@ -63,11 +63,23 @@ test('changeFor finds the newest non-undo write for the exercise in that workout
   assert.equal(actionFor(undefined), null);
 });
 
-test('loose edits: undoable changes with no workout, newest first, last 14 days, at most 3', async () => {
-  const { looseEdits } = await import('../src/cards/history.logic.ts');
+test('strayEdits keeps only undoable edits made outside a session that no shown exercise row can carry', async () => {
+  const { strayEdits } = await import('../src/cards/history.logic.ts');
   const now = Date.parse('2026-12-19T12:00:00Z'), at = (d) => new Date(now - d * 86400000).toISOString();
-  const c = (id, d, extra = {}) => ({ id, workout_id: null, kind: 'deload', summary: id, diff: [{ templateId: 't' }], created_at: at(d), undone_at: null, ...extra });
-  const list = [c('a', 1), c('b', 2, { undone_at: at(1) }), c('w', 1, { workout_id: 'x' }), c('hold', 1, { kind: 'hold' }), c('old', 20), c('c', 3), c('d', 4)];
-  assert.deepEqual(looseEdits(list, now).map((x) => x.id), ['a', 'b', 'c']);
-  assert.deepEqual(looseEdits(undefined, now), []);
+  const c = (id, d, t, extra = {}) => ({ id, routine_id: 'r1', workout_id: null, kind: 'deload', diff: [{ templateId: t }], created_at: at(d), undone_at: null, ...extra });
+  const rows = [{ routineId: 'r1', since: at(5), templateIds: new Set(['bench']) }];
+  const list = [c('onRow', 1, 'bench'), c('newEx', 1, 'fly'), c('beforeSession', 6, 'bench'), c('noSession', 2, 'bench', { routine_id: 'r2' }),
+    c('session', 1, 'fly', { workout_id: 'w1' }), c('hold', 1, 'fly', { kind: 'hold' }), c('old', 20, 'fly')];
+  assert.deepEqual(strayEdits(list, rows, now).map((x) => x.id), ['newEx', 'noSession', 'beforeSession']);
+  assert.deepEqual(strayEdits(undefined, [], now), []);
+});
+
+test('changeFor with a plan also picks edits made outside a session to that routine since the workout', () => {
+  const c = (id, at, extra = {}) => ({ id, routine_id: 'r1', workout_id: null, kind: 'deload', created_at: at, undone_at: null, diff: [{ templateId: 'bench' }], ...extra });
+  const plan = { routineId: 'r1', since: '2026-12-10T10:00:00Z' };
+  const list = [c('session', '2026-12-10T11:00:00Z', { workout_id: 'w1', kind: 'target' }), c('loose', '2026-12-12T10:00:00Z'),
+    c('before', '2026-12-13T10:00:00Z', { created_at: '2026-12-09T10:00:00Z' }), c('otherRoutine', '2026-12-14T10:00:00Z', { routine_id: 'r2' })];
+  assert.equal(changeFor(list, 'w1', 'bench', plan).id, 'loose');
+  assert.equal(changeFor(list, 'w1', 'bench').id, 'session');
+  assert.equal(changeFor([list[2]], 'w1', 'bench', plan), undefined);
 });

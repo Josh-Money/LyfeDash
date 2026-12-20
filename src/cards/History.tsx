@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { redo, undo } from '@/lib/data';
-import { Summary } from './Changes';
 import { fmt } from '@/lib/fmt';
 import { Gainling } from '@/gainlings/Gainling';
 import { GAINLINGS, gainlingsFor } from '@/gainlings/rules';
 import { Icon } from '@/components/Icons';
 import { weightText } from './next.logic';
-import { actionFor, changeFor, listed, looseEdits, planFor, planOwners, rangesOf, type PlanSet } from './history.logic';
+import { Summary } from './Changes';
+import { actionFor, changeFor, listed, planFor, strayEdits, planOwners, rangesOf, type PlanSet } from './history.logic';
 import { errText, type Ctx } from './ctx';
 import type { Change } from '@/lib/types';
 
@@ -89,18 +89,11 @@ export function History({ ctx }: { ctx: Ctx }) {
   const routineById = new Map((state.routines || []).map((r) => [r.id, r]));
   // Open the newest session that has a plan (else the newest), so next time's targets are in view.
   const first = (recent.find((w) => owners.has(w.id)) || recent[0])?.id;
+  // Edits made outside a session sit on their exercise's row above; the few with no row to sit on are listed after the sessions.
+  const rows = recent.flatMap((w) => { const rt = owners.get(w.id), rw = raw.get(w.id); return rt && rw ? [{ routineId: rt.id, since: rw.start_time, templateIds: new Set(w.exercises.map((x) => x.templateId)) }] : []; });
+  const strays = strayEdits(state.changes, rows, Date.now());
   return (
     <section className="card" aria-labelledby="history-h">
-      {(() => {
-        // Edits made outside a session (prompt answers, Settings rep ranges) get their Undo / Redo here.
-        const edits = looseEdits(state.changes, Date.now());
-        return edits.length > 0 && (
-          <div className="mb-4" data-testid="loose-edits">
-            <h3 className="mb-1 text-sm">Your recent edits</h3>
-            <ul className="grid gap-1.5">{edits.map((c) => <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm"><span className="min-w-0 flex-1"><Summary c={c} /></span><ExUndo c={c} ctx={ctx} /></li>)}</ul>
-          </div>
-        );
-      })()}
       <h2 id="history-h">Recent sessions</h2>
       {!recent.length && <p className="muted">No sessions yet. Your history fills in as you train.</p>}
       {owners.size > 0 && <p className="muted mb-2 text-sm">The latest session of each routine shows its plan for next time, set by set. <Mark d={1}>Up</Mark> and <Mark d={-1}>down</Mark> mark what changes; grey means the same.</p>}
@@ -132,7 +125,7 @@ export function History({ ctx }: { ctx: Ctx }) {
                   <div key={i} className="rounded-[14px] bg-white/50 px-3 py-2 dark:bg-white/5">
                     <div className="mb-1 flex flex-wrap items-start justify-between gap-x-2 gap-y-1 font-semibold">
                       <span className="min-w-0 flex-1">{x.title} {ranges.has(x.templateId) && <span className="muted ml-1 font-normal"><span className="font-num">{ranges.get(x.templateId)}</span> reps</span>} {x.pb && <span className="chip chip-lime inline-flex items-center align-middle"><Icon name="pbs" size={14} /> PB</span>}</span>
-                      {(() => { const c = changeFor(state.changes, w.id, x.templateId); return c && <ExUndo c={c} ctx={ctx} />; })()}
+                      {(() => { const c = changeFor(state.changes, w.id, x.templateId, rt && rw ? { routineId: rt.id, since: rw.start_time } : undefined); return c && <ExUndo c={c} ctx={ctx} />; })()}
                     </div>
                     <SetTable
                       title={x.title}
@@ -148,6 +141,12 @@ export function History({ ctx }: { ctx: Ctx }) {
           );
         })}
       </div>
+      {strays.length > 0 && (
+        <div className="mt-3" data-testid="stray-edits">
+          <h3 className="mb-1 text-sm">Changes to exercises not shown above</h3>
+          <ul className="grid gap-1.5">{strays.map((c) => <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm"><span className="min-w-0 flex-1"><Summary c={c} /></span><ExUndo c={c} ctx={ctx} /></li>)}</ul>
+        </div>
+      )}
       {model.workouts.length > count && <div className="mt-3 text-center"><button type="button" className="btn" onClick={() => setCount(count + 10)}>See more</button></div>}
     </section>
   );

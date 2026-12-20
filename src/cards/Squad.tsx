@@ -24,10 +24,23 @@ const XP_RULES = [
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const SECTION_ICON: Record<'bg' | Slot, IconName> = { bg: 'scene', head: 'cap', face: 'shades', neck: 'necklace', hands: 'shaker', back: 'cape' };
 
-/** A pixel-art backdrop on a canvas; fills its parent box (or `className` size). Stage and thumbnail share one 48x27 grid, so the stage is the preview scaled up. */
+/**
+ * A pixel-art backdrop on a canvas; fills its parent box (or `className` size). Thumbnails use a 48x27 grid. The big stage keeps 27 rows
+ * and widens the grid to its box's shape, so the short, wide desktop stage gets the whole scene drawn wider rather than a crop.
+ */
 function Scene({ id, big, className }: { id: string; big?: boolean; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => { if (ref.current) try { renderScene(ref.current, id, { width: 48, height: 27, scale: big ? 12 : 3 }); } catch { /* ignore */ } }, [id, big]);
+  const [cols, setCols] = useState(48);
+  useEffect(() => {
+    const box = big ? ref.current?.parentElement : null;
+    if (!box) return;
+    const fit = () => { const r = box.getBoundingClientRect(); if (r.height) setCols(Math.max(48, Math.round((27 * r.width) / r.height))); };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [big]);
+  useEffect(() => { if (ref.current) try { renderScene(ref.current, id, { width: big ? cols : 48, height: 27, scale: big ? 12 : 3 }); } catch { /* ignore */ } }, [id, big, cols]);
   return <canvas ref={ref} aria-hidden="true" className={className} style={{ imageRendering: 'pixelated' }} />;
 }
 
@@ -60,8 +73,9 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
       <h2 id="sq-h" className="sr-only">Mites</h2>
       {err && !shop && !wardrobe && <p role="alert" className="err px-1">{err}</p>}
       <section className="glass min-w-0 rounded-[32px] p-2" aria-labelledby="sq-name">
-        <div className="relative mx-auto aspect-video w-full overflow-hidden rounded-[24px]">
-          <Scene id={g.bg || 'gym'} big className="absolute inset-0 size-full" />
+        {/* Desktop: a short, wide stage (the scene is drawn wider to fit) so the cards below and the page's backdrop stay in view. */}
+        <div className="relative mx-auto aspect-video w-full overflow-hidden rounded-[24px] lg:aspect-auto lg:h-[clamp(12rem,24dvh,16rem)]">
+          <Scene id={g.bg || 'gym'} big className="absolute inset-0 size-full object-cover object-bottom" />
           <Gainling type={g.id} form={viewForm(g)} mood={g.mood === 'ok' ? 'happy' : g.mood} equipped={g.equipped} stripes={stripesOf(g)} size={140} className="absolute bottom-1 left-1/2 -translate-x-1/2" />
         </div>
         <div className="flex items-center justify-between gap-2 px-2 pt-2.5">
@@ -77,8 +91,8 @@ export function Squad({ ctx, dressId, setDressId }: { ctx: Ctx; dressId: Gainlin
           <span className={'chip ' + (g.mood === 'tired' ? 'chip-rec' : g.mood === 'weak' ? 'chip-weak' : 'chip-lime')}>{g.mood === 'tired' ? 'Recovering' : g.mood === 'weak' ? 'Weak' : 'Ready'}</span>
         </div>
         <p className="muted flex items-center gap-2 px-2"><span className="font-num truncate">{xpText(g)}</span><button type="button" className="shrink-0 text-xs font-semibold underline" onClick={() => setXpHelp(true)}>How XP works</button></p>
-        {/* Reserved two lines so the card is the same height in every mood. */}
-        <p className={'min-h-[3.25rem] px-2 ' + (g.mood === 'weak' ? 'font-semibold' : 'muted')}>{g.mood === 'weak' ? WEAK_LINE[g.id] : g.mood === 'tired' ? 'Recovering: trained ' + agoText(g.lastTrainedAt) : ''}</p>
+        {/* Reserved room so the card is the same height in every mood (two lines on phones, one on desktop where it fits). */}
+        <p className={'min-h-[3.25rem] px-2 lg:min-h-[1.5rem] ' + (g.mood === 'weak' ? 'font-semibold' : 'muted')}>{g.mood === 'weak' ? WEAK_LINE[g.id] : g.mood === 'tired' ? 'Recovering: trained ' + agoText(g.lastTrainedAt) : ''}</p>
         <div className="pb-1.5">
           <Lineup list={G.gainlings} value={dressId} onPick={(id) => { setDressId(id); announce('Dressing ' + G.gainlings.find((x) => x.id === id)?.name + '.'); }} />
         </div>

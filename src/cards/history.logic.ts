@@ -50,15 +50,24 @@ export function rangesOf(routine: Pick<Routine, 'data'> | undefined) {
   return out;
 }
 
-/** The newest write (not an undo) that touched this exercise in this workout. */
-export const changeFor = (changes: Change[] | undefined, workoutId: string, templateId: string) =>
-  (changes || []).filter((c) => c.workout_id === workoutId && c.kind !== 'undo' && (c.diff as { templateId: string }[] | undefined)?.some((d) => d.templateId === templateId))
+/**
+ * The newest write (not an undo) that touched this exercise in this workout. When `plan` is given (this workout holds its routine's
+ * next plan), edits made outside a session (prompt answers, Settings rep ranges) to that routine since the workout count too.
+ */
+export const changeFor = (changes: Change[] | undefined, workoutId: string, templateId: string, plan?: { routineId: string; since: string }) =>
+  (changes || []).filter((c) => c.kind !== 'undo' && (c.diff as { templateId: string }[] | undefined)?.some((d) => d.templateId === templateId) &&
+    (c.workout_id === workoutId || (!!plan && !c.workout_id && c.routine_id === plan.routineId && Date.parse(c.created_at) >= Date.parse(plan.since))))
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
 
-/** Edits not tied to a workout (prompt answers, Settings rep ranges) that can still be undone or redone: newest first, last 14 days, at most 3. */
-export const looseEdits = (changes: Change[] | undefined, now: number) =>
-  (changes || []).filter((c) => !c.workout_id && actionFor(c) && now - Date.parse(c.created_at) < 14 * 86400000)
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 3);
+/**
+ * Edits made outside a session that no listed exercise row can carry: the routine has no shown session since the edit, or that session
+ * lacks the exercise (ranges set before the first session, an exercise added afterwards). Undoable ones, newest first, last 14 days.
+ */
+export const strayEdits = (changes: Change[] | undefined, rows: { routineId: string; since: string; templateIds: Set<string> }[], now: number) =>
+  (changes || []).filter((c) => !c.workout_id && actionFor(c) && now - Date.parse(c.created_at) < 14 * 86400000 &&
+    !rows.some((r) => r.routineId === c.routine_id && Date.parse(c.created_at) >= Date.parse(r.since) &&
+      (c.diff as { templateId: string }[]).some((d) => r.templateIds.has(d.templateId))))
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 
 /** Which button the change gets: Undo while live, Redo once undone; none for holds and empty writes. */
 export const actionFor = (c: Pick<Change, 'kind' | 'diff'> & { undone_at?: string | null } | undefined) =>
