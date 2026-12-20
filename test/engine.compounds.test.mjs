@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   LIFTS, STEP_KG, ROUND_KG, BARBELL, liftOf, e1rm, roundDown, startMax, pickHeavy,
-  WAVE, weekSets, afterSession, projection, handBack,
+  WAVE, weekSets, warmupSets, afterSession, projection, handBack,
 } from '../supabase/functions/_shared/engine/compounds.mjs'
 
 const DAY = 86400000
@@ -68,20 +68,19 @@ test('WAVE', () => {
 
 const n = (weight_kg, reps) => ({ weight_kg, reps })
 
-test('heavy/very: own scheme, weeks 1-4', () => {
+test('heavy/very: top set plus 2-3 short back-offs that climb with the wave', () => {
   const r = [n(60, 8)]
-  assert.deepEqual(weekSets({ focus: 'very', week: 1, max: 100, day: 'heavy', routineWorking: r }),
-    [n(80, 5), n(70, 8), n(70, 8), n(70, 8), n(70, 8)])
-  assert.deepEqual(weekSets({ focus: 'very', week: 2, max: 100, day: 'heavy', routineWorking: r })[0], n(85, 4))
-  assert.deepEqual(weekSets({ focus: 'very', week: 3, max: 100, day: 'heavy', routineWorking: r })[0], n(90, 3))
-  assert.deepEqual(weekSets({ focus: 'very', week: 4, max: 100, day: 'heavy', routineWorking: r }),
-    [n(70, 5), n(60, 5), n(60, 5)])
+  const w = (week) => weekSets({ focus: 'very', week, max: 100, day: 'heavy', routineWorking: r })
+  assert.deepEqual(w(1), [n(80, 5), n(70, 5), n(70, 5), n(70, 5)]) // 72% of 100 rounds down to 70
+  assert.deepEqual(w(2), [n(85, 4), n(75, 4), n(75, 4), n(75, 4)])
+  assert.deepEqual(w(3), [n(90, 3), n(80, 3), n(80, 3)])
+  assert.deepEqual(w(4), [n(70, 5), n(60, 5), n(60, 5)])
 })
 
 test('heavy/slightly: keeps set count, top set then back-offs', () => {
   const r = [n(1, 8), n(1, 8), n(1, 3), n(1, 8)]
   assert.deepEqual(weekSets({ focus: 'slightly', week: 1, max: 100, day: 'heavy', routineWorking: r }),
-    [n(80, 5), n(70, 8), n(70, 8), n(70, 8)])
+    [n(80, 5), n(70, 5), n(70, 5), n(70, 5)])
   assert.deepEqual(weekSets({ focus: 'slightly', week: 4, max: 100, day: 'heavy', routineWorking: r }),
     [n(70, 5), n(60, 5), n(60, 5), n(60, 5)])
   assert.deepEqual(weekSets({ focus: 'slightly', week: 3, max: 100, day: 'heavy', routineWorking: [n(1, 5)] }), [n(90, 3)])
@@ -100,10 +99,22 @@ test('heavy/inline: only the heaviest set changes, rest null', () => {
     [null, n(80, 5)])
 })
 
-test('light day: 3x8 @70%, deload 2x8 @60%', () => {
-  assert.deepEqual(weekSets({ focus: 'very', week: 2, max: 100, day: 'light', routineWorking: [] }),
-    [n(70, 8), n(70, 8), n(70, 8)])
-  assert.deepEqual(weekSets({ focus: 'very', week: 4, max: 100, day: 'light', routineWorking: [] }), [n(60, 8), n(60, 8)])
+test('light day: short sets below the heavy day, deload 2x5 @60%', () => {
+  const l = (week) => weekSets({ focus: 'very', week, max: 100, day: 'light', routineWorking: [] })
+  assert.deepEqual(l(1), [n(70, 5), n(70, 5), n(70, 5)])
+  assert.deepEqual(l(2), [n(70, 5), n(70, 5), n(70, 5)])
+  assert.deepEqual(l(3), [n(75, 4), n(75, 4), n(75, 4)])
+  assert.deepEqual(l(4), [n(60, 5), n(60, 5)])
+})
+
+test('warm-up ramp: bar, then 40/60/75% of max, 85% before the triple; deadlift skips the bar', () => {
+  assert.deepEqual(warmupSets({ lift: 'bench', week: 1, max: 100, day: 'heavy' }), [n(20, 8), n(40, 5), n(60, 3), n(75, 2)])
+  assert.deepEqual(warmupSets({ lift: 'bench', week: 3, max: 100, day: 'heavy' }), [n(20, 8), n(40, 5), n(60, 3), n(75, 2), n(85, 1)])
+  assert.deepEqual(warmupSets({ lift: 'bench', week: 4, max: 100, day: 'heavy' }), [n(20, 8), n(40, 5), n(60, 3)])
+  assert.deepEqual(warmupSets({ lift: 'deadlift', week: 1, max: 200, day: 'heavy' }), [n(80, 5), n(120, 3), n(150, 2)])
+  assert.deepEqual(warmupSets({ lift: 'squat', week: 1, max: 100, day: 'light' }), [n(20, 8), n(40, 5), n(60, 3)])
+  // a light max: steps at or under the bar are dropped, nothing reaches the first working set
+  assert.deepEqual(warmupSets({ lift: 'bench', week: 1, max: 40, day: 'heavy' }), [n(20, 8), n(22.5, 3)]) // 75% = 30 = the top set, so it's dropped
 })
 
 test('weights never below 2.5', () => {

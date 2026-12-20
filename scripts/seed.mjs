@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { eventsFor, summarize } from '../supabase/functions/_shared/engine/xp.mjs';
 import { setupCard, inferRange, rangesInHevy, withRanges } from '../supabase/functions/_shared/engine/ranges.mjs';
 import { planRoutine, rangeSummary, setupPlan } from '../supabase/functions/_shared/engine/overload.mjs';
-import { startMax, weekSets, projection } from '../supabase/functions/_shared/engine/compounds.mjs';
+import { startMax, weekSets, warmupSets, projection } from '../supabase/functions/_shared/engine/compounds.mjs';
 import { changesFromPlan, changesFromTargets, applyChanges } from '../supabase/functions/_shared/engine/routine.mjs';
 
 const DAY = 86400000;
@@ -106,7 +106,7 @@ function compoundsDemo(now, all, push, legs) {
     compounds: [{
       lift: 'bench', templateId: tId, title: X.bench[0], focus: 'slightly', heavyRoutineId: push.id, lightRoutineIds: [],
       week: 2, max, goalKg, goalDate, projection: projection({ max, goalKg, goalDate, lift: 'bench', now }),
-      thisWeek: { heavy: weekSets({ focus: 'slightly', week: 2, max, day: 'heavy', routineWorking: working }), light: null },
+      thisWeek: { heavy: weekSets({ focus: 'slightly', week: 2, max, day: 'heavy', routineWorking: working }), warmup: warmupSets({ lift: 'bench', week: 2, max, day: 'heavy' }), light: null },
     }],
     compoundCandidates: { squat: [cand('squat', legs)], bench: [cand('bench', push)], deadlift: [] },
   };

@@ -183,7 +183,7 @@ Deno.test('compound heavy day: a hit advances the week and writes the next week 
   await processWorkout('u1', 'W1', s.deps);
   assertEquals(s.d.tables.compounds[0].week, 2);
   assertEquals(s.puts.length, 1);
-  assertEquals(s.puts[0].routine.exercises[0].sets.map((x: any) => [x.weight_kg, x.reps]), [[85, 4]]);
+  assertEquals(s.puts[0].routine.exercises[0].sets.map((x: any) => [x.weight_kg, x.reps]), [[20, 8], [40, 5], [60, 3], [75, 2], [85, 4]]); // warm-up ramp, then the top set
   assertEquals(s.d.tables.changes.length, 1);
   assertEquals(s.d.tables.changes[0].summary, 'Bench block wk 2: 1×4 @ 85 kg');
 });
@@ -209,25 +209,25 @@ Deno.test('compound: the same heavy workout synced twice moves the block once', 
 });
 
 Deno.test('compound: a finished block that reaches the goal hands the lift back and stops', async () => {
-  const s = compoundSetup(block({ week: 4, goal_kg: 102, layout: { max: 100, routines: { R1: [{ weight_kg: 80, reps: 8 }, { weight_kg: 80, reps: 8 }] } } }), [done('W1', 'R1', 70, 5)]);
+  const s = compoundSetup(block({ week: 4, goal_kg: 102, layout: { max: 100, routines: { R1: [{ weight_kg: 80, reps: 8 }, { weight_kg: 80, reps: 8 }] }, warmups: { R1: [] } } }), [done('W1', 'R1', 70, 5)]);
   await processWorkout('u1', 'W1', s.deps);
   const c = s.d.tables.compounds[0];
   assertEquals([c.max_kg, c.enabled], [102.5, false]);
   assertEquals(s.puts.at(-1).routine.exercises[0].sets.map((x: any) => [x.weight_kg, x.reps]), [[80, 8], [80, 8]]); // 80 x 102.5/100 = 82, rounded down to 80
 });
 
-Deno.test('compound focus very: light routine gets 3x8 at 70%, and a light session does not advance', async () => {
+Deno.test('compound focus very: light routine gets 3x5 at 70% with a short ramp, and a light session does not advance', async () => {
   const s = compoundSetup(block({ focus: 'very' }), [done('W1', 'R1', 80, 5)], true);
   await processWorkout('u1', 'W1', s.deps);
   assertEquals(s.d.tables.compounds[0].week, 2);
   assertEquals(s.puts.length, 2);
-  assertEquals(s.puts[0].routine.exercises[0].sets.map((x: any) => [x.weight_kg, x.reps]), [[85, 4], [70, 8], [70, 8], [70, 8], [70, 8]]);
-  assertEquals(s.puts[1].routine.exercises[0].sets.map((x: any) => [x.weight_kg, x.reps]), [[70, 8], [70, 8], [70, 8]]);
+  assertEquals(s.puts[0].routine.exercises[0].sets.map((x: any) => [x.weight_kg, x.reps]), [[20, 8], [40, 5], [60, 3], [75, 2], [85, 4], [75, 4], [75, 4], [75, 4]]);
+  assertEquals(s.puts[1].routine.exercises[0].sets.map((x: any) => [x.weight_kg, x.reps]), [[20, 8], [40, 5], [60, 3], [70, 5], [70, 5], [70, 5]]);
   const light = compoundSetup(block({ focus: 'very' }), [done('W2', 'R2', 70, 8)], true);
   await processWorkout('u1', 'W2', light.deps);
   assertEquals(light.d.tables.compounds[0].week, 1);
   assertEquals(light.puts.length, 1);
-  assertEquals(light.puts[0].routine.exercises[0].sets.length, 3);
+  assertEquals(light.puts[0].routine.exercises[0].sets.length, 6); // 3 warm-ups + 3 light sets
 });
 
 Deno.test('compound focus slightly: the other routine keeps the normal rule and the block does not move', async () => {

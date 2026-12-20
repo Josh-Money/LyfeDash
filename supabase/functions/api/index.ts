@@ -12,7 +12,7 @@ import { changesFromTargets } from '../_shared/engine/routine.mjs';
 import { deloadSummary } from '../_shared/engine/overload.mjs';
 import { hevyRangeChanges, rangeGroups } from '../_shared/range_plan.ts';
 import { allRows, loadWorkouts } from '../_shared/store.ts';
-import { blockToRow, type Block, compoundsView, isCandidate, handBackRoutine, routinesWith, rowToBlock, workingOf, writeWeek, writtenIn } from '../_shared/compounds_write.ts';
+import { blockToRow, type Block, compoundsView, isCandidate, handBackRoutine, routinesWith, rowToBlock, warmupsOf, workingOf, writeWeek, writtenIn } from '../_shared/compounds_write.ts';
 import { LIFTS, pickHeavy, startMax } from '../_shared/engine/compounds.mjs';
 
 export type Deps = {
@@ -264,8 +264,11 @@ export function makeHandler(deps: Deps) {
     const dropped = Object.keys(b.layout.routines ?? {}).filter((id) => !after.includes(id));
     // Layout comes from the stored routines (before any write), so a failed write can be retried without saving block sets as the layout.
     // Each routine added remembers the max it was saved at, so handing it back scales it once (not from the block's start max).
-    const lay = { ...b.layout, routines: { ...b.layout.routines }, maxes: { ...b.layout.maxes } };
-    for (const id of after) if (!lay.routines![id]) { lay.routines![id] = workingOf(routines.find((r) => r.id === id)?.data, b.templateId); lay.maxes![id] = b.max; }
+    const lay = { ...b.layout, routines: { ...b.layout.routines }, maxes: { ...b.layout.maxes }, warmups: { ...b.layout.warmups } };
+    for (const id of after) if (!lay.routines![id]) {
+      const data = routines.find((r) => r.id === id)?.data;
+      lay.routines![id] = workingOf(data, b.templateId); lay.maxes![id] = b.max; lay.warmups![id] = warmupsOf(data, b.templateId);
+    }
     const saved = { ...b, layout: lay };
     ok(await d.from('compounds').upsert({ ...blockToRow(uid, saved, now()), ...(cur ? {} : { started_at: now().toISOString() }) }, { onConflict: 'hevy_user_id,lift' }));
     // Always run the writes: a retry after a failure picks up where it stopped, and a no-op change makes no PUT.
@@ -273,6 +276,7 @@ export function makeHandler(deps: Deps) {
       await handBackRoutine(d, deps.hevy(uid), uid, deps.writeRoutine, saved, title, id);
       delete lay.routines![id];
       delete lay.maxes![id];
+      delete lay.warmups![id];
       ok(await d.from('compounds').update({ layout: lay, updated_at: now().toISOString() }).eq('hevy_user_id', uid).eq('lift', lift));
     }
     for (const id of after) await writeWeek(d, deps.hevy(uid), uid, deps.writeRoutine, saved, title, id, id === heavy ? 'heavy' : 'light');

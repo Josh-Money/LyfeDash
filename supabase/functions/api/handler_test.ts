@@ -417,14 +417,14 @@ Deno.test('compounds: first setup saves the layout, writes week 1, and State sho
   const { call, calls, tables } = await compounds();
   const r = await call('PUT', '/compounds/bench', { templateId: 'T1', focus: 'very', goalKg: 130, goalDate: '2027-12-01' });
   assertEquals(r.status, 200);
-  // 100 x 5 -> e1rm 116.67; week 1: top 5 @ 92.5 (80%), 4 x 8 @ 80 (70%), warm-up kept; R2 is the light day
+  // 100 x 5 -> e1rm 116.67; week 1: ramp (bar, 40/60/75%), top 5 @ 92.5 (80%), 3 x 5 @ 82.5 (72%); R2 is the light day (3 x 5 @ 80)
   assertEquals(calls.map((c) => c.rid), ['R1', 'R2']);
-  assertEquals(sets(calls[0].groups[0]), [['warmup', 40, 10], ['normal', 92.5, 5], ['normal', 80, 8], ['normal', 80, 8], ['normal', 80, 8], ['normal', 80, 8]]);
-  assertEquals(sets(calls[1].groups[0]), [['warmup', 40, 10], ['normal', 80, 8], ['normal', 80, 8], ['normal', 80, 8]]);
-  assertEquals(calls[0].groups[0].summary, 'Bench Press (Barbell) block wk 1: 1×5 @ 92.5 + 4×8 @ 80 kg');
+  assertEquals(sets(calls[0].groups[0]), [['warmup', 20, 8], ['warmup', 45, 5], ['warmup', 70, 3], ['warmup', 87.5, 2], ['normal', 92.5, 5], ['normal', 82.5, 5], ['normal', 82.5, 5], ['normal', 82.5, 5]]);
+  assertEquals(sets(calls[1].groups[0]), [['warmup', 20, 8], ['warmup', 45, 5], ['warmup', 70, 3], ['normal', 80, 5], ['normal', 80, 5], ['normal', 80, 5]]);
+  assertEquals(calls[0].groups[0].summary, 'Bench Press (Barbell) block wk 1: 1×5 @ 92.5 + 3×5 @ 82.5 kg');
   const row = tables.compounds[0];
   assertEquals([row.focus, row.heavy_routine_id, row.week, row.max_kg, row.enabled], ['very', 'R1', 1, 116.67, true]);
-  assertEquals(row.layout, { max: 116.67, routines: { R1: [{ weight_kg: 90, reps: 8 }], R2: [{ weight_kg: 60, reps: 10 }] }, maxes: { R1: 116.67, R2: 116.67 } });
+  assertEquals(row.layout, { max: 116.67, routines: { R1: [{ weight_kg: 90, reps: 8 }], R2: [{ weight_kg: 60, reps: 10 }] }, maxes: { R1: 116.67, R2: 116.67 }, warmups: { R1: [{ weight_kg: 40, reps: 10 }], R2: [{ weight_kg: 40, reps: 10 }] } });
   const c = (await r.json()).compounds[0];
   assertEquals([c.lift, c.title, c.week, c.lightRoutineIds, c.thisWeek.light.length, c.projection.reached], ['bench', 'Bench Press (Barbell)', 1, ['R2'], 3, false]);
   assertEquals(c.thisWeek.heavy[0], { weight_kg: 92.5, reps: 5 });
@@ -447,11 +447,11 @@ Deno.test('compounds: changing focus rewrites the week and hands back the droppe
 
 Deno.test('compounds: turning off hands each layout back scaled to the current max', async () => {
   const row = { hevy_user_id: 'u1', lift: 'bench', template_id: 'T1', focus: 'slightly', heavy_routine_id: 'R1', max_kg: 120, max_start_kg: 120, week: 2, misses: 0, goal_kg: null, goal_date: null, enabled: true,
-    layout: { max: 100, routines: { R1: [{ weight_kg: 80, reps: 8 }] } } };
+    layout: { max: 100, routines: { R1: [{ weight_kg: 80, reps: 8 }] }, warmups: { R1: [{ weight_kg: 30, reps: 12 }] } } };
   const { call, calls, tables } = await compounds({ row });
   const r = await call('DELETE', '/compounds/bench');
   assertEquals(r.status, 200);
-  assertEquals(sets(calls[0].groups[0]).at(-1), ['normal', 95, 8]); // 80 * 120/100 = 96 rounded down to 95
+  assertEquals(sets(calls[0].groups[0]), [['warmup', 35, 12], ['normal', 95, 8]]); // own warm-up back too; 80 * 120/100 = 96 -> 95
   assertEquals(tables.compounds[0].enabled, false);
   assertEquals((await r.json()).compounds, []);
   assertEquals((await call('DELETE', '/compounds/bench')).status, 404);
@@ -495,7 +495,7 @@ Deno.test('compounds: a retried PUT finishes the light-day write that was busy',
   assertEquals(tables.compounds.length, 1); // saved before the writes
   calls.length = 0;
   assertEquals((await put()).status, 200);
-  assertEquals(sets(calls.find((c) => c.rid === 'R2')!.groups[0]).length, 4);
+  assertEquals(sets(calls.find((c) => c.rid === 'R2')!.groups[0]).length, 6); // 3 warm-ups + 3 light sets
 });
 
 Deno.test('compounds: a busy hand-back on very to slightly keeps the routine in the layout until a retry hands it back', async () => {

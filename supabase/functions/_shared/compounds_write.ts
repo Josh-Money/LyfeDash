@@ -5,14 +5,14 @@ import type { Hevy } from './store.ts';
 import type { Group, writeRoutine } from './routine_write.ts';
 import { workingSets } from './engine/common.mjs';
 import { changesFromSets, changesFromTargets } from './engine/routine.mjs';
-import { handBack, LIFTS, liftOf, pickHeavy, projection, weekSets } from './engine/compounds.mjs';
+import { handBack, LIFTS, liftOf, pickHeavy, projection, warmupSets, weekSets } from './engine/compounds.mjs';
 
 export type Focus = 'very' | 'slightly' | 'inline';
 export type Day = 'heavy' | 'light';
 export type Sets = { weight_kg: number | null; reps: number | null }[];
 export type Block = {
   lift: string; templateId: string; focus: Focus; heavyRoutineId: string; max: number; maxStart: number; week: number; misses: number;
-  goalKg: number | null; goalDate: string | null; layout: { max?: number; routines?: Record<string, Sets>; maxes?: Record<string, number> }; enabled: boolean;
+  goalKg: number | null; goalDate: string | null; layout: { max?: number; routines?: Record<string, Sets>; maxes?: Record<string, number>; warmups?: Record<string, Sets> }; enabled: boolean;
   lastHeavyStart?: string | null; // newest heavy session counted
 };
 type Write = typeof writeRoutine;
@@ -58,6 +58,12 @@ export const writtenIn = (b: Block, containing: string[]) =>
 const exOf = (routine: any, templateId: string) => (routine?.exercises ?? []).find((e: any) => e.exercise_template_id === templateId);
 export const workingOf = (routine: any, templateId: string): Sets =>
   workingSets(exOf(routine, templateId)?.sets ?? []).map((s: any) => ({ weight_kg: s.weight_kg ?? null, reps: s.reps ?? null }));
+// The warm-up sets before the first working set (saved so turning the block off puts the user's own back).
+export const warmupsOf = (routine: any, templateId: string): Sets => {
+  const sets = exOf(routine, templateId)?.sets ?? [];
+  const first = sets.findIndex((s: any) => s.type !== 'warmup');
+  return (first < 0 ? sets : sets.slice(0, first)).filter((s: any) => s.type === 'warmup').map((s: any) => ({ weight_kg: s.weight_kg ?? null, reps: s.reps ?? null }));
+};
 
 // "1×4 @ 102.5 + 4×8 @ 85 kg"; nulls (inline: sets left alone) are skipped.
 function describe(list: (Sets[number] | null)[]): string {
@@ -83,9 +89,9 @@ export function compoundGroup(b: Block, title: string, routine: any, day: Day, w
   const changes = list.includes(null)
     ? changesFromTargets(routine, exerciseIndex, b.templateId,
       list.flatMap((s, i) => (s ? [{ setIndex: work[i].index ?? ex.sets.indexOf(work[i]), ...s }] : [])))
-    : changesFromSets(routine, exerciseIndex, b.templateId, list);
+    : changesFromSets(routine, exerciseIndex, b.templateId, list, warmupSets({ lift: b.lift, week: b.week, max: b.max, day }));
   if (!changes.length) return null;
-  return { kind: KIND, summary: `${title} block wk ${b.week}${day === 'light' ? ' light day' : ''}: ${describe(list)}`, changes: asChanges(changes), workoutId };
+  return { kind: KIND, summary: `${title} block wk ${b.week}${day === 'light' ? ' light day' : ''}: ${describe(list as (Sets[number] | null)[])}`, changes: asChanges(changes), workoutId };
 }
 
 export async function writeWeek(d: Db, h: Hevy, uid: string, write: Write, b: Block, title: string, routineId: string, day: Day, workoutId: string | null = null) {
@@ -105,7 +111,8 @@ export async function handBackRoutine(d: Db, h: Hevy, uid: string, write: Write,
     const idx = (routine.exercises ?? []).findIndex((e: any) => e.exercise_template_id === b.templateId);
     if (idx < 0) return [];
     const sets = handBack(saved, b.max, base);
-    const changes = changesFromSets(routine, routine.exercises[idx].index ?? idx, b.templateId, sets);
+    const warm = b.layout.warmups?.[routineId]; // older rows have none: leave the warm-ups as they are
+    const changes = changesFromSets(routine, routine.exercises[idx].index ?? idx, b.templateId, sets, warm ? handBack(warm, b.max, base) : undefined);
     return changes.length ? [{ kind: KIND, summary: `${title} handed back: ${describe(sets)}`, changes: asChanges(changes) }] : [];
   });
 }
@@ -123,6 +130,7 @@ export function compoundsView(rows: any[], routines: { id: string; data: any }[]
       projection: projection({ max: b.max, goalKg: b.goalKg, goalDate: b.goalDate, lift: b.lift, now }),
       thisWeek: {
         heavy: weekSets({ focus: b.focus, week: b.week, max: b.max, day: 'heavy', routineWorking: workingOf(heavy, b.templateId) }),
+        warmup: b.focus === 'inline' ? null : warmupSets({ lift: b.lift, week: b.week, max: b.max, day: 'heavy' }),
         light: light.length ? weekSets({ focus: b.focus, week: b.week, max: b.max, day: 'light', routineWorking: [] }) : null,
       },
     };

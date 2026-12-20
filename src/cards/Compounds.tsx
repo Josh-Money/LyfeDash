@@ -123,6 +123,7 @@ function Block({ c, ctx, titles, onEdit, onOff }: { c: Compound; ctx: Ctx; title
       <Weeks week={c.week} />
       <div>
         <p className="mb-1 text-sm font-semibold">Heavy day: {titles.get(c.heavyRoutineId) || 'your routine'}</p>
+        {c.thisWeek.warmup && c.thisWeek.warmup.length > 0 && <p className="muted text-sm">Warm-up: <span className="font-num">{c.thisWeek.warmup.map(setText).join(', ')}</span></p>}
         <p className="font-num">{h.sets.length ? h.sets.join(', ') : '–'}</p>
         {h.note && <p className="muted text-sm">{h.note}</p>}
       </div>
