@@ -11,7 +11,9 @@ import { rangesInHevy, withRanges } from '../_shared/engine/ranges.mjs';
 import { changesFromTargets } from '../_shared/engine/routine.mjs';
 import { deloadSummary } from '../_shared/engine/overload.mjs';
 import { hevyRangeChanges, rangeGroups } from '../_shared/range_plan.ts';
-import { allRows } from '../_shared/store.ts';
+import { allRows, loadWorkouts } from '../_shared/store.ts';
+import { blockToRow, type Block, compoundsView, isCandidate, handBackRoutine, routinesWith, rowToBlock, workingOf, writeWeek, writtenIn } from '../_shared/compounds_write.ts';
+import { LIFTS, pickHeavy, startMax } from '../_shared/engine/compounds.mjs';
 
 export type Deps = {
   db: Db;
@@ -41,7 +43,7 @@ export function makeHandler(deps: Deps) {
     const mine = (t: string, cols = '*') => d.from(t).select(cols).eq('hevy_user_id', uid);
     const all = async (t: string, cols: string, pk: string, by: string, asc: boolean) =>
       (await allRows(d, t, cols, uid, pk)).sort((a, b) => (a[by] < b[by] ? -1 : a[by] > b[by] ? 1 : 0) * (asc ? 1 : -1));
-    const [u, ev, wk, tp, rt, es, ch, pr]: any[] = await Promise.all([
+    const [u, ev, wk, tp, rt, es, ch, pr, cp]: any[] = await Promise.all([
       mine('users').maybeSingle().then(ok),
       all('xp_events', '*', 'key', 'at', true),
       all('workouts', 'id, routine_id, start_time, data', 'id', 'start_time', false),
@@ -50,6 +52,7 @@ export function makeHandler(deps: Deps) {
       all('exercise_settings', '*', 'template_id', 'template_id', true),
       mine('changes').order('created_at', { ascending: false }).limit(30).then(ok),
       mine('prompts').is('resolved_at', null).order('created_at', { ascending: true }).then(ok),
+      all('compounds', '*', 'lift', 'lift', true),
     ]);
     if (!u) throw new Error('user missing');
     const t = now();
@@ -80,6 +83,7 @@ export function makeHandler(deps: Deps) {
       exerciseSettings: Object.fromEntries(es.map((s: any) => [s.template_id, { jump_kg: s.jump_kg, stall_reset_at: s.stall_reset_at }])),
       changes: ch,
       prompts: pr,
+      ...compoundsView(cp, rt, templates, workouts, t),
     };
   }
 
@@ -164,7 +168,7 @@ export function makeHandler(deps: Deps) {
   async function undo(uid: string, id: string) {
     const c = ok(await d.from('changes').select('*').eq('hevy_user_id', uid).eq('id', id).maybeSingle());
     if (!c) throw bad('not_found', 404);
-    if (c.kind === 'undo' || !c.diff?.length) throw bad('not_undoable');
+    if (c.kind === 'undo' || c.kind === 'compound' || !c.diff?.length) throw bad('not_undoable');
     if (c.undone_at) throw bad('already_undone', 409, { conflicts: [] });
     const r = await undoChange(d, deps.hevy(uid), uid, c, 'Undid', deps.writeRoutine, now);
     if (!r.applied.length) throw bad('conflict', 409, { conflicts: r.conflicts });
@@ -173,7 +177,7 @@ export function makeHandler(deps: Deps) {
   async function redo(uid: string, id: string) {
     const c = ok(await d.from('changes').select('*').eq('hevy_user_id', uid).eq('id', id).maybeSingle());
     if (!c) throw bad('not_found', 404);
-    if (c.kind === 'undo' || !c.diff?.length) throw bad('not_undoable');
+    if (c.kind === 'undo' || c.kind === 'compound' || !c.diff?.length) throw bad('not_undoable');
     if (!c.undone_at) throw bad('not_undone', 409, { conflicts: [] });
     const r = await redoChange(d, deps.hevy(uid), uid, c, deps.writeRoutine);
     if (!r.applied.length) throw bad('conflict', 409, { conflicts: r.conflicts });
@@ -227,6 +231,59 @@ export function makeHandler(deps: Deps) {
     throw new Busy('cosmetics busy');
   }
 
+  // Sets a lift's block up, or changes it. First setup writes week 1; a new focus / heavy day rewrites the current week;
+  // goal-only changes touch nothing in Hevy.
+  async function compound(uid: string, lift: string, body: any) {
+    if (!LIFTS.includes(lift)) throw bad('bad_lift');
+    if (!['very', 'slightly', 'inline'].includes(body.focus)) throw bad('bad_focus');
+    const goalKg = body.goalKg ?? null, goalDate = body.goalDate ?? null;
+    if (goalKg !== null && !(typeof goalKg === 'number' && isFinite(goalKg) && goalKg > 0)) throw bad('bad_goal');
+    if (goalDate !== null && !(typeof goalDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(goalDate) && Date.parse(goalDate) > +now())) throw bad('bad_date');
+    const routines = (await allRows(d, 'routines', 'id, data, enabled', uid)) as { id: string; data: any; enabled: boolean }[];
+    const tpl = typeof body.templateId === 'string' ? await tplOf(uid, body.templateId) : null;
+    const containing = isCandidate(tpl, lift) ? routinesWith(routines, body.templateId) : [];
+    if (!containing.length) throw bad('bad_template');
+    if (body.heavyRoutineId != null && !containing.includes(body.heavyRoutineId)) throw bad('bad_heavy');
+    const curRow = ok(await d.from('compounds').select('*').eq('hevy_user_id', uid).eq('lift', lift).maybeSingle());
+    const cur: Block | null = curRow?.enabled ? rowToBlock(curRow) : null;
+    if (cur && cur.templateId !== body.templateId) throw bad('turn_off_first', 409);
+    const workouts = await loadWorkouts(d, uid);
+    const title = tpl.title;
+    const pick = pickHeavy(workouts, body.templateId, now());
+    const heavy: string = body.heavyRoutineId ?? (cur && containing.includes(cur.heavyRoutineId) ? cur.heavyRoutineId : containing.includes(pick) ? pick : containing[0]);
+    if (!routines.find((r) => r.id === heavy)?.enabled) throw bad('routine_off');
+    let b: Block;
+    if (cur) b = { ...cur, focus: body.focus, heavyRoutineId: heavy, goalKg, goalDate };
+    else {
+      const max = startMax(workouts, body.templateId, heavy, now());
+      if (max === null) throw bad('no_history');
+      b = { lift, templateId: body.templateId, focus: body.focus, heavyRoutineId: heavy, max, maxStart: max, week: 1, misses: 0, goalKg, goalDate, layout: { max, routines: {} }, enabled: true };
+    }
+    const after = writtenIn(b, containing);
+    // Routines still holding block sets (saved in the layout) that the block no longer writes: hand them back.
+    const dropped = Object.keys(b.layout.routines ?? {}).filter((id) => !after.includes(id));
+    // Layout comes from the stored routines (before any write), so a failed write can be retried without saving block sets as the layout.
+    const lay = { ...b.layout, routines: { ...b.layout.routines } };
+    for (const id of after) if (!lay.routines![id]) lay.routines![id] = workingOf(routines.find((r) => r.id === id)?.data, b.templateId);
+    const saved = { ...b, layout: lay };
+    ok(await d.from('compounds').upsert({ ...blockToRow(uid, saved, now()), ...(cur ? {} : { started_at: now().toISOString() }) }, { onConflict: 'hevy_user_id,lift' }));
+    // Always run the writes: a retry after a failure picks up where it stopped, and a no-op change makes no PUT.
+    for (const id of dropped) {
+      await handBackRoutine(d, deps.hevy(uid), uid, deps.writeRoutine, saved, title, id);
+      delete lay.routines![id];
+      ok(await d.from('compounds').update({ layout: lay, updated_at: now().toISOString() }).eq('hevy_user_id', uid).eq('lift', lift));
+    }
+    for (const id of after) await writeWeek(d, deps.hevy(uid), uid, deps.writeRoutine, saved, title, id, id === heavy ? 'heavy' : 'light');
+  }
+
+  async function compoundOff(uid: string, lift: string) {
+    const row = ok(await d.from('compounds').select('*').eq('hevy_user_id', uid).eq('lift', lift).maybeSingle());
+    if (!row?.enabled) throw bad('not_found', 404);
+    const b = rowToBlock(row), title = (await tplOf(uid, b.templateId))?.title ?? lift;
+    for (const id of Object.keys(b.layout.routines ?? {})) await handBackRoutine(d, deps.hevy(uid), uid, deps.writeRoutine, b, title, id);
+    ok(await d.from('compounds').update({ enabled: false, updated_at: now().toISOString() }).eq('hevy_user_id', uid).eq('lift', lift));
+  }
+
   async function route(req: Request, uid: string): Promise<Response> {
     const segs = new URL(req.url).pathname.split('/').filter(Boolean);
     const [a, b, c] = segs.slice(segs.indexOf('api') + 1);
@@ -250,7 +307,9 @@ export function makeHandler(deps: Deps) {
     else if (m === 'PUT' && a === 'profile') {
       if (!validTz(body.tz)) throw bad('bad_tz');
       await setUser(uid, { tz: body.tz });
-    } else if (m === 'POST' && a === 'sync') {
+    } else if (m === 'PUT' && a === 'compounds' && b) await compound(uid, b, body);
+    else if (m === 'DELETE' && a === 'compounds' && b) await compoundOff(uid, b);
+    else if (m === 'POST' && a === 'sync') {
       if (!ok(await d.rpc('take_rate', { p_key: 'sync:' + uid, p_max: 1, p_window_s: 60 }))) throw bad('too_soon', 429);
       await deps.incrementalSync(uid);
     } else if (m === 'POST' && a === 'logout') {

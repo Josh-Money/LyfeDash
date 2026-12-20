@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { planRoutine } from '../supabase/functions/_shared/engine/overload.mjs'
 import {
-  toPutBody, changesFromPlan, changesFromTargets, applyChanges,
+  toPutBody, changesFromPlan, changesFromTargets, applyChanges, changesFromSets,
 } from '../supabase/functions/_shared/engine/routine.mjs'
 
 const routines = JSON.parse(readFileSync(new URL('./fixtures/hevy/routines.json', import.meta.url), 'utf8'))
@@ -214,4 +214,50 @@ test('integration: w-push-2 bench plan against the push routine only clears the 
   assert.equal(rp.plans[0].status, 'progress')
   const ch = changesFromPlan(routine, rp.plans[0])
   assert.ok(ch.every((c) => c.after.rep_range === null && c.before.reps === c.after.reps))
+})
+
+test('changesFromSets: 4 working sets to 5, warm-up kept, undo restores exactly', () => {
+  const r = fresh('r-push')
+  const ex = r.exercises[0]
+  ex.sets.push({ ...ex.sets[3], index: 4 })
+  const beforeSets = JSON.parse(JSON.stringify(ex.sets))
+  const work = [100, 105, 110, 115, 120].map((w) => ({ weight_kg: w, reps: 5 }))
+  const ch = changesFromSets(r, 0, 'T-BENCH', work)
+  assert.equal(ch.length, 1)
+  assert.equal(ch[0].kind, 'sets'); assert.equal(ch[0].templateId, 'T-BENCH')
+  assert.deepEqual(JSON.parse(JSON.stringify(ch)), ch) // jsonb-safe
+  const fwd = applyChanges(r, ch, 'forward')
+  assert.equal(fwd.conflicts.length, 0)
+  const sets = fwd.body.routine.exercises[0].sets
+  assert.deepEqual(sets.map((s) => s.type), ['warmup', 'normal', 'normal', 'normal', 'normal', 'normal'])
+  assert.deepEqual(sets.map((s) => s.weight_kg), [40, 100, 105, 110, 115, 120])
+  assert.deepEqual(sets[1], { type: 'normal', weight_kg: 100, reps: 5, distance_meters: null, duration_seconds: null, custom_metric: null })
+  // undo from the written state
+  const written = JSON.parse(JSON.stringify(r))
+  written.exercises[0].sets = sets.map((s, i) => ({ index: i, rep_range: null, ...s }))
+  const back = applyChanges(written, ch, 'undo')
+  assert.equal(back.conflicts.length, 0)
+  assert.deepEqual(back.body.routine.exercises[0].sets.map((s) => [s.type, s.weight_kg, s.reps, s.rep_range ?? null]),
+    beforeSets.map((s) => [s.type, s.weight_kg, s.reps, s.rep_range ?? null]))
+  // edited in Hevy since: conflict, nothing changed
+  const edited = JSON.parse(JSON.stringify(r)); edited.exercises[0].sets[2].reps = 3
+  const c = applyChanges(edited, ch, 'forward')
+  assert.equal(c.conflicts.length, 1); assert.equal(c.applied.length, 0)
+  assert.equal(c.body.routine.exercises[0].sets.length, 5)
+})
+
+test('changesFromSets: no-op, missing exercise, template mismatch, mixed with per-set changes', () => {
+  const r = fresh('r-push')
+  const cur = r.exercises[0].sets.filter((s) => s.type === 'normal').map((s) => ({ weight_kg: s.weight_kg, reps: s.reps }))
+  const same = changesFromSets(r, 0, 'T-BENCH', cur)
+  // routine sets carry rep_range, so identical weight/reps still changes (range cleared)
+  assert.ok(same.length <= 1)
+  assert.deepEqual(changesFromSets(r, 9, 'T-BENCH', cur), [])
+  assert.deepEqual(changesFromSets(r, 0, 'NOPE', cur), [])
+  const sets = changesFromSets(r, 0, 'T-BENCH', [{ weight_kg: 90, reps: 5 }])
+  const per = changesFromTargets(r, 1, 'T-INCDB', [{ setIndex: 0, weight_kg: 50, reps: 11 }])
+  const out = applyChanges(r, [...sets, ...per], 'forward')
+  assert.equal(out.applied.length, 2)
+  assert.equal(out.body.routine.exercises[0].sets.length, 2)
+  assert.equal(out.body.routine.exercises[1].sets[0].weight_kg, 50)
 })

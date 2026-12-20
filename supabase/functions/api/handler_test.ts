@@ -239,6 +239,15 @@ Deno.test('undo: applied marks undone_at, nothing applied is 409 with conflicts'
   assertEquals(f.tables.changes[0].undone_at, null);
 });
 
+Deno.test('compound changes cannot be undone or redone', async () => {
+  const t = await setup({ changes: [{ ...chg, kind: 'compound' }] });
+  const r = await t.call('POST', '/changes/c1/undo');
+  assertEquals([r.status, (await r.json()).error], [400, 'not_undoable']);
+  const d = await setup({ changes: [{ ...chg, kind: 'compound', undone_at: 'x' }] });
+  assertEquals((await (await d.call('POST', '/changes/c1/redo')).json()).error, 'not_undoable');
+  assertEquals([t.calls.length, d.calls.length], [0, 0]);
+});
+
 Deno.test('redo: forward write of the original diff, only after an undo', async () => {
   const t = await setup({ changes: [{ ...chg, undone_at: 'earlier', workout_id: 'w1' }] });
   assertEquals((await t.call('POST', '/changes/c1/redo')).status, 200);
@@ -366,4 +375,138 @@ Deno.test('setup disabled turns an enabled routine off, without writing to Hevy'
   assertEquals((await call('POST', '/routines/R1/setup', { enabled: false })).status, 200);
   assertEquals(calls.length, 0);
   assertEquals(tables.routines[0].enabled, false);
+});
+
+// Compounds: bench T1 lives in R1 (heavy, 90 kg x 8) and R2 (60 kg x 10).
+const BENCH = { id: 'T1', title: 'Bench Press (Barbell)', type: 'weight_reps', equipment: 'barbell', primary_muscle_group: 'chest', secondary_muscle_groups: [] };
+const mk = (id: string, w: number, reps: number) => ({ id, title: id, exercises: [{ index: 0, exercise_template_id: 'T1', sets: [{ index: 0, type: 'warmup', weight_kg: 40, reps: 10 }, { index: 1, type: 'normal', weight_kg: w, reps }] }] });
+async function compounds(o: { history?: boolean; row?: any; failOn?: { rid: string; times: number } } = {}) {
+  const r1 = mk('R1', 90, 8), r2 = mk('R2', 60, 10);
+  const lift = { exercises: [{ index: 0, exercise_template_id: 'T1', sets: [{ index: 0, type: 'normal', weight_kg: 80, reps: 8 }] }] };
+  const w = (id: string, rid: string, t: string, weight: number) => ({ hevy_user_id: 'u1', id, routine_id: rid, start_time: t, data: { id, routine_id: rid, start_time: t, exercises: [{ ...lift.exercises[0], sets: [{ index: 0, type: 'normal', weight_kg: weight, reps: 5 }] }] } });
+  const calls: any[] = [];
+  const routines: Record<string, any> = { R1: r1, R2: r2 };
+  const fail = o.failOn ? { ...o.failOn } : null;
+  const write = async (_d: any, _h: any, _u: string, rid: string, build: any) => {
+    if (fail && fail.rid === rid && fail.times-- > 0) throw new Busy('busy');
+    const groups = await build(routines[rid]);
+    calls.push({ rid, groups });
+    for (const c of groups.flatMap((g: any) => g.changes)) // keep the mock routine in step with what was written
+      routines[rid].exercises.find((e: any) => e.exercise_template_id === c.templateId).sets = c.after.map((x: any, index: number) => ({ index, ...x }));
+    return { routine: routines[rid], rows: [], applied: groups.flatMap((g: any) => g.changes), conflicts: [] };
+  };
+  const s = await setup({
+    templates: [{ hevy_user_id: 'u1', id: 'T1', data: BENCH }],
+    routines: [{ hevy_user_id: 'u1', id: 'R1', data: r1, enabled: true }, { hevy_user_id: 'u1', id: 'R2', data: r2, enabled: true }],
+    workouts: o.history === false ? [] : [w('w1', 'R1', '2026-12-10T10:00:00Z', 100), w('w2', 'R2', '2026-12-12T10:00:00Z', 60)],
+    compounds: o.row ? [o.row] : [],
+  }, { write });
+  return { ...s, calls };
+}
+const sets = (g: any) => g.changes[0].after.map((x: any) => [x.type, x.weight_kg, x.reps]);
+
+Deno.test('compounds: state shape, candidates and a suggested heavy day', async () => {
+  const { call } = await compounds();
+  const s = await (await call('GET', '/state')).json();
+  assertEquals(s.compounds, []);
+  assertEquals(s.compoundCandidates.bench, [{ templateId: 'T1', title: 'Bench Press (Barbell)', routineIds: ['R1', 'R2'], prefill: true, suggestedHeavyRoutineId: 'R1' }]);
+  assertEquals(s.compoundCandidates.squat, []);
+});
+
+Deno.test('compounds: first setup saves the layout, writes week 1, and State shows the block', async () => {
+  const { call, calls, tables } = await compounds();
+  const r = await call('PUT', '/compounds/bench', { templateId: 'T1', focus: 'very', goalKg: 130, goalDate: '2027-12-01' });
+  assertEquals(r.status, 200);
+  // 100 x 5 -> e1rm 116.67; week 1: top 5 @ 92.5 (80%), 4 x 8 @ 80 (70%), warm-up kept; R2 is the light day
+  assertEquals(calls.map((c) => c.rid), ['R1', 'R2']);
+  assertEquals(sets(calls[0].groups[0]), [['warmup', 40, 10], ['normal', 92.5, 5], ['normal', 80, 8], ['normal', 80, 8], ['normal', 80, 8], ['normal', 80, 8]]);
+  assertEquals(sets(calls[1].groups[0]), [['warmup', 40, 10], ['normal', 80, 8], ['normal', 80, 8], ['normal', 80, 8]]);
+  assertEquals(calls[0].groups[0].summary, 'Bench Press (Barbell) block wk 1: 1×5 @ 92.5 + 4×8 @ 80 kg');
+  const row = tables.compounds[0];
+  assertEquals([row.focus, row.heavy_routine_id, row.week, row.max_kg, row.enabled], ['very', 'R1', 1, 116.67, true]);
+  assertEquals(row.layout, { max: 116.67, routines: { R1: [{ weight_kg: 90, reps: 8 }], R2: [{ weight_kg: 60, reps: 10 }] } });
+  const c = (await r.json()).compounds[0];
+  assertEquals([c.lift, c.title, c.week, c.lightRoutineIds, c.thisWeek.light.length, c.projection.reached], ['bench', 'Bench Press (Barbell)', 1, ['R2'], 3, false]);
+  assertEquals(c.thisWeek.heavy[0], { weight_kg: 92.5, reps: 5 });
+});
+
+Deno.test('compounds: changing focus rewrites the week and hands back the dropped light day; goal-only writes nothing', async () => {
+  const { call, calls, tables } = await compounds();
+  await call('PUT', '/compounds/bench', { templateId: 'T1', focus: 'very' });
+  calls.length = 0;
+  assertEquals((await call('PUT', '/compounds/bench', { templateId: 'T1', focus: 'very', goalKg: 120 })).status, 200);
+  assertEquals(calls.flatMap((c) => c.groups), []); // writes run but find nothing to change, so Hevy gets no PUT
+  assertEquals(tables.compounds[0].goal_kg, 120);
+  calls.length = 0;
+  assertEquals((await call('PUT', '/compounds/bench', { templateId: 'T1', focus: 'slightly', heavyRoutineId: 'R1' })).status, 200);
+  assertEquals(calls.map((c) => c.rid), ['R2', 'R1']); // R2 handed back, R1 rewritten as the top set only (keeps its one working set)
+  assertEquals(calls[0].groups[0].summary.includes('handed back'), true);
+  assertEquals(calls[1].groups, []); // very and slightly give the same sets for one 5-set routine, so nothing to rewrite
+  assertEquals(Object.keys(tables.compounds[0].layout.routines), ['R1']);
+});
+
+Deno.test('compounds: turning off hands each layout back scaled to the current max', async () => {
+  const row = { hevy_user_id: 'u1', lift: 'bench', template_id: 'T1', focus: 'slightly', heavy_routine_id: 'R1', max_kg: 120, max_start_kg: 120, week: 2, misses: 0, goal_kg: null, goal_date: null, enabled: true,
+    layout: { max: 100, routines: { R1: [{ weight_kg: 80, reps: 8 }] } } };
+  const { call, calls, tables } = await compounds({ row });
+  const r = await call('DELETE', '/compounds/bench');
+  assertEquals(r.status, 200);
+  assertEquals(sets(calls[0].groups[0]).at(-1), ['normal', 95, 8]); // 80 * 120/100 = 96 rounded down to 95
+  assertEquals(tables.compounds[0].enabled, false);
+  assertEquals((await r.json()).compounds, []);
+  assertEquals((await call('DELETE', '/compounds/bench')).status, 404);
+});
+
+Deno.test('compounds: bad input is a 400, no history is no_history, switching exercise needs turn-off', async () => {
+  const { call, calls } = await compounds();
+  const err = async (lift: string, b: any) => { const r = await call('PUT', '/compounds/' + lift, b); return [r.status, (await r.json()).error]; };
+  const ok = { templateId: 'T1', focus: 'inline' };
+  assertEquals(await err('curl', ok), [400, 'bad_lift']);
+  assertEquals(await err('bench', { ...ok, focus: 'lots' }), [400, 'bad_focus']);
+  assertEquals(await err('bench', { ...ok, templateId: 'nope' }), [400, 'bad_template']);
+  assertEquals(await err('bench', { ...ok, heavyRoutineId: 'R9' }), [400, 'bad_heavy']);
+  assertEquals(await err('bench', { ...ok, goalKg: 0 }), [400, 'bad_goal']);
+  assertEquals(await err('bench', { ...ok, goalDate: '2020-01-01' }), [400, 'bad_date']);
+  assertEquals(await err('bench', { ...ok, goalDate: 'soon' }), [400, 'bad_date']);
+  assertEquals(calls.length, 0);
+  const none = await compounds({ history: false });
+  assertEquals((await none.call('PUT', '/compounds/bench', ok)).status, 400);
+  assertEquals((await (await none.call('PUT', '/compounds/bench', ok)).json()).error, 'no_history');
+  assertEquals(none.tables.compounds.length, 0);
+});
+
+Deno.test('compounds: a retried PUT finishes the light-day write that was busy', async () => {
+  const { call, calls, tables } = await compounds({ failOn: { rid: 'R2', times: 1 } });
+  const put = () => call('PUT', '/compounds/bench', { templateId: 'T1', focus: 'very' });
+  assertEquals((await put()).status, 503);
+  assertEquals(tables.compounds.length, 1); // saved before the writes
+  calls.length = 0;
+  assertEquals((await put()).status, 200);
+  assertEquals(sets(calls.find((c) => c.rid === 'R2')!.groups[0]).length, 4);
+});
+
+Deno.test('compounds: a busy hand-back on very to slightly keeps the routine in the layout until a retry hands it back', async () => {
+  const { call, calls, tables } = await compounds();
+  await call('PUT', '/compounds/bench', { templateId: 'T1', focus: 'very' });
+  const again = await compounds({ failOn: { rid: 'R2', times: 1 }, row: { ...tables.compounds[0] } });
+  const put = () => again.call('PUT', '/compounds/bench', { templateId: 'T1', focus: 'slightly' });
+  assertEquals((await put()).status, 503);
+  assertEquals(Object.keys(again.tables.compounds[0].layout.routines).sort(), ['R1', 'R2']);
+  again.calls.length = 0;
+  assertEquals((await put()).status, 200);
+  assertEquals(again.calls.some((c) => c.rid === 'R2'), true);
+  assertEquals(Object.keys(again.tables.compounds[0].layout.routines), ['R1']);
+});
+
+Deno.test('compounds: the template must fit the lift, and the heavy routine must be on', async () => {
+  const { call, tables } = await compounds();
+  const r = await call('PUT', '/compounds/squat', { templateId: 'T1', focus: 'inline' }); // bench exercise for squat
+  assertEquals([r.status, (await r.json()).error], [400, 'bad_template']);
+  tables.templates[0].data = { ...BENCH, equipment: 'dumbbell' };
+  const r2 = await call('PUT', '/compounds/bench', { templateId: 'T1', focus: 'inline' });
+  assertEquals([r2.status, (await r2.json()).error], [400, 'bad_template']);
+  tables.templates[0].data = BENCH;
+  tables.routines[0].enabled = false;
+  const r3 = await call('PUT', '/compounds/bench', { templateId: 'T1', focus: 'inline', heavyRoutineId: 'R1' });
+  assertEquals([r3.status, (await r3.json()).error], [400, 'routine_off']);
 });
