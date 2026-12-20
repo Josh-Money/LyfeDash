@@ -54,6 +54,7 @@ test('changes: undo rules and the latest workout', () => {
   assert.ok(changes.canUndo({ kind: 'deload' }));
   assert.equal(changes.canUndo({ kind: 'hold' }), false);
   assert.equal(changes.canUndo({ kind: 'undo' }), false);
+  assert.equal(changes.canUndo({ kind: 'compound' }), false);
   assert.equal(changes.canUndo({ kind: 'target', undone_at: ago(1) }), false);
   const at = (m) => new Date(Date.now() - m * 60e3).toISOString();
   const rows = [

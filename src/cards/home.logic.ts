@@ -1,5 +1,5 @@
-// Pure helpers for Home's three big doors (tests use them).
-import type { ExerciseStat, Gainling } from '@/lib/types';
+// Pure helpers for Home's big doors (tests use them).
+import type { Compound, ExerciseStat, Gainling } from '@/lib/types';
 
 const DAY = 86400000;
 const daysSince = (d: string | Date | null | undefined, now: number) => (d ? Math.floor((now - new Date(d).getTime()) / DAY) : null);
@@ -29,4 +29,16 @@ export function squadLines(list: Pick<Gainling, 'name' | 'mood' | 'lastTrainedAt
 /** PBs door: the newest best. */
 export function newestPb<T extends Pick<ExerciseStat, 'best' | 'title'>>(exs: T[] | null | undefined): T | null {
   return (exs || []).filter((e) => e.best).reduce<T | null>((a, e) => (!a || new Date(e.best.date) > new Date(a.best.date) ? e : a), null);
+}
+
+const LIFT_NAME = { squat: 'Squat', bench: 'Bench', deadlift: 'Deadlift' } as const;
+
+/** Compounds door: the running blocks and their weeks, or an invite to set one up. */
+export function compoundsLines(list: Pick<Compound, 'lift' | 'week'>[] | null | undefined) {
+  if (!list?.length) return { line: 'Set up a training block', sub: '4-week blocks for squat, bench and deadlift' };
+  const [c] = list;
+  return {
+    line: list.map((b) => LIFT_NAME[b.lift] + ' week ' + b.week).join(', '),
+    sub: c.week === 4 ? 'Deload week' : list.length === 1 ? 'Week ' + c.week + ' of 4' : list.length + ' blocks running',
+  };
 }

@@ -81,6 +81,15 @@ async function demo(page, problems) {
   await go(page, 'lifts');
   await page.waitForSelector('[data-testid=card-history]', { timeout: 3000 }).catch(() => {});
   await page.evaluate(() => document.querySelectorAll('[data-testid=card-history] details').forEach((d) => { d.open = true; }));
+  // A bench row links to the Compounds block; the page shows the demo's bench block.
+  if (!(await page.locator('[data-testid=card-history] a[href="#/compounds"]').count())) problems.push('no Block link to Compounds on the Lifts page');
+  await go(page, 'compounds');
+  await page.waitForFunction(() => /Week 2 of 4/.test(document.body.innerText), null, { timeout: 3000 }).catch(() => problems.push('Compounds: "Week 2 of 4" missing'));
+  if (!/Goal 120/.test(await text(page))) problems.push('Compounds: goal line missing');
+  if (!(await page.getByRole('heading', { level: 1, name: 'Compounds' }).count())) problems.push('Compounds: big title missing');
+  await go(page, 'lifts');
+  await page.waitForSelector('[data-testid=card-history]', { timeout: 3000 }).catch(() => {});
+  await page.evaluate(() => document.querySelectorAll('[data-testid=card-history] details').forEach((d) => { d.open = true; }));
   const undo = page.locator('[data-testid=card-history] button[aria-label^="Undo:"]').first();
   if (!(await undo.count())) return problems.push('no Undo button to test a demo write');
   await undo.click();
@@ -88,7 +97,7 @@ async function demo(page, problems) {
     .catch(() => problems.push('demo write did not show "Demo: connect Hevy to use this"'));
   // Home is three doors; each must point at its page.
   await go(page, 'home');
-  for (const d of ['lifts', 'squad', 'pbs']) if ((await page.locator(`[data-testid=door-${d}]`).getAttribute('href', { timeout: 2000 }).catch(() => null)) !== '#/' + d) problems.push(`Home door to ${d} missing`);
+  for (const d of ['squad', 'lifts', 'compounds', 'pbs']) if ((await page.locator(`[data-testid=door-${d}]`).getAttribute('href', { timeout: 2000 }).catch(() => null)) !== '#/' + d) problems.push(`Home door to ${d} missing`);
   // Each nav item is its own page: click it, then its card must draw.
   for (const [nav, card] of [['lifts', 'history'], ['squad', 'squad'], ['pbs', 'pbs'], ['settings', 'settings'], ['home', 'home']]) {
     await go(page, nav);

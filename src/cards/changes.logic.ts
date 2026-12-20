@@ -1,7 +1,7 @@
 import type { Change } from '@/lib/types';
 
 // Undoable: not already undone, not an undo, not a hold (it wrote nothing).
-export const canUndo = (c: Pick<Change, 'kind'> & { undone_at?: string | null }) => !c.undone_at && c.kind !== 'undo' && c.kind !== 'hold';
+export const canUndo = (c: Pick<Change, 'kind'> & { undone_at?: string | null }) => !c.undone_at && c.kind !== 'undo' && c.kind !== 'hold' && c.kind !== 'compound';
 
 type C = Pick<Change, 'workout_id' | 'created_at'>;
 const newestFirst = <T extends C>(list: T[]) => [...list].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));

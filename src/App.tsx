@@ -5,6 +5,8 @@ import { Logged, useUnseen } from '@/cards/Logged';
 import { History } from '@/cards/History';
 import { Home } from '@/cards/Home';
 import { PromptBell, PromptStack, useInbox } from '@/cards/Prompts';
+import { Compounds } from '@/cards/Compounds';
+import { PageTitle } from '@/components/PageTitle';
 import { Pbs } from '@/cards/Pbs';
 import { Squad } from '@/cards/Squad';
 import type { Ctx } from '@/cards/ctx';
@@ -59,11 +61,12 @@ export default function App() {
   );
   const pages: Record<Exclude<Page, 'privacy' | 'preview'>, (c: Ctx) => ReactNode[]> = {
     home: (c) => [card('home', <Home ctx={c} />, true)],
-    lifts: (c) => [card('history', <History ctx={c} />, true)],
+    lifts: (c) => [card('title', <PageTitle icon="lifts">Lifts</PageTitle>, true), card('history', <History ctx={c} />, true)],
     squad: (c) => c.state.gainlings && c.state.sync?.firstSyncAt
       ? [card('squad', <Squad ctx={c} dressId={dressId} setDressId={setDress} />, true)]
       : [card('squad', <p className="card muted">Your Mites appear after the first sync.</p>, true)],
-    pbs: (c) => [card('pbs', <Pbs ctx={c} />, true)],
+    pbs: (c) => [card('title', <PageTitle icon="pbs" label="PBs">PB<span className="text-[.62em]">S</span></PageTitle>, true), card('pbs', <Pbs ctx={c} />, true)],
+    compounds: (c) => [card('title', <PageTitle icon="compounds">Compounds</PageTitle>, true), card('compounds', <Compounds ctx={c} />, true)],
     settings: (c) => [card('settings', <Settings ctx={c} />, true)],
   };
 

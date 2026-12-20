@@ -86,6 +86,7 @@ export function History({ ctx }: { ctx: Ctx }) {
   const recent = model.workouts.slice(0, count);
   const raw = new Map((state.workouts || []).map((w) => [w.id, w]));
   const owners = planOwners(state.workouts, state.routines);
+  const blocks = new Set((state.compounds || []).map((c) => c.templateId));
   const routineById = new Map((state.routines || []).map((r) => [r.id, r]));
   // Edits made outside a session sit on their exercise's row above; the few with no row to sit on are listed after the sessions.
   const rows = recent.flatMap((w) => { const rt = owners.get(w.id), rw = raw.get(w.id); return rt && rw ? [{ routineId: rt.id, since: rw.start_time, templateIds: new Set(w.exercises.map((x) => x.templateId)) }] : []; });
@@ -122,7 +123,7 @@ export function History({ ctx }: { ctx: Ctx }) {
                 {w.exercises.map((x, i) => (
                   <div key={i} className="rounded-[14px] bg-white/50 px-3 py-2 dark:bg-white/5">
                     <div className="mb-1 flex flex-wrap items-start justify-between gap-x-2 gap-y-1 font-semibold">
-                      <span className="min-w-0 flex-1">{x.title} {ranges.has(x.templateId) && <span className="muted ml-1 font-normal"><span className="font-num">{ranges.get(x.templateId)}</span> reps</span>} {x.pb && <span className="chip chip-lime inline-flex items-center align-middle"><Icon name="pbs" size={14} /> PB</span>}</span>
+                      <span className="min-w-0 flex-1">{x.title} {ranges.has(x.templateId) && <span className="muted ml-1 font-normal"><span className="font-num">{ranges.get(x.templateId)}</span> reps</span>} {x.pb && <span className="chip chip-lime inline-flex items-center align-middle"><Icon name="pbs" size={14} /> PB</span>} {blocks.has(x.templateId) && <a href="#/compounds" className="chip inline-flex items-center align-middle no-underline" aria-label="Block: see Compounds">Block</a>}</span>
                       {(() => { const c = changeFor(state.changes, w.id, x.templateId, rt && rw ? { routineId: rt.id, since: rw.start_time } : undefined); return c && <ExUndo c={c} ctx={ctx} />; })()}
                     </div>
                     <SetTable
