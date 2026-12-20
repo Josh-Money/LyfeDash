@@ -113,6 +113,8 @@ test('warm-up ramp: bar, then 40/60/75% of max, 85% before the triple; deadlift 
   assert.deepEqual(warmupSets({ lift: 'bench', week: 4, max: 100, day: 'heavy' }), [n(20, 8), n(40, 5), n(60, 3)])
   assert.deepEqual(warmupSets({ lift: 'deadlift', week: 1, max: 200, day: 'heavy' }), [n(80, 5), n(120, 3), n(150, 2)])
   assert.deepEqual(warmupSets({ lift: 'squat', week: 1, max: 100, day: 'light' }), [n(20, 8), n(40, 5), n(60, 3)])
+  // the bar is left out when it isn't lighter than the first working set (max 20 -> 80% = 15 kg)
+  assert.deepEqual(warmupSets({ lift: 'bench', week: 1, max: 20, day: 'heavy' }), [n(7.5, 5), n(10, 3)])
   // a light max: steps at or under the bar are dropped, nothing reaches the first working set
   assert.deepEqual(warmupSets({ lift: 'bench', week: 1, max: 40, day: 'heavy' }), [n(20, 8), n(22.5, 3)]) // 75% = 30 = the top set, so it's dropped
 })

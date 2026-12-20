@@ -76,8 +76,19 @@ function describe(list: (Sets[number] | null)[]): string {
   return parts.map((p) => `${p.n}×${p.r} @ ${p.w}`).join(' + ') + ' kg';
 }
 
+// A routine the block already holds whose own warm-ups were never saved (blocks set up before warm-ups were written):
+// save them before the first write replaces them, so hand-back can put them back.
+export const needsWarmupSnap = (b: Block, routineId: string) => !!b.layout.routines?.[routineId] && !b.layout.warmups?.[routineId];
+export async function saveWarmupSnap(d: Db, uid: string, lift: string, routineId: string, warm: Sets) {
+  const row = ok(await d.from('compounds').select('layout').eq('hevy_user_id', uid).eq('lift', lift).maybeSingle());
+  if (!row || row.layout?.warmups?.[routineId]) return;
+  const layout = { ...(row.layout ?? {}), warmups: { ...(row.layout?.warmups ?? {}), [routineId]: warm } };
+  ok(await d.from('compounds').update({ layout }).eq('hevy_user_id', uid).eq('lift', lift));
+}
+
 // The block's current week in one routine as a Group, or null when it already matches / the exercise is absent.
-export function compoundGroup(b: Block, title: string, routine: any, day: Day, workoutId: string | null = null): Group | null {
+// `restoreWarmups` (inline, from setup / light writes): put the user's saved warm-ups back in place of an old ramp.
+export function compoundGroup(b: Block, title: string, routine: any, day: Day, workoutId: string | null = null, restoreWarmups = false): Group | null {
   const idx = (routine.exercises ?? []).findIndex((e: any) => e.exercise_template_id === b.templateId);
   if (idx < 0) return null;
   const ex = routine.exercises[idx], exerciseIndex = ex.index ?? idx;
@@ -86,7 +97,16 @@ export function compoundGroup(b: Block, title: string, routine: any, day: Day, w
     focus: b.focus, week: b.week, max: b.max, day,
     routineWorking: work.map((s: any) => ({ weight_kg: s.weight_kg ?? null, reps: s.reps ?? null })),
   });
-  const changes = list.includes(null)
+  const saved = b.layout.warmups?.[routine.id];
+  const base = b.layout.maxes?.[routine.id] ?? b.layout.max;
+  const restore = list.includes(null) && restoreWarmups && saved && base
+    && JSON.stringify(warmupsOf(routine, b.templateId)) !== JSON.stringify(handBack(saved, b.max, base));
+  const changes = restore
+    // inline after a focus change: the routine's own warm-ups back, its working sets as they are but the top set
+    ? changesFromSets(routine, exerciseIndex, b.templateId,
+      work.map((s: any, i: number) => ({ weight_kg: list[i]?.weight_kg ?? s.weight_kg ?? null, reps: list[i]?.reps ?? s.reps ?? null, rep_range: s.rep_range ?? null })),
+      handBack(saved, b.max, base!))
+    : list.includes(null)
     ? changesFromTargets(routine, exerciseIndex, b.templateId,
       list.flatMap((s, i) => (s ? [{ setIndex: work[i].index ?? ex.sets.indexOf(work[i]), ...s }] : [])))
     : changesFromSets(routine, exerciseIndex, b.templateId, list, warmupSets({ lift: b.lift, week: b.week, max: b.max, day }));
@@ -95,10 +115,14 @@ export function compoundGroup(b: Block, title: string, routine: any, day: Day, w
 }
 
 export async function writeWeek(d: Db, h: Hevy, uid: string, write: Write, b: Block, title: string, routineId: string, day: Day, workoutId: string | null = null) {
-  return await write(d, h, uid, routineId, (routine) => {
-    const g = compoundGroup(b, title, routine, day, workoutId);
+  let snap: Sets | null = null;
+  const r = await write(d, h, uid, routineId, (routine) => {
+    if (needsWarmupSnap(b, routineId)) snap = warmupsOf(routine, b.templateId);
+    const g = compoundGroup(b, title, routine, day, workoutId, true);
     return g ? [g] : []; // an empty group would log a "hold" row
   });
+  if (snap) await saveWarmupSnap(d, uid, b.lift, routineId, snap);
+  return r;
 }
 
 // Puts a routine's saved layout back, scaled to the current max, as one undoable change.

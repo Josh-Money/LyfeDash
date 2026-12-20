@@ -265,9 +265,11 @@ export function makeHandler(deps: Deps) {
     // Layout comes from the stored routines (before any write), so a failed write can be retried without saving block sets as the layout.
     // Each routine added remembers the max it was saved at, so handing it back scales it once (not from the block's start max).
     const lay = { ...b.layout, routines: { ...b.layout.routines }, maxes: { ...b.layout.maxes }, warmups: { ...b.layout.warmups } };
-    for (const id of after) if (!lay.routines![id]) {
+    for (const id of after) {
       const data = routines.find((r) => r.id === id)?.data;
-      lay.routines![id] = workingOf(data, b.templateId); lay.maxes![id] = b.max; lay.warmups![id] = warmupsOf(data, b.templateId);
+      if (!lay.routines![id]) { lay.routines![id] = workingOf(data, b.templateId); lay.maxes![id] = b.max; }
+      // Blocks from before warm-ups were written have no snapshot: take the user's own now, before the first rewrite.
+      if (!lay.warmups![id]) lay.warmups![id] = warmupsOf(data, b.templateId);
     }
     const saved = { ...b, layout: lay };
     ok(await d.from('compounds').upsert({ ...blockToRow(uid, saved, now()), ...(cur ? {} : { started_at: now().toISOString() }) }, { onConflict: 'hevy_user_id,lift' }));

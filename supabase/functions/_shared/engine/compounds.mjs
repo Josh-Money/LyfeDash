@@ -114,7 +114,7 @@ export function weekSets({ focus, week, max, day, routineWorking }) {
 export function warmupSets({ lift, week, max, day }) {
   const pct = day === 'light' ? LIGHT[week - 1].pct : WAVE[week - 1].pct
   const first = kg(max * pct)
-  const out = lift === 'deadlift' ? [] : [{ weight_kg: BAR_KG, reps: 8 }]
+  const out = lift === 'deadlift' || BAR_KG >= first ? [] : [{ weight_kg: BAR_KG, reps: 8 }] // no bar when it isn't lighter than the work
   for (const r of RAMP) {
     if (r.pct > pct - 0.05 + 1e-9) break
     const w = kg(max * r.pct)

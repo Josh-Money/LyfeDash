@@ -470,6 +470,20 @@ Deno.test('compounds: a routine added after the max went up is handed back at it
   assertEquals(sets(calls.find((c) => c.rid === 'R1').groups[0]).at(-1), ['normal', 95, 8]); // R1 still scales from 100
 });
 
+Deno.test('compounds: setup saves warm-ups for a block from before they were written; inline puts them back', async () => {
+  const row = { hevy_user_id: 'u1', lift: 'bench', template_id: 'T1', focus: 'very', heavy_routine_id: 'R1', max_kg: 116.67, max_start_kg: 116.67, week: 1, misses: 0, goal_kg: null, goal_date: null, enabled: true,
+    layout: { max: 116.67, routines: { R1: [{ weight_kg: 90, reps: 8 }], R2: [{ weight_kg: 60, reps: 10 }] } } };
+  const { call, calls, tables } = await compounds({ row });
+  assertEquals((await call('PUT', '/compounds/bench', { templateId: 'T1', focus: 'very', heavyRoutineId: 'R1' })).status, 200);
+  assertEquals(tables.compounds[0].layout.warmups, { R1: [{ weight_kg: 40, reps: 10 }], R2: [{ weight_kg: 40, reps: 10 }] }); // taken before the ramp
+  assertEquals(sets(calls.find((c) => c.rid === 'R1').groups[0])[0], ['warmup', 20, 8]);
+  calls.length = 0;
+  assertEquals((await call('PUT', '/compounds/bench', { templateId: 'T1', focus: 'inline', heavyRoutineId: 'R1' })).status, 200);
+  const r1 = sets(calls.find((c) => c.rid === 'R1').groups[0]);
+  assertEquals(r1[0], ['warmup', 40, 10]); // the user's own warm-up is back, the ramp is gone
+  assertEquals(r1.filter((x: any) => x[0] === 'warmup').length, 1);
+});
+
 Deno.test('compounds: bad input is a 400, no history is no_history, switching exercise needs turn-off', async () => {
   const { call, calls } = await compounds();
   const err = async (lift: string, b: any) => { const r = await call('PUT', '/compounds/' + lift, b); return [r.status, (await r.json()).error]; };

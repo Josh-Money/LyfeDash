@@ -251,6 +251,14 @@ Deno.test('compound goal hand-back that is busy leaves the block on; the next he
   assertEquals(s.d.tables.compounds[0].enabled, false);
 });
 
+Deno.test('compound: a block from before warm-ups were written saves the routine\'s own warm-ups before the ramp replaces them', async () => {
+  const rt = { ...routine, exercises: [{ ...routine.exercises[0], sets: [{ index: 0, type: 'warmup', weight_kg: 40, reps: 10, rep_range: null }, ...routine.exercises[0].sets] }] };
+  const s = compoundSetup(block({ layout: { max: 100, routines: { R1: [{ weight_kg: 80, reps: 8 }] } } }), [done('W1', 'R1', 80, 5)], false, rt);
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.d.tables.compounds[0].layout.warmups, { R1: [{ weight_kg: 40, reps: 10 }] });
+  assertEquals(s.puts[0].routine.exercises[0].sets[0].weight_kg, 20); // the ramp starts at the bar
+});
+
 Deno.test('compound inline: the block sets only the top set, back-offs keep the normal rule, one PUT', async () => {
   const rt = { ...routine, exercises: [{ ...routine.exercises[0], sets: [
     { index: 0, type: 'normal', weight_kg: 80, reps: 8, rep_range: rr }, { index: 1, type: 'normal', weight_kg: 60, reps: 8, rep_range: rr }] }] };

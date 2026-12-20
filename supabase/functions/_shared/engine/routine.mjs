@@ -102,7 +102,7 @@ export function changesFromSets(routineGet, exerciseIndex, templateId, working, 
   const rest = before.filter((s) => !isWork(s))
   const head = at < 0 ? rest.length : before.slice(0, at).length
   const fresh = (working || []).map((w) => ({
-    type: 'normal', weight_kg: nul(w.weight_kg) === null ? null : round2(w.weight_kg), reps: nul(w.reps), rep_range: null,
+    type: 'normal', weight_kg: nul(w.weight_kg) === null ? null : round2(w.weight_kg), reps: nul(w.reps), rep_range: rangeCopy(nul(w.rep_range)),
   }))
   const lead = warmups
     ? warmups.map((w) => ({ type: 'warmup', weight_kg: nul(w.weight_kg) === null ? null : round2(w.weight_kg), reps: nul(w.reps), rep_range: null }))
