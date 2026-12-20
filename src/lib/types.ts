@@ -67,7 +67,7 @@ export interface Compound {
   lift: Lift; templateId: string; title: string | null; focus: CompoundFocus; heavyRoutineId: string; lightRoutineIds: string[];
   week: number; max: number; goalKg: number | null; goalDate: string | null;
   projection: { reached: boolean; blocksNeeded: number | null; weeksNeeded: number | null; weeksLeft: number | null; onTrack: boolean | null };
-  thisWeek: { heavy: (CompoundSet | null)[]; light: CompoundSet[] | null };
+  thisWeek: { heavy: (CompoundSet | null)[]; warmup?: CompoundSet[] | null; light: CompoundSet[] | null };
 }
 
 export type StatusState = 'signed_out' | 'loading' | 'syncing' | 'live' | 'demo' | 'offline';

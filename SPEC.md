@@ -52,9 +52,9 @@ A Hevy add-on that writes your next target into your Hevy routines. Hitting targ
 
 ### Compounds
 A separate rule for squat, bench and deadlift (barbell exercises picked from the user's routines). Heavy sets don't suit "+1 rep" (110 × 3 → 110 × 4 is unsustainable), so the block works from an estimated one-rep max instead.
-- **Training block:** 4 weeks. Weeks 1 to 3 are a top set of 5 @ 80%, 4 @ 85%, 3 @ 90%; week 4 is a deload. Back-off sets sit around 70%. Weights round down to 2.5 kg. The block advances after each heavy-day session of the lift, not by the calendar.
+- **Training block:** 4 weeks. Weeks 1 to 3 are a top set of 5 @ 80%, 4 @ 85%, 3 @ 90%; week 4 is a deload. Each heavy day starts with a warm-up ramp (bar, ~40%, 60%, 75%, plus 85% before the triple). Back-off sets are short and climb with the wave: 3 × 5 @ 72%, 3 × 4 @ 76%, 2 × 3 @ 80%, deload 2 × 5 @ 60%. Weights round down to 2.5 kg. The block advances after each heavy-day session of the lift, not by the calendar.
 - **Focus** (how much the block takes over the routine):
-  - Very: the block's own sets on the heavy day (top set + 4 × 8 back-offs). If the lift is in another routine, that day becomes a light day the block also writes (3 × 8 @ 70%).
+  - Very: the block's own sets on the heavy day (warm-up ramp, top set + 2–3 back-offs). If the lift is in another routine, that day becomes a light day the block also writes (3 × 5 @ 70–72%, 3 × 4 @ 75% in week 3).
   - Slightly: the block's scheme on the heavy day, keeping the routine's set count. Other days are left alone.
   - In line: the routine's sets stay as they are; the block only sets the heaviest set each week, and the other sets keep the normal rule.
 - **Heavy day:** picked from the routine where the lift was heaviest in the last 4 weeks; the user can swap it.

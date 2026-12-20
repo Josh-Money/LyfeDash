@@ -9,7 +9,7 @@ import { planRoutine } from './engine/overload.mjs';
 import { changesFromPlan } from './engine/routine.mjs';
 import { rangesInHevy, withRanges } from './engine/ranges.mjs';
 import { afterSession } from './engine/compounds.mjs';
-import { type Block, blockSetIndexes, compoundGroup, handBackRoutine, loadCompounds, routinesWith, workingOf, writeWeek } from './compounds_write.ts';
+import { type Block, blockSetIndexes, compoundGroup, handBackRoutine, loadCompounds, needsWarmupSnap, routinesWith, saveWarmupSnap, warmupsOf, workingOf, writeWeek } from './compounds_write.ts';
 
 const RETRY_MS = 5 * 60_000;
 
@@ -40,6 +40,7 @@ export async function processWorkout(uid: string, workoutId: string, deps: Deps 
     if (!row.enabled) return;
 
     const changed: { b: Block; title: string }[] = []; // blocks that advanced this session; saved once the routine write went through
+    const snaps: { b: Block; warm: any[] }[] = []; // the user's own warm-ups, saved once the write that replaces them went through
     await write(d, h, uid, routineId, async (raw) => {
       // Loaded under the routine claim, so a newer workout written meanwhile is seen. An exercise done in a newer
       // session of this routine (a queued retry, a late webhook, a back-dated log) already got its targets from it:
@@ -76,6 +77,11 @@ export async function processWorkout(uid: string, workoutId: string, deps: Deps 
         if (heavy && b.lastHeavyStart && Date.parse(workout.start_time) <= Date.parse(b.lastHeavyStart)) continue;
         const next = heavy ? { ...afterSession(b, done, 'heavy').block, lastHeavyStart: workout.start_time } : b;
         const title = templates[b.templateId]?.title ?? b.lift;
+        if (needsWarmupSnap(b, routineId!)) {
+          const warm = warmupsOf(raw, b.templateId);
+          snaps.push({ b, warm });
+          next.layout = { ...next.layout, warmups: { ...next.layout.warmups, [routineId!]: warm } }; // a hand-back in this run sees it
+        }
         if (heavy) changed.push({ b: next, title });
         const g = compoundGroup(next, title, raw, heavy ? 'heavy' : 'light', workoutId);
         if (g) groups.push(g);
@@ -100,6 +106,7 @@ export async function processWorkout(uid: string, workoutId: string, deps: Deps 
       }
       return groups;
     });
+    for (const { b, warm } of snaps) await saveWarmupSnap(d, uid, b.lift, routineId!, warm);
     for (const { b, title } of changed) {
       ok(await d.from('compounds').update({ max_kg: b.max, max_start_kg: b.maxStart, week: b.week, misses: b.misses, last_heavy_start: b.lastHeavyStart ?? null, updated_at: (deps.now ?? (() => new Date()))().toISOString() }).eq('hevy_user_id', uid).eq('lift', b.lift), 'save block');
       // Goal reached (a finished block took the max to it, or the goal sits at or below it): hand the lift back to the

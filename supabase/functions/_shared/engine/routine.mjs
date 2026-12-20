@@ -92,7 +92,8 @@ const fullSet = (s) => ({ type: s.type, ...tripleOf(s) })
 const setsEq = (a, b) => a.length === b.length && a.every((s, i) => s.type === b[i].type && tripleEq(s, b[i]))
 
 // Replace an exercise's working sets with a list of any length; non-working sets (warm-ups) are kept.
-export function changesFromSets(routineGet, exerciseIndex, templateId, working) {
+// `warmups` (optional): replaces the warm-up sets before the first working set; omit to keep them.
+export function changesFromSets(routineGet, exerciseIndex, templateId, working, warmups) {
   const ex = exerciseAt(routineGet, exerciseIndex)
   if (!ex || ex.exercise_template_id !== templateId) return []
   const before = (ex.sets || []).map(fullSet)
@@ -101,9 +102,12 @@ export function changesFromSets(routineGet, exerciseIndex, templateId, working) 
   const rest = before.filter((s) => !isWork(s))
   const head = at < 0 ? rest.length : before.slice(0, at).length
   const fresh = (working || []).map((w) => ({
-    type: 'normal', weight_kg: nul(w.weight_kg) === null ? null : round2(w.weight_kg), reps: nul(w.reps), rep_range: null,
+    type: 'normal', weight_kg: nul(w.weight_kg) === null ? null : round2(w.weight_kg), reps: nul(w.reps), rep_range: rangeCopy(nul(w.rep_range)),
   }))
-  const after = [...rest.slice(0, head), ...fresh, ...rest.slice(head)]
+  const lead = warmups
+    ? warmups.map((w) => ({ type: 'warmup', weight_kg: nul(w.weight_kg) === null ? null : round2(w.weight_kg), reps: nul(w.reps), rep_range: null }))
+    : rest.slice(0, head)
+  const after = [...lead, ...fresh, ...rest.slice(head)]
   return setsEq(before, after) ? [] : [{ kind: 'sets', exerciseIndex, templateId, before, after }]
 }
 

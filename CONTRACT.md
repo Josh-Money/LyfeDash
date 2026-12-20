@@ -315,9 +315,11 @@ export function handBack(layout, max, maxAtSave)               // [{ weight_kg, 
 - `pickHeavy`: over the last 4 weeks, only workouts with a `routine_id`. The routine whose session had the heaviest working set wins; on a tie, the newer session. `null` when there are none.
 
 **`weekSets`** (a `day` of `'heavy'` or `'light'`; `deload` = week 4; `top` = `WAVE[week-1]` at `max × pct`, every weight through `roundDown`):
-- `back` = 8 reps at 70% of max, or 5 reps at 60% in the deload week.
-- **Light day** (any focus, only written for `very`): 3 × 8 at 70%; in the deload week 2 × 8 at 60%.
-- **Heavy day, `very`:** `top`, then 4 × `back` (2 × `back` in the deload week). Week 4 `top` is 5 reps at 70%.
+- `back` (`BACK`): weeks 1–4 are 5 reps at 72%, 4 at 76%, 3 at 80%, 5 at 60%; `very` does 3, 3, 2, 2 of them.
+- **Light day** (`LIGHT`, any focus, only written for `very`): 3 × 5 at 70%, 3 × 5 at 72%, 3 × 4 at 75%; deload 2 × 5 at 60%.
+- **Heavy day, `very`:** `top`, then the week's `back` sets. Week 4 `top` is 5 reps at 70%.
+- **Warm-ups** (`warmupSets`, `very` / `slightly` heavy days and light days): the empty bar × 8 (not for deadlift), then 40% × 5, 60% × 3, 75% × 2, 85% × 1 of max, keeping only steps at least 5 points under the day's first working set and above the step before. They replace the routine's warm-ups before the first working set; the user's own warm-ups are saved in `layout.warmups` and come back on hand-back.
+- Why: 1 top set + 2–3 back-offs is the tested template, strength gains flatten fast with more sets, and every studied protocol ramps over several warm-up sets (see `reports/Compound lift set structure.md`).
 - **Heavy day, `slightly`:** `top`, then `back` for the rest, keeping the routine's working-set count (at least 1 set in all).
 - **Heavy day, `inline`:** one entry per routine working set, `null` except the heaviest set (the first on a tie; the last set when no set has a weight), which gets `top`. A `null` set is left as it is in Hevy.
 
@@ -335,8 +337,8 @@ export function handBack(layout, max, maxAtSave)               // [{ weight_kg, 
 **Which routines the block writes** (`writtenIn`): the heavy routine, plus, for `very`, every other routine that has the exercise (the light days). For `slightly` and `inline`, other routines keep the normal rule.
 
 **Writes** (`compoundGroup`, `writeWeek`; all through the routine writer):
-- One group per routine, kind `compound`, summary `<title> block wk <week>[ light day]: 1×4 @ 102.5 + 4×8 @ 85 kg`. Equal neighbours are merged; `null` sets are left out.
-- `inline` uses `changesFromTargets` on the working sets whose entry is not `null`. Every other focus uses `changesFromSets`. So `very` and `slightly` change the number of working sets; warm-ups stay.
+- One group per routine, kind `compound`, summary `<title> block wk <week>[ light day]: 1×4 @ 102.5 + 3×4 @ 90 kg`. Equal neighbours are merged; `null` sets are left out.
+- `inline` uses `changesFromTargets` on the working sets whose entry is not `null`. Every other focus uses `changesFromSets`. So `very` and `slightly` change the number of working sets and write the warm-up ramp; `inline` leaves warm-ups alone.
 - No group (so no change row) when the routine already matches or the exercise is not in it.
 
 **Pipeline** (see `processWorkout`, step 3 onward): the exercise of an enabled block is taken out of the normal overload rule (no targets, no stall prompt) in the routines the block writes, except `inline`: there the normal plan still runs and only its changes to the set(s) the block writes (the top set) are dropped; both go in the same routine write. In other routines, the normal rule still applies.
