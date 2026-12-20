@@ -160,3 +160,107 @@ Deno.test('an exercise the newer workout skipped still moves on from the older o
   const sets = s.puts[0].routine.exercises.map((e: any) => e.sets[0].weight_kg);
   assertEquals(sets, [82.5, 80]); // bench raised from W1; row left as W2 set it
 });
+
+// Compounds: bench T1 is a block lift. R1 is the heavy routine; R2 (optional) has the lift too.
+const block = (o: Record<string, any> = {}) => ({
+  hevy_user_id: 'u1', lift: 'bench', template_id: 'T1', focus: 'slightly', heavy_routine_id: 'R1', max_kg: 100, max_start_kg: 100,
+  week: 1, misses: 0, goal_kg: null, goal_date: null, layout: { max: 100, routines: {} }, enabled: true, ...o,
+});
+function compoundSetup(b: Record<string, any>, workouts: any[], two = false, rt: any = routine) {
+  const s = setup({
+    workouts,
+    get: (p) => p.includes('workouts') ? (workouts.find((w) => p.endsWith('/' + w.id)) ?? workouts.at(-1)) : { ...structuredClone(rt), id: p.endsWith('R2') ? 'R2' : 'R1' },
+  });
+  s.d.tables.compounds.push(b);
+  s.d.tables.routines.push(...(two ? [{ hevy_user_id: 'u1', id: 'R2', enabled: true, data: { id: 'R2', exercises: routine.exercises } }] : []));
+  s.d.tables.routines[0].data = { id: 'R1', exercises: routine.exercises };
+  return s;
+}
+const done = (id: string, rid: string, weight: number, reps: number, day = 5) => ({ ...wk(id, day, reps, weight), routine_id: rid });
+
+Deno.test('compound heavy day: a hit advances the week and writes the next week once, not the normal rule', async () => {
+  const s = compoundSetup(block(), [done('W1', 'R1', 80, 5)]);
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.d.tables.compounds[0].week, 2);
+  assertEquals(s.puts.length, 1);
+  assertEquals(s.puts[0].routine.exercises[0].sets.map((x: any) => [x.weight_kg, x.reps]), [[85, 4]]);
+  assertEquals(s.d.tables.changes.length, 1);
+  assertEquals(s.d.tables.changes[0].summary, 'Bench block wk 2: 1×4 @ 85 kg');
+});
+
+Deno.test('compound miss repeats the week once, then resets from the best recent set', async () => {
+  const ws = [done('W1', 'R1', 80, 3)];
+  const s = compoundSetup(block(), ws);
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals([s.d.tables.compounds[0].week, s.d.tables.compounds[0].misses], [1, 1]);
+  ws.push(done('W2', 'R1', 80, 3, 6)); // the next heavy session, also short
+  await processWorkout('u1', 'W2', s.deps);
+  const c = s.d.tables.compounds[0];
+  assertEquals([c.week, c.misses, c.max_kg, c.max_start_kg], [1, 0, 88, 88]);
+});
+
+Deno.test('compound: the same heavy workout synced twice moves the block once', async () => {
+  const s = compoundSetup(block(), [done('W1', 'R1', 80, 5)]);
+  await processWorkout('u1', 'W1', s.deps);
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.d.tables.compounds[0].week, 2);
+  assertEquals(s.puts.length, 1);
+  assertEquals(s.d.tables.changes[0].kind, 'compound');
+});
+
+Deno.test('compound: a finished block that reaches the goal hands the lift back and stops', async () => {
+  const s = compoundSetup(block({ week: 4, goal_kg: 102, layout: { max: 100, routines: { R1: [{ weight_kg: 80, reps: 8 }, { weight_kg: 80, reps: 8 }] } } }), [done('W1', 'R1', 70, 5)]);
+  await processWorkout('u1', 'W1', s.deps);
+  const c = s.d.tables.compounds[0];
+  assertEquals([c.max_kg, c.enabled], [102.5, false]);
+  assertEquals(s.puts.at(-1).routine.exercises[0].sets.map((x: any) => [x.weight_kg, x.reps]), [[80, 8], [80, 8]]); // 80 x 102.5/100 = 82, rounded down to 80
+});
+
+Deno.test('compound focus very: light routine gets 3x8 at 70%, and a light session does not advance', async () => {
+  const s = compoundSetup(block({ focus: 'very' }), [done('W1', 'R1', 80, 5)], true);
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.d.tables.compounds[0].week, 2);
+  assertEquals(s.puts.length, 2);
+  assertEquals(s.puts[0].routine.exercises[0].sets.map((x: any) => [x.weight_kg, x.reps]), [[85, 4], [70, 8], [70, 8], [70, 8], [70, 8]]);
+  assertEquals(s.puts[1].routine.exercises[0].sets.map((x: any) => [x.weight_kg, x.reps]), [[70, 8], [70, 8], [70, 8]]);
+  const light = compoundSetup(block({ focus: 'very' }), [done('W2', 'R2', 70, 8)], true);
+  await processWorkout('u1', 'W2', light.deps);
+  assertEquals(light.d.tables.compounds[0].week, 1);
+  assertEquals(light.puts.length, 1);
+  assertEquals(light.puts[0].routine.exercises[0].sets.length, 3);
+});
+
+Deno.test('compound focus slightly: the other routine keeps the normal rule and the block does not move', async () => {
+  const s = compoundSetup(block(), [done('W1', 'R2', 80, 12)], true);
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.d.tables.compounds[0].week, 1);
+  assertEquals(s.puts.length, 1);
+  assertEquals(s.puts[0].routine.exercises[0].sets[0].weight_kg, 82.5);
+});
+
+Deno.test('compound goal hand-back that is busy leaves the block on; the next heavy session finishes it', async () => {
+  const ws = [done('W1', 'R1', 70, 5)];
+  const s = compoundSetup(block({ week: 4, goal_kg: 102, layout: { max: 100, routines: { R1: [{ weight_kg: 80, reps: 8 }, { weight_kg: 80, reps: 8 }] } } }), ws);
+  const real = s.deps.write;
+  let n = 0;
+  s.deps.write = ((...a: any[]) => { if (++n === 2) throw new Busy('busy'); return (real as any)(...a); }) as any; // call 2 = the hand-back
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.d.tables.compounds[0].enabled, true);
+  ws.push({ ...wk('W2', 6, 5, 80), routine_id: 'R1' });
+  await processWorkout('u1', 'W2', s.deps);
+  assertEquals(s.d.tables.compounds[0].enabled, false);
+});
+
+Deno.test('compound inline: the block sets only the top set, back-offs keep the normal rule, one PUT', async () => {
+  const rt = { ...routine, exercises: [{ ...routine.exercises[0], sets: [
+    { index: 0, type: 'normal', weight_kg: 80, reps: 8, rep_range: rr }, { index: 1, type: 'normal', weight_kg: 60, reps: 8, rep_range: rr }] }] };
+  const w = { ...wk('W1', 5, 8, 80), routine_id: 'R1', exercises: [{ index: 0, exercise_template_id: 'T1', sets: [
+    { index: 0, type: 'normal', weight_kg: 80, reps: 12 }, { index: 1, type: 'normal', weight_kg: 60, reps: 8 }] }] };
+  const s = compoundSetup(block({ focus: 'inline' }), [w], false, rt);
+  await processWorkout('u1', 'W1', s.deps);
+  assertEquals(s.puts.length, 1);
+  const out = s.puts[0].routine.exercises[0].sets.map((x: any) => [x.weight_kg, x.reps]);
+  assertEquals(out[0], [85, 4]); // hit wk1 (80 x 5), so wk2's top set
+  assertEquals(out[1], [60, 9]); // normal rule: +1 rep
+  assertEquals(s.d.tables.compounds[0].week, 2);
+});

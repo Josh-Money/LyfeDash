@@ -178,6 +178,8 @@ export const finishOnboarding = () => act('POST', '/api/onboarding', { done: tru
 export const buy = (id: string) => act('POST', '/api/shop/buy', { id });
 export const equip = (gainlingId: string, slot: string, id: string | null) => act('POST', '/api/shop/equip', { gainlingId, slot, id });
 export const setTz = (tz: string) => act('PUT', '/api/profile', { tz });
+export const setCompound = (lift: string, body: unknown) => act('PUT', '/api/compounds/' + seg(lift), body);
+export const stopCompound = (lift: string) => act('DELETE', '/api/compounds/' + seg(lift));
 export const syncNow = () => act('POST', '/api/sync', {});
 export const logout = () => endSession(act('POST', '/api/logout', {}));
 export const deleteAccount = () => endSession(act('DELETE', '/api/account'));

@@ -19,7 +19,7 @@ export type Change = {
 
 // One `changes` row to write. `changes: []` (hold) inserts a row with diff [] and no PUT.
 export type Group = {
-  kind: 'target' | 'deload' | 'hold' | 'range' | 'undo';
+  kind: 'target' | 'deload' | 'hold' | 'range' | 'undo' | 'compound';
   summary: string;
   changes: Change[];
   workoutId?: string | null;

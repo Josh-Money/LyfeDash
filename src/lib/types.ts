@@ -55,6 +55,19 @@ export interface State {
   exerciseSettings: Record<string, { jump_kg: number | null; stall_reset_at: string | null }>;
   changes: Change[];
   prompts: Prompt[];
+  compounds?: Compound[];
+  compoundCandidates?: Partial<Record<Lift, CompoundCand[]>>;
+}
+
+export type Lift = 'squat' | 'bench' | 'deadlift';
+export type CompoundFocus = 'very' | 'slightly' | 'inline';
+export interface CompoundSet { weight_kg: number; reps: number }
+export interface CompoundCand { templateId: string; title: string; routineIds: string[]; prefill: boolean; suggestedHeavyRoutineId: string }
+export interface Compound {
+  lift: Lift; templateId: string; title: string | null; focus: CompoundFocus; heavyRoutineId: string; lightRoutineIds: string[];
+  week: number; max: number; goalKg: number | null; goalDate: string | null;
+  projection: { reached: boolean; blocksNeeded: number | null; weeksNeeded: number | null; weeksLeft: number | null; onTrack: boolean | null };
+  thisWeek: { heavy: (CompoundSet | null)[]; light: CompoundSet[] | null };
 }
 
 export type StatusState = 'signed_out' | 'loading' | 'syncing' | 'live' | 'demo' | 'offline';

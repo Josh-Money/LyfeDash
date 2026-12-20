@@ -35,6 +35,8 @@ A Hevy add-on that writes your next target into your Hevy routines. Hitting targ
 - **Rule:** double progression within the exercise's rep range (Hevy routine set `rep_range` `{start, end}`).
   - All working sets reached `end` at the current weight → next target: add weight, reps at `start`.
   - Otherwise → next target: same weight, +1 rep on the lowest set.
+  - A set done below the range builds up from what was done: up to 2 reps short, same weight and +1 rep; further short, a lighter weight where the bottom of the range is in reach (Epley estimate).
+  - Each routine is planned from its own sessions, so the same lift on a heavy day and a volume day moves separately.
 - **Working sets:** only `normal` and `failure` sets. `warmup` and `dropset` are ignored.
 - **Weight jumps:**
   - Barbell: +2.5 kg.
@@ -47,6 +49,20 @@ A Hevy add-on that writes your next target into your Hevy routines. Hitting targ
   - Re-read the routine immediately before every `PUT`, so edits made in Hevy are never overwritten. Notes, supersets and rest times must survive the round trip.
   - Every write is logged as a change ("Bench 80 → 82.5 kg, you hit 3×8") with an undo.
 - **Workouts not done from a routine:** they earn XP but get no written targets.
+
+### Compounds
+A separate rule for squat, bench and deadlift (barbell exercises picked from the user's routines). Heavy sets don't suit "+1 rep" (110 × 3 → 110 × 4 is unsustainable), so the block works from an estimated one-rep max instead.
+- **Training block:** 4 weeks. Weeks 1 to 3 are a top set of 5 @ 80%, 4 @ 85%, 3 @ 90%; week 4 is a deload. Back-off sets sit around 70%. Weights round down to 2.5 kg. The block advances after each heavy-day session of the lift, not by the calendar.
+- **Focus** (how much the block takes over the routine):
+  - Very: the block's own sets on the heavy day (top set + 4 × 8 back-offs). If the lift is in another routine, that day becomes a light day the block also writes (3 × 8 @ 70%).
+  - Slightly: the block's scheme on the heavy day, keeping the routine's set count. Other days are left alone.
+  - In line: the routine's sets stay as they are; the block only sets the heaviest set each week, and the other sets keep the normal rule.
+- **Heavy day:** picked from the routine where the lift was heaviest in the last 4 weeks; the user can swap it.
+- **Misses:** a first missed top set repeats the week. A second miss in the block re-estimates the max from the best set and starts a new block. A finished block adds a safe step to the max (bench +2.5 kg, squat and deadlift +5 kg).
+- **Goal (optional weight, optional date):** tracked, never forced. The page shows blocks needed and whether the user is on track or behind. When a finished block reaches it, the lift is handed back to your own layout and Compounds turns off for it.
+- **Turning it off:** the lift's old sets come back (weights scaled to the current max) as one change with Undo, and the normal rule resumes.
+- **Compound exercises skip the normal rule** in the routines the block writes. Other routines keep it.
+- **Placement:** its own Compounds page in the side menu. The user sets it up only if they open it; it is not part of sign-up.
 
 ## Rep-range setup
 - It happens **after** the history replay, never before the user has seen something.

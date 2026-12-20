@@ -1,7 +1,7 @@
 // Routine round trip: Hevy routine GET -> PUT body, and apply/undo of set-level changes.
 // Pure, no dependencies. See CONTRACT.md "Routine round trip".
 
-import { round2 } from './common.mjs'
+import { round2, WORKING_TYPES } from './common.mjs'
 
 const EPS = 0.01
 const nul = (v) => (v === undefined ? null : v)
@@ -88,6 +88,25 @@ export function changesFromTargets(routineGet, exerciseIndex, templateId, target
   return out
 }
 
+const fullSet = (s) => ({ type: s.type, ...tripleOf(s) })
+const setsEq = (a, b) => a.length === b.length && a.every((s, i) => s.type === b[i].type && tripleEq(s, b[i]))
+
+// Replace an exercise's working sets with a list of any length; non-working sets (warm-ups) are kept.
+export function changesFromSets(routineGet, exerciseIndex, templateId, working) {
+  const ex = exerciseAt(routineGet, exerciseIndex)
+  if (!ex || ex.exercise_template_id !== templateId) return []
+  const before = (ex.sets || []).map(fullSet)
+  const isWork = (s) => WORKING_TYPES.includes(s.type)
+  const at = before.findIndex(isWork)
+  const rest = before.filter((s) => !isWork(s))
+  const head = at < 0 ? rest.length : before.slice(0, at).length
+  const fresh = (working || []).map((w) => ({
+    type: 'normal', weight_kg: nul(w.weight_kg) === null ? null : round2(w.weight_kg), reps: nul(w.reps), rep_range: null,
+  }))
+  const after = [...rest.slice(0, head), ...fresh, ...rest.slice(head)]
+  return setsEq(before, after) ? [] : [{ kind: 'sets', exerciseIndex, templateId, before, after }]
+}
+
 export function changesFromPlan(routineGet, plan) {
   if (!plan || (plan.status !== 'add_weight' && plan.status !== 'progress')) return []
   return changesFromTargets(routineGet, plan.exerciseIndex, plan.templateId, plan.targets)
@@ -100,6 +119,14 @@ export function applyChanges(routineGet, changes, mode) {
   const conflicts = []
   for (const c of changes || []) {
     const ex = exerciseAt(work, c.exerciseIndex)
+    if (c.kind === 'sets') {
+      const want = undo ? c.after : c.before
+      const cur = ex && ex.exercise_template_id === c.templateId ? (ex.sets || []).map(fullSet) : null
+      if (!cur || !setsEq(cur, want)) { conflicts.push(c); continue }
+      ex.sets = (undo ? c.before : c.after).map((s, index) => ({ index, ...fullSet(s) }))
+      applied.push(c)
+      continue
+    }
     const set = ex && ex.exercise_template_id === c.templateId ? setAt(ex, c.setIndex) : undefined
     const expect = undo ? c.after : c.before
     const next = undo ? c.before : c.after

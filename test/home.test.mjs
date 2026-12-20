@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { liftsLines, squadLines, newestPb } from '../src/cards/home.logic.ts';
+import { liftsLines, squadLines, newestPb, compoundsLines } from '../src/cards/home.logic.ts';
 
 const NOW = Date.parse('2026-12-19T12:00:00Z');
 const daysAgo = (n) => new Date(NOW - n * 86400000).toISOString();
@@ -30,4 +30,10 @@ test('newest PB is the most recent best', () => {
   const b = { title: 'RDL', best: { value: 85, unit: 'kg', date: new Date(daysAgo(2)) } };
   assert.equal(newestPb([a, b]).title, 'RDL');
   assert.equal(newestPb([]), null);
+});
+
+test('compoundsLines: invite when empty, weeks when running', () => {
+  assert.equal(compoundsLines([]).line, 'Set up a training block');
+  assert.deepEqual(compoundsLines([{ lift: 'bench', week: 2 }]), { line: 'Bench week 2', sub: 'Week 2 of 4' });
+  assert.deepEqual(compoundsLines([{ lift: 'squat', week: 4 }, { lift: 'bench', week: 1 }]), { line: 'Squat week 4, Bench week 1', sub: 'Deload week' });
 });

@@ -6,6 +6,7 @@ import { Icon, type IconName } from './Icons';
 const LINKS: { page: Page; icon: IconName; label: string }[] = [
   { page: 'home', icon: 'home', label: 'Home' }, { page: 'lifts', icon: 'lifts', label: 'Lifts' },
   { page: 'squad', icon: 'squad', label: 'Squad' }, { page: 'pbs', icon: 'pbs', label: 'PBs' },
+  { page: 'compounds', icon: 'lifts', label: 'Compounds' },
 ];
 
 // From 1100px wide the sidebar docks on the left and the menu button hides (the min-[1100px] classes below), unless the user collapses it.

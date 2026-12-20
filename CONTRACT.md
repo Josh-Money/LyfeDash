@@ -193,6 +193,8 @@ Plan = { exerciseIndex, templateId,
 RoutinePlan = { routineId, workoutId, plans: Plan[] }   // one Plan per routine exercise, in routine order
 ```
 
+The pipeline does not use these rules for an exercise that an enabled Compounds block writes in that routine (see "Compounds").
+
 **Rules, in order, for each routine exercise `E` (by index):**
 1. The same `exercise_template_id` already appeared earlier in the routine → `skip/duplicate`.
 2. The template is unsupported → `skip/unsupported_type`.
@@ -200,7 +202,7 @@ RoutinePlan = { routineId, workoutId, plans: Plan[] }   // one Plan per routine 
 4. The template has an unresolved prompt (`openPromptTemplateIds`) → `skip/open_prompt`.
 5. Range: take `E`'s working-type sets (from routine sets, by `type` only, since routine reps may be null). If none has a `rep_range` with both `start` and `end`, give `skip/no_range`. If some lack a full range or their ranges differ, give `skip/mixed_ranges`. `needsRange` is true for both cases, so the user always gets a setup or new-exercise prompt for them. A confirmed range is written to every working-type set. Otherwise `[start, end]` is the range.
 6. Stall: `stallCount(sessions, template, stallResetAt) >= 3` → `stall`, no targets, with `deload` from `deloadSets`.
-7. Take `P` = the working sets of the newest session, and `R` = the routine working-type sets. Match them by position; a missing `P[i]` counts as reps 0.
+7. Take `P` = the working sets of the newest session (`planRoutine` and `setupPlan` read only workouts whose `routine_id` is the routine's id, plus the workout being planned: the same lift in two routines progresses on its own), and `R` = the routine working-type sets. Match them by position; a missing `P[i]` counts as reps 0.
    - Each set has its own base weight: `base[i] = R[i].weight_kg ?? P[i].weight_kg`. Every later rule works per set.
    - Weighted, with any base null → `skip/no_weight`.
 8. **All at the top:** for every `i`, `P[i].reps >= end`. For weighted templates, `P[i].weight_kg` must also be at least `base[i]` (at most, for assisted), within ±0.01. Reps-only templates skip the weight check.
@@ -208,7 +210,11 @@ RoutinePlan = { routineId, workoutId, plans: Plan[] }   // one Plan per routine 
    - `jump == 0` → `at_top`: no targets. The UI suggests adding load or raising the range.
 9. **Otherwise** → `progress`.
    - Weights stay at base. The reps for each set are `clamp(P[i].reps, start, end)`.
-   - Then the set with the lowest raw (unclamped) `P[i].reps` (the first on a tie) gets `clamp(P[i].reps + 1, start, end)`.
+   - **A set done below the range** (`P[i]` present, `P[i].reps < start`) builds up from what was done, not from `start`:
+     - Up to `BELOW_CLOSE` (2) reps short: weight `base[i]`, reps `P[i].reps + 1`.
+     - Further short (weighted, not assisted, `jump != 0`): weight `dropFor(P[i].weight_kg, P[i].reps, start, |jump|)`, reps `start`. `dropFor` takes the Epley one-rep max `w × (1 + reps/30)`, the weight that predicts `start` reps from it, rounded down to a multiple of `|jump|`; if no lighter step above 0 fits, the set keeps `P[i].reps + 1` at `base[i]`. The summary adds `, set N <before> → <after> <unit>` per set that drops.
+     - When any set is below the range, that is the progression: no other set gets a rep.
+   - Otherwise the set with the lowest raw (unclamped) `P[i].reps` (the first on a tie) gets `clamp(P[i].reps + 1, start, end)`.
 
 **`deloadSets`:**
 - Weight `i` is `base[i] × 0.9`, rounded down to a multiple of `|jump|`. For assisted, it is `base × 1.1` rounded up.
@@ -245,13 +251,17 @@ export function toPutBody(routineGet)        // exact PUT shape; see mapping
 export function changesFromPlan(routineGet, plan)   // Change[] for add_weight/progress targets, only where a value differs
 // changesFromRanges: removed in Wave 5 option B; ranges are stored in LyfeDash, Hevy gets fixed reps
 export function changesFromTargets(routineGet, exerciseIndex, templateId, targets) // Change[] (used for deload)
+export function changesFromSets(routineGet, exerciseIndex, templateId, working) // [] or one SetsChange; used by Compounds
 export function applyChanges(routineGet, changes, mode /* 'forward' | 'undo' */) -> { body, applied: Change[], conflicts: Change[] }
 ```
 
 ```js
 Change = { exerciseIndex, templateId, setIndex,
   before: { weight_kg, reps, rep_range }, after: { weight_kg, reps, rep_range } }  // full triple each side; rep_range {start,end} | null
+SetsChange = { kind: 'sets', exerciseIndex, templateId,
+  before: [{ type, weight_kg, reps, rep_range }], after: [...] }  // the exercise's whole set list; may change the number of sets
 ```
+A `Change` has no `kind`; a `SetsChange` has `kind: 'sets'`. Both go in the same `diff` array.
 
 **Mapping (`toPutBody`):**
 - **Routine:** copy `title` and `folder_id`. Copy `notes` only if the GET object has the key; see the risk above.
@@ -267,6 +277,85 @@ Change = { exerciseIndex, templateId, setIndex,
 - A change applies only when the exercise at `exerciseIndex` still has `templateId`, the set at `setIndex` exists, and its current triple equals `before` (forward) or `after` (undo). Weights compare within ±0.01. Ranges compare by `start` and `end`.
 - Anything else is a **conflict**: it is skipped and reported, never forced. This is how edits made in Hevy survive.
 - The undo of a change set is the same Changes applied in `undo` mode.
+- A `SetsChange` applies only when the exercise's current set list (type, weight, reps, rep_range, compared the same way) equals `before` (forward) or `after` (undo). It then replaces the whole set list, so the number of sets can change. Any other state is a conflict.
+
+**`changesFromSets(routineGet, exerciseIndex, templateId, working)`:**
+- `working` is the new list of working sets, `[{ weight_kg, reps }]`, of any length. Each becomes type `normal` with no `rep_range`.
+- Non-working sets (warm-ups, drop sets) are kept where they were: those before the first working set stay before it, the rest stay after.
+- It returns `[]` when the exercise is missing, the template does not match, or the list is already equal. Otherwise it returns one `SetsChange`.
+
+## Compounds (`compounds.mjs`, `compounds_write.ts`)
+
+Training blocks for squat, bench and deadlift. The block owns the lift's sets in Hevy and replaces the normal overload rule for it. All numbers are kg. The engine is pure (`now` is passed in).
+
+```js
+export const LIFTS = ['squat', 'bench', 'deadlift']
+export const STEP_KG = { bench: 2.5, squat: 5, deadlift: 5 }   // added to the max after each finished block
+export const ROUND_KG = 2.5                                    // every written weight is rounded down to this, minimum 2.5
+export const BARBELL = { bench: 'Bench Press (Barbell)', squat: 'Squat (Barbell)', deadlift: 'Deadlift (Barbell)' }
+export const WAVE = [{ reps: 5, pct: 0.8 }, { reps: 4, pct: 0.85 }, { reps: 3, pct: 0.9 }, { reps: 5, pct: 0.7 }] // weeks 1-4
+export function liftOf(template)        // the lift whose BARBELL title equals template.title, else null
+export function e1rm(weight, reps)      // Epley: reps 1 -> weight; else round2(weight * (1 + reps/30))
+export function roundDown(kg)           // down to a multiple of ROUND_KG
+export function startMax(workouts, templateId, routineId, now) // best e1rm or null
+export function pickHeavy(workouts, templateId, now)           // routine id or null
+export function weekSets({ focus, week, max, day, routineWorking }) // [{ weight_kg, reps } | null]
+export function afterSession(block, performedWorking, day)     // { block, outcome }
+export function projection({ max, goalKg, goalDate, lift, now })
+export function handBack(layout, max, maxAtSave)               // [{ weight_kg, reps }]
+```
+
+**Block** (one per user and lift): `{ lift, templateId, focus: 'very' | 'slightly' | 'inline', heavyRoutineId, max, maxStart, week: 1..4, misses: 0 | 1, goalKg, goalDate, layout, enabled }`.
+- `max` is the estimated one-rep max the week is built from. `maxStart` is its value at the start of the block.
+- `layout` is `{ max, routines: { [routineId]: [{ weight_kg, reps }] }, maxes: { [routineId]: number } }`: the lift's working sets in each routine the block writes, saved before the block first wrote there. `maxes` holds the block's max when each routine was saved (a routine added later, e.g. a light day after a focus change, has its own); hand-back scales from it, falling back to `max` for older rows.
+
+**Set-up values:**
+- A lift is a barbell exercise picked from the user's routines. One exercise per lift. `compoundCandidates` offers the barbell templates whose title contains the lift name; the exact `BARBELL` title is `prefill`.
+- `startMax`: the best `e1rm` over working sets with weight > 0 and 1 to 10 reps, in workouts of the last 6 weeks of the heavy routine (`routine_id` equal), or of any routine when the routine is null. `null` when there are none.
+- `pickHeavy`: over the last 4 weeks, only workouts with a `routine_id`. The routine whose session had the heaviest working set wins; on a tie, the newer session. `null` when there are none.
+
+**`weekSets`** (a `day` of `'heavy'` or `'light'`; `deload` = week 4; `top` = `WAVE[week-1]` at `max × pct`, every weight through `roundDown`):
+- `back` = 8 reps at 70% of max, or 5 reps at 60% in the deload week.
+- **Light day** (any focus, only written for `very`): 3 × 8 at 70%; in the deload week 2 × 8 at 60%.
+- **Heavy day, `very`:** `top`, then 4 × `back` (2 × `back` in the deload week). Week 4 `top` is 5 reps at 70%.
+- **Heavy day, `slightly`:** `top`, then `back` for the rest, keeping the routine's working-set count (at least 1 set in all).
+- **Heavy day, `inline`:** one entry per routine working set, `null` except the heaviest set (the first on a tie; the last set when no set has a weight), which gets `top`. A `null` set is left as it is in Hevy.
+
+**`afterSession(block, performedWorking, day)`:** a light day changes nothing (`outcome: 'none'`). On a heavy day, the target is `roundDown(max × pct)` for the week's `WAVE` entry. It is hit when any performed working set has weight at least the target (±0.01) and reps at least the target reps. Week 4 always counts as hit. Outcomes:
+- `advance`: hit in weeks 1-3. `week + 1`.
+- `new_block`: hit in week 4. `max = maxStart + STEP_KG[lift]`, `maxStart = max`, week 1, misses 0.
+- `repeat`: first miss in the block (`misses` 0). `misses = 1`, same week.
+- `reset`: second miss. `max` = the lower of the current `max` and the best `e1rm` over the performed sets with weight > 0 (or `roundDown(max × 0.9)` if there are none); `maxStart = max`, week 1, misses 0.
+- `misses` is cleared only by `new_block` and `reset`; an `advance` after a miss keeps it.
+
+**`projection`:** with no `goalKg`, everything is `null` and `reached` is `false`. Otherwise `reached = max >= goalKg`; `blocksNeeded = ceil((goalKg - max) / STEP_KG[lift])` (0 when reached); `weeksNeeded = blocksNeeded × 4`; `weeksLeft` = whole weeks from `now` to `goalDate` (null without a date); `onTrack = weeksNeeded <= weeksLeft` (null without a date). The goal never changes the block: it is only tracked.
+
+**`handBack(layout, max, maxAtSave)`:** each saved set keeps its reps; its weight becomes `roundDown(weight × max / maxAtSave)` (a null weight stays null).
+
+**Which routines the block writes** (`writtenIn`): the heavy routine, plus, for `very`, every other routine that has the exercise (the light days). For `slightly` and `inline`, other routines keep the normal rule.
+
+**Writes** (`compoundGroup`, `writeWeek`; all through the routine writer):
+- One group per routine, kind `compound`, summary `<title> block wk <week>[ light day]: 1×4 @ 102.5 + 4×8 @ 85 kg`. Equal neighbours are merged; `null` sets are left out.
+- `inline` uses `changesFromTargets` on the working sets whose entry is not `null`. Every other focus uses `changesFromSets`. So `very` and `slightly` change the number of working sets; warm-ups stay.
+- No group (so no change row) when the routine already matches or the exercise is not in it.
+
+**Pipeline** (see `processWorkout`, step 3 onward): the exercise of an enabled block is taken out of the normal overload rule (no targets, no stall prompt) in the routines the block writes, except `inline`: there the normal plan still runs and only its changes to the set(s) the block writes (the top set) are dropped; both go in the same routine write. In other routines, the normal rule still applies.
+- Under the routine claim, for each block that writes this routine and has the exercise in this workout (working sets, `workingOf`): skip it if a newer session of this routine already did the exercise.
+- **Heavy routine:** skip it if `last_heavy_start` is set and this workout's `start_time <= last_heavy_start`, so a workout synced twice moves the block once. Otherwise run `afterSession(block, performed, 'heavy')`, write the new week into this routine, and queue the block for saving with `last_heavy_start = workout.start_time`.
+- **Other routines** (`very`): the session changes nothing in the block. The routine is written with the block's current week as a light day.
+- After the routine write succeeds, the new `max`, `max_start_kg`, `week`, `misses` and `last_heavy_start` are saved. Then, for `very`, every other routine with the exercise is written as a light day (`writeWeek`, kind `compound`).
+- Light-day writes that hit `Busy` or `RateLimited` are skipped (a warning in the log), not queued. A queued retry would run the heavy session again and advance the block twice. The next heavy session rewrites them.
+- A `RateLimited` or `Busy` on the heavy write itself queues the `pending_writes` row as usual. The block is saved only after the write.
+
+**Routes** (session required; bodies are JSON):
+- `PUT /api/compounds/:lift` `{ templateId, focus, heavyRoutineId?, goalKg?, goalDate? }` sets the block up or changes it. `heavyRoutineId` defaults to the current one, else `pickHeavy`, else the first routine with the exercise. `goalKg` is a number above 0 or null; `goalDate` is `YYYY-MM-DD` after now, or null.
+  - First set-up: `startMax` becomes `max` and `maxStart`, week 1, misses 0. The layout is saved from the stored routines before any write.
+  - A change of focus or heavy routine rewrites the current week in every routine it writes, with day `heavy` for the heavy routine and `light` for the others. A routine the block no longer writes is handed back first, and removed from the layout. A goal-only change writes nothing to Hevy.
+  - Errors: `400 bad_lift`, `bad_focus`, `bad_goal`, `bad_date`, `bad_template` (no stored routine has the exercise, or it is not a barbell exercise with the lift's name in its title), `routine_off` (the heavy routine is switched off in LyfeDash), `bad_heavy` (not a routine with the exercise), `no_history` (no start max); `409 turn_off_first` (the lift is on with another exercise); `503 busy` / `429` as for any routine write.
+- `DELETE /api/compounds/:lift` hands the lift back: for each routine in the saved layout, `handBack` at the current `max` over `layout.max`, written as `compound` changes. Then `enabled = false`. The row stays, so a new set-up starts a fresh block. `404 not_found` when the lift is not on.
+- `compound` changes cannot be undone or redone (`400 not_undoable`; the UI shows no Undo on them): the block moves on its own schedule, and undoing its sets would leave the block's week and max out of step. Turn the lift off instead.
+- Reaching the goal: after each heavy session, if `goalKg` is set and `max >= goalKg`, the pipeline hands every saved routine back (as on DELETE) and sets `enabled = false` only when all succeeded. A Busy / rate-limited hand-back leaves the block on, so the next heavy session retries.
+- A PUT always re-runs the week writes for the routines the block writes (no-ops send no PUT to Hevy), and hands back any routine in `layout.routines` the block no longer writes, removing it from the layout only after success. So a retried PUT finishes a write that failed.
 
 ## Database (`migrations/..._init.sql`, owner 2a)
 
@@ -292,7 +381,7 @@ routines         (hevy_user_id, id text, data jsonb, updated_at timestamptz, ena
                   seen_template_ids text[] default '{}', writing_until timestamptz, pk (hevy_user_id, id))
 exercise_settings(hevy_user_id, template_id text, jump_kg numeric, stall_reset_at timestamptz, pk (hevy_user_id, template_id))
 changes          (id uuid pk default gen_random_uuid(), hevy_user_id, routine_id text, workout_id text,
-                  kind text check (kind in ('target','deload','hold','range','undo')), summary text, diff jsonb /* Change[] */,
+                  kind text check (kind in ('target','deload','hold','range','undo','compound')), summary text, diff jsonb /* (Change | SetsChange)[] */,
                   conflicts jsonb default '[]', created_at timestamptz default now(), undone_at timestamptz, undo_of uuid)
 prompts          (id uuid pk default gen_random_uuid(), hevy_user_id, kind text check (kind in ('stall','new_exercise','range_setup')),
                   routine_id text, template_id text, payload jsonb, created_at timestamptz default now(), resolved_at timestamptz, resolution jsonb)
@@ -305,6 +394,11 @@ xp_events        (hevy_user_id, key text, kind text check (kind in ('hit','pb','
                   xp numeric not null default 0, gains int not null default 0, at timestamptz, workout_id text,
                   created_at timestamptz default now(), pk (hevy_user_id, key))   -- insert-only: never updated or deleted
 rate_windows     (key text pk, window_start timestamptz, count int)
+compounds        (hevy_user_id, lift text check (lift in ('squat','bench','deadlift')), template_id text, focus text check (focus in ('very','slightly','inline')),
+                  heavy_routine_id text, max_kg numeric, max_start_kg numeric, week int default 1 check (1..4), misses int default 0 check (0..1),
+                  goal_kg numeric, goal_date date, layout jsonb default '{}', enabled boolean default true,
+                  last_heavy_start timestamptz,   -- start of the newest heavy session counted: a workout synced twice moves the block once
+                  started_at, updated_at, pk (hevy_user_id, lift))   -- migration 20261220000000_compounds.sql; RLS on, cascades from users
 ```
 All `hevy_user_id` columns reference `users on delete cascade`.
 
@@ -363,9 +457,9 @@ All `hevy_user_id` columns reference `users on delete cascade`.
    - If the routine is not in `routines` at all (created in Hevy after the last sync), GET it, save it off, open its `range_setup` card and stop (same as on first connect).
 3. Claim the routine (see "Routine writes are serialized"), then **re-read it** (GET) and save it to `routines`.
    - Still under the claim, drop from the plan every exercise done in a stored workout of the same routine that started later than this one: that session already set its targets (a queued retry, a late webhook or a back-dated log must not write older targets over them). Exercises the newer session skipped still move on from this one. XP from step 1 stands (audit fix, 2026-12-17).
-4. Run `planRoutine`. For each `stall` plan, open a `stall` prompt with `payload = { count, deload, range:{start, end}, title }`.
-5. Build changes for each `add_weight`/`progress` plan, then `applyChanges(forward)` on the fresh GET.
-6. If any change applied, PUT, and insert one `changes` row per exercise with kind `target`, its summary, `diff` and `conflicts`.
+4. Run `planRoutine`. Compounds first: exercises of enabled blocks are planned by the block, not by the plan (see "Compounds"). For every other exercise with a `stall` plan, open a `stall` prompt with `payload = { count, deload, range:{start, end}, title }`.
+5. Build changes for each `add_weight`/`progress` plan of the other exercises, plus the block's group for each compound exercise, then `applyChanges(forward)` on the fresh GET.
+6. If any change applied, PUT, and insert one `changes` row per exercise with kind `target` (or `compound` for a block), its summary, `diff` and `conflicts`. Then save the advanced blocks and write the light days (see "Compounds").
 - On `RateLimited`, insert into `pending_writes` with `next_try_at = now()+5 min`. The sync retries it.
 
 **`sync` (cron):**
@@ -387,6 +481,7 @@ All `hevy_user_id` columns reference `users on delete cascade`.
 | `GET /api/state` | `State` (below) |
 | `POST /api/routines/:id/setup` `{ enabled: bool, ranges?: { [exerciseIndex]: {start, end} } }` | When `enabled`, re-reads the routine and stores the confirmed ranges and writes starting targets (kind `range`) in one PUT; see Wave 5 option B. Sets `enabled` and resolves the `range_setup` prompt. `enabled:false` just resolves the prompt and keeps the routine off |
 | `POST /api/prompts/:id` `{ choice: 'deload' \| 'hold' \| 'range', range? }` | **stall:** deload writes the deload targets (kind `deload`); hold writes nothing (kind `hold`, `diff []`); range stores the new range and writes starting targets (kind `range`, Wave 5 option B). Every choice sets `exercise_settings.stall_reset_at = now()`. **new_exercise:** `range` only. Resolves the prompt |
+| `PUT /api/compounds/:lift` `{ templateId, focus, heavyRoutineId?, goalKg?, goalDate? }`, `DELETE /api/compounds/:lift` | Set up, change or hand back a Compounds block; rules and errors in "Compounds" |
 | `POST /api/changes/:id/undo` | Re-reads, `applyChanges(undo)`, PUTs, inserts kind `undo` with `undo_of`, and sets `undone_at`. Returns `409 {conflicts}` if nothing could apply |
 | `POST /api/exercises/:templateId` `{ jump_kg: number \| null }` | Per-exercise jump override (combined kg) |
 | `PUT /api/goal` `{ goal, immediate? }` | Goal 2–7. Upserts `{ goal, fromWeek: next Monday }` into `goal_history` (same `fromWeek` replaces). With `immediate: true`, `fromWeek` is the current Monday; this is allowed only while `onboarded_at` is null, else `400 not_onboarding` |
@@ -414,7 +509,13 @@ State = {
   routines: [{ id, title, enabled, data /* raw Routine GET */, lastPerformed: ISO | null }],
   exerciseSettings: { [templateId]: { jump_kg, stall_reset_at } },
   changes: [/* last 30 changes rows, newest first */],
-  prompts: [/* open prompts, oldest first */]
+  prompts: [/* open prompts, oldest first */],
+  compounds: [{ lift, templateId, title, focus, heavyRoutineId,
+                lightRoutineIds: [],                 // other routines the block writes; non-empty only for focus very
+                week, max, goalKg, goalDate,
+                projection: { reached, blocksNeeded, weeksNeeded, weeksLeft, onTrack },   // see "Compounds"
+                thisWeek: { heavy: [{ weight_kg, reps } | null], light: [...] | null } }],  // enabled blocks only; light null without lightRoutineIds; null = set left as it is
+  compoundCandidates: { squat: [], bench: [], deadlift: [] }   // each: { templateId, title, routineIds, prefill: bool, suggestedHeavyRoutineId }, only barbell templates in at least one routine
 }
 ```
 

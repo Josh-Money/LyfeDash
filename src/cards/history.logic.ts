@@ -71,4 +71,4 @@ export const strayEdits = (changes: Change[] | undefined, rows: { routineId: str
 
 /** Which button the change gets: Undo while live, Redo once undone; none for holds and empty writes. */
 export const actionFor = (c: Pick<Change, 'kind' | 'diff'> & { undone_at?: string | null } | undefined) =>
-  !c || c.kind === 'hold' || c.kind === 'undo' || !c.diff?.length ? null : c.undone_at ? 'redo' : 'undo';
+  !c || c.kind === 'hold' || c.kind === 'undo' || c.kind === 'compound' || !c.diff?.length ? null : c.undone_at ? 'redo' : 'undo';

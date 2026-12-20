@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { eventsFor, summarize } from '../supabase/functions/_shared/engine/xp.mjs';
 import { setupCard, inferRange, rangesInHevy, withRanges } from '../supabase/functions/_shared/engine/ranges.mjs';
 import { planRoutine, rangeSummary, setupPlan } from '../supabase/functions/_shared/engine/overload.mjs';
+import { startMax, weekSets, projection } from '../supabase/functions/_shared/engine/compounds.mjs';
 import { changesFromPlan, changesFromTargets, applyChanges } from '../supabase/functions/_shared/engine/routine.mjs';
 
 const DAY = 86400000;
@@ -95,6 +96,23 @@ function routineOf(kind, latest, range) {
   };
 }
 
+// Bench is in Push Day only, so Push Day is its heavy routine; squat is offered but not set up.
+function compoundsDemo(now, all, push, legs) {
+  const tId = tid('bench'), max = startMax(all, tId, null, now), goalKg = 120;
+  const working = push.exercises.find((e) => e.exercise_template_id === tId).sets.filter((s) => s.type === 'normal');
+  const goalDate = iso0(now.getTime() + 10 * 7 * DAY);
+  const cand = (k, r) => ({ templateId: tid(k), title: X[k][0], routineIds: [r.id], prefill: true, suggestedHeavyRoutineId: r.id });
+  return {
+    compounds: [{
+      lift: 'bench', templateId: tId, title: X.bench[0], focus: 'slightly', heavyRoutineId: push.id, lightRoutineIds: [],
+      week: 2, max, goalKg, goalDate, projection: projection({ max, goalKg, goalDate, lift: 'bench', now }),
+      thisWeek: { heavy: weekSets({ focus: 'slightly', week: 2, max, day: 'heavy', routineWorking: working }), light: null },
+    }],
+    compoundCandidates: { squat: [cand('squat', legs)], bench: [cand('bench', push)], deadlift: [] },
+  };
+}
+const iso0 = (t) => new Date(t).toISOString().slice(0, 10);
+
 export function buildSeed(now = new Date()) {
   const tpls = templates();
   const all = workouts(now);
@@ -178,6 +196,7 @@ export function buildSeed(now = new Date()) {
       { id: 'demo-r-legs', title: ROUTINES.legs, enabled: true, data: applied.legs, lastPerformed: last('legs') },
     ],
     exerciseSettings,
+    ...compoundsDemo(now, all, applied.push, legs),
     changes: changes.slice(0, 30),
     prompts: prompts.sort((a, b) => a.created_at.localeCompare(b.created_at)),
   };
