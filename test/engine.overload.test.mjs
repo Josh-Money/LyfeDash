@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { sessionsFor } from '../supabase/functions/_shared/engine/common.mjs'
 import {
-  JUMP_KG, jumpFor, stallCount, planExercise, deloadSets, planRoutine, deloadSummary, rangeSummary, setupTargets, setupPlan,
+  JUMP_KG, jumpFor, stallCount, planExercise, deloadSets, planRoutine, deloadSummary, rangeSummary, setupTargets, setupPlan, dropFor,
 } from '../supabase/functions/_shared/engine/overload.mjs'
 
 const fx = (n) => JSON.parse(readFileSync(new URL(`./fixtures/hevy/${n}.json`, import.meta.url), 'utf8'))
@@ -133,20 +133,37 @@ test('rule 8: all at top needs weight >= base; reps-only at_top; jump 0', () => 
   assert.deepEqual(m.targets.map((t) => t.weight_kg), [82.5, 72.5])
 })
 
-test('rule 9: progress clamps and lifts the lowest set (first on tie)', () => {
+test('rule 9: progress clamps and lifts the lowest set (first on tie); a set below the range builds up from what was done', () => {
   const run = (sets, range = { start: 6, end: 8 }) => planExercise({
     routineExercise: rex('T-BENCH', sets.map((_, i) => rs(i, 'normal', 80, 8, range))),
     exerciseIndex: 0, template: T['T-BENCH'], sessions: [sess('w', '2026-01-02T00:00:00Z', sets)], workoutId: 'w',
   })
   assert.deepEqual(run([set('normal', 80, 7), set('normal', 80, 7), set('normal', 80, 8)]).targets.map((t) => t.reps), [8, 7, 8])
-  assert.deepEqual(run([set('normal', 80, 4), set('normal', 80, 8), set('normal', 80, 8)]).targets.map((t) => t.reps), [6, 8, 8]) // clamped up to start
-  assert.deepEqual(run([set('normal', 80, 4), set('normal', 80, 4), set('normal', 80, 8)]).targets.map((t) => t.reps), [6, 6, 8])
+  assert.deepEqual(run([set('normal', 80, 4), set('normal', 80, 8), set('normal', 80, 8)]).targets.map((t) => t.reps), [5, 8, 8]) // 2 short: one more rep, not up to start
+  assert.deepEqual(run([set('normal', 80, 4), set('normal', 80, 4), set('normal', 80, 8)]).targets.map((t) => t.reps), [5, 5, 8])
   // missing P[i] counts as reps 0 -> lowest
   const p = planExercise({
     routineExercise: rex('T-BENCH', [rs(0, 'normal', 80, 8), rs(1, 'normal', 80, 8)]),
     exerciseIndex: 0, template: T['T-BENCH'], sessions: [sess('w', '2026-01-02T00:00:00Z', [set('normal', 80, 8)])], workoutId: 'w',
   })
   assert.deepEqual(p.targets.map((t) => t.reps), [8, 6]) // 0 -> clamp 6, then +1 clamped to 6
+})
+
+test('a set far below the range drops to a weight where the bottom of the range is in reach', () => {
+  const run = (sets, jump) => planExercise({
+    routineExercise: rex('T-BENCH', sets.map((s, i) => rs(i, 'normal', s.weight_kg, 8, { start: 5, end: 8 }))),
+    exerciseIndex: 0, template: T['T-BENCH'], sessions: [sess('w', '2026-01-02T00:00:00Z', sets)], workoutId: 'w', override: jump ? { jump_kg: jump } : null,
+  })
+  // 110 x 3 is 2 short of 5: same weight, one more rep; nothing else moves
+  const close = run([set('normal', 90, 8), set('normal', 100, 8), set('normal', 110, 3)])
+  assert.deepEqual(close.targets.map((t) => [t.weight_kg, t.reps]), [[90, 8], [100, 8], [110, 4]])
+  // 110 x 2: Epley 1RM 117.3 -> 100.6 for 5 -> down to the 2.5 step: 100 x 5
+  const far = run([set('normal', 90, 8), set('normal', 100, 8), set('normal', 110, 2)])
+  assert.deepEqual(far.targets.map((t) => [t.weight_kg, t.reps]), [[90, 8], [100, 8], [100, 5]])
+  assert.match(far.summary, /set 3 110 → 100 kg$/)
+  assert.equal(dropFor(110, 2, 5, 2.5), 100)
+  assert.equal(dropFor(20, 4, 5, 2.5), 17.5)
+  assert.equal(dropFor(2.5, 2, 5, 2.5), null) // no lighter step above zero
 })
 
 test('deloadSets', () => {
@@ -314,10 +331,21 @@ test('setupPlan: skips duplicates, no-range and filtered ids', () => {
 test('setupPlan: stall is reported for a stalled exercise, null otherwise', () => {
   const re = bench([rs(0, 'normal', 80, 6, { start: 10, end: 14 })])
   const routine = { id: 'r', exercises: [{ index: 0, ...re }] }
-  const w = (id, d) => ({ id, start_time: d, exercises: [{ exercise_template_id: 'T-BENCH', sets: [sx('normal', 80, 10)] }] })
+  const w = (id, d) => ({ id, routine_id: 'r', start_time: d, exercises: [{ exercise_template_id: 'T-BENCH', sets: [sx('normal', 80, 10)] }] })
   const stalled = setupPlan({ routine, workouts: [w('d', '2026-01-04T00:00:00Z'), w('c', '2026-01-03T00:00:00Z'), w('b', '2026-01-02T00:00:00Z'), w('a', '2026-01-01T00:00:00Z')], templates: T, exerciseSettings: {} })
   assert.ok(stalled[0].stall && stalled[0].stall.count >= 3)
   assert.equal(setupPlan({ routine, workouts: [], templates: T, exerciseSettings: {} })[0].stall, null)
+})
+
+test('setupPlan and planRoutine read only the routine\'s own sessions', () => {
+  const range = { start: 5, end: 8 }
+  const routine = { id: 'A', exercises: [{ index: 0, ...bench([rs(0, 'normal', 90, 8, range), rs(1, 'normal', 110, 8, range)]) }] }
+  const w = (id, rid, d, sets) => ({ id, routine_id: rid, start_time: d, exercises: [{ exercise_template_id: 'T-BENCH', sets }] })
+  const a = w('a', 'A', '2026-01-01T00:00:00Z', [sx('normal', 90, 8), sx('normal', 110, 3)])
+  const b = w('b', 'B', '2026-01-03T00:00:00Z', [sx('normal', 90, 8), sx('normal', 85, 8)]) // newer, from another routine
+  assert.deepEqual(setupPlan({ routine, workouts: [a, b], templates: T, exerciseSettings: {} })[0].targets.map((t) => [t.weight_kg, t.reps]), [[90, 8], [110, 4]])
+  const plan = planRoutine({ routine, workout: a, workouts: [a, b], templates: T, exerciseSettings: {} }).plans[0]
+  assert.deepEqual(plan.targets.map((t) => [t.weight_kg, t.reps]), [[90, 8], [110, 4]])
 })
 
 test('rangeSummary: reps list, weight only when it changes', () => {

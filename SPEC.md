@@ -35,6 +35,8 @@ A Hevy add-on that writes your next target into your Hevy routines. Hitting targ
 - **Rule:** double progression within the exercise's rep range (Hevy routine set `rep_range` `{start, end}`).
   - All working sets reached `end` at the current weight → next target: add weight, reps at `start`.
   - Otherwise → next target: same weight, +1 rep on the lowest set.
+  - A set done below the range builds up from what was done: up to 2 reps short, same weight and +1 rep; further short, a lighter weight where the bottom of the range is in reach (Epley estimate).
+  - Each routine is planned from its own sessions, so the same lift on a heavy day and a volume day moves separately.
 - **Working sets:** only `normal` and `failure` sets. `warmup` and `dropset` are ignored.
 - **Weight jumps:**
   - Barbell: +2.5 kg.

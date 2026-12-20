@@ -82,6 +82,17 @@ export function deloadSets(routineExercise, template, override, performedSets) {
   })
 }
 
+// A set this many reps short of the range or fewer keeps its weight and asks for one more rep.
+export const BELOW_CLOSE = 2
+
+// The weight (combined kg, a whole number of steps, below what was lifted) at which `reps` reps at `lifted` predicts
+// `want` reps, by the Epley estimate of a one-rep max. null when no lighter step fits.
+export function dropFor(lifted, reps, want, step) {
+  const oneRm = lifted * (1 + reps / 30)
+  const w = round2(Math.floor(oneRm / (1 + want / 30) / step + 1e-9) * step)
+  return w > 0 && w < lifted - EPS ? w : null
+}
+
 const skip = (exerciseIndex, templateId, reason) =>
   ({ exerciseIndex, templateId, status: 'skip', reason, targets: [], summary: null })
 
@@ -134,17 +145,36 @@ export function planExercise({ routineExercise, exerciseIndex, template, session
     }
   }
 
+  // A set done below the range is built back up from what was done, not lifted to the bottom of the range:
+  // up to BELOW_CLOSE reps short, same weight and one more rep; further short, a lighter weight where the bottom of the
+  // range is in reach (Epley estimate). That is the progression this time, so no other set gets a rep.
   const next = reps.map((r) => clamp(r, start, end))
-  let low = 0
-  for (let i = 1; i < reps.length; i++) if (reps[i] < reps[low]) low = i
-  next[low] = clamp(reps[low] + 1, start, end)
-  const targets = R.map((r, i) => ({ setIndex: r.index, weight_kg: weighted ? base[i] : (r.weight_kg ?? null), reps: next[i] }))
+  const weights = base.slice()
+  const drops = []
+  const below = reps.map((r, i) => (P[i] && r < start ? i : -1)).filter((i) => i >= 0)
+  for (const i of below) {
+    next[i] = reps[i] + 1
+    const lifted = P[i].weight_kg
+    if (!weighted || assisted || jump === 0 || start - reps[i] <= BELOW_CLOSE || !(lifted > 0)) continue
+    const w = dropFor(lifted, reps[i], start, Math.abs(jump))
+    if (w === null) continue
+    weights[i] = w
+    next[i] = start
+    drops.push(i)
+  }
+  if (!below.length) {
+    let low = 0
+    for (let i = 1; i < reps.length; i++) if (reps[i] < reps[low]) low = i
+    next[low] = clamp(reps[low] + 1, start, end)
+  }
+  const targets = R.map((r, i) => ({ setIndex: r.index, weight_kg: weighted ? weights[i] : (r.weight_kg ?? null), reps: next[i] }))
   const cur = R.map((r) => (r.reps === null || r.reps === undefined ? '?' : r.reps)).join(', ')
   const to = next.join(', ')
   const lead = weighted
     ? `${title} ${fmtKg(perHand(topW(base, template), template))} ${unitOf(template)}:`
     : `${title}:`
-  return { exerciseIndex, templateId, status: 'progress', targets, summary: `${lead} ${cur} → ${to} reps` }
+  const tail = drops.map((i) => `, set ${i + 1} ${fmtKg(perHand(P[i].weight_kg, template))} → ${fmtKg(perHand(weights[i], template))} ${unitOf(template)}`).join('')
+  return { exerciseIndex, templateId, status: 'progress', targets, summary: `${lead} ${cur} → ${to} reps${tail}` }
 }
 
 // routineExercise's current top weight -> deload targets, as a change-log line.
@@ -194,7 +224,12 @@ function setupFor({ routineExercise, exerciseIndex, template, sessions, override
   return { targets, stall: p.status === 'stall' ? { ...p.stall, workoutId: sessions[0].workoutId } : null }
 }
 
+// A routine is planned from its own sessions: the same lift in two routines (a heavy day and a volume day) moves on its own.
+const ownSessions = (workouts, routine, keepId) =>
+  (routine && routine.id ? (workouts || []).filter((w) => w.routine_id === routine.id || w.id === keepId) : workouts || [])
+
 export function setupPlan({ routine, workouts, templates, exerciseSettings, templateIds }) {
+  workouts = ownSessions(workouts, routine)
   const only = templateIds ? new Set(templateIds) : null
   const seen = new Set()
   const out = []
@@ -230,7 +265,7 @@ export function rangeSummary(template, range, targets, routineExercise) {
 
 export function planRoutine({ routine, workout, workouts, templates, exerciseSettings, openPromptTemplateIds }) {
   const cutoff = Date.parse(workout.start_time)
-  const pool = (workouts || []).filter((w) => Date.parse(w.start_time) <= cutoff)
+  const pool = ownSessions(workouts, routine, workout.id).filter((w) => Date.parse(w.start_time) <= cutoff)
   if (!pool.some((w) => w.id === workout.id)) pool.push(workout)
   const open = new Set(openPromptTemplateIds || [])
   const seen = new Set()

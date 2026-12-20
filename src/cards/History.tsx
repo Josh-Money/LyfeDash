@@ -87,8 +87,6 @@ export function History({ ctx }: { ctx: Ctx }) {
   const raw = new Map((state.workouts || []).map((w) => [w.id, w]));
   const owners = planOwners(state.workouts, state.routines);
   const routineById = new Map((state.routines || []).map((r) => [r.id, r]));
-  // Open the newest session that has a plan (else the newest), so next time's targets are in view.
-  const first = (recent.find((w) => owners.has(w.id)) || recent[0])?.id;
   // Edits made outside a session sit on their exercise's row above; the few with no row to sit on are listed after the sessions.
   const rows = recent.flatMap((w) => { const rt = owners.get(w.id), rw = raw.get(w.id); return rt && rw ? [{ routineId: rt.id, since: rw.start_time, templateIds: new Set(w.exercises.map((x) => x.templateId)) }] : []; });
   const strays = strayEdits(state.changes, rows, Date.now());
@@ -106,13 +104,13 @@ export function History({ ctx }: { ctx: Ctx }) {
           const hit = new Set(w.exercises.flatMap((x) => gainlingsFor(state.templates?.[x.templateId])));
           const worked = GAINLINGS.filter((g) => hit.has(g.id));
           return (
-            <details key={w.id} open={w.id === first || undefined} className="rounded-[18px] bg-white/45 dark:bg-white/10">
+            <details key={w.id} className="rounded-[18px] bg-white/45 dark:bg-white/10">
               <summary className="flex cursor-pointer items-center justify-between gap-2 p-3">
                 <span className="min-w-0">
                   <span className="block font-semibold">{w.title}</span>
                   <span className="muted block"><span className="font-num">{fmt.date(w.start)} · {fmt.min(w.minutes)} · {fmt.int(w.volume)} kg</span></span>
                 </span>
-                {plan && <span className="chip shrink-0">Next plan</span>}
+                {plan && <span className="chip shrink-0 dark:bg-white/10 dark:font-medium dark:text-ink/80">Next plan</span>}
                 {pbs > 0 && <span className="chip chip-lime inline-flex shrink-0 items-center gap-1"><Icon name="pbs" size={16} /><span className="font-num">{pbs}</span><span className="sr-only"> PB</span></span>}
               </summary>
               <div className="grid gap-2 border-t border-ink/10 p-3">

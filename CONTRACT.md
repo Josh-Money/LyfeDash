@@ -200,7 +200,7 @@ RoutinePlan = { routineId, workoutId, plans: Plan[] }   // one Plan per routine 
 4. The template has an unresolved prompt (`openPromptTemplateIds`) → `skip/open_prompt`.
 5. Range: take `E`'s working-type sets (from routine sets, by `type` only, since routine reps may be null). If none has a `rep_range` with both `start` and `end`, give `skip/no_range`. If some lack a full range or their ranges differ, give `skip/mixed_ranges`. `needsRange` is true for both cases, so the user always gets a setup or new-exercise prompt for them. A confirmed range is written to every working-type set. Otherwise `[start, end]` is the range.
 6. Stall: `stallCount(sessions, template, stallResetAt) >= 3` → `stall`, no targets, with `deload` from `deloadSets`.
-7. Take `P` = the working sets of the newest session, and `R` = the routine working-type sets. Match them by position; a missing `P[i]` counts as reps 0.
+7. Take `P` = the working sets of the newest session (`planRoutine` and `setupPlan` read only workouts whose `routine_id` is the routine's id, plus the workout being planned: the same lift in two routines progresses on its own), and `R` = the routine working-type sets. Match them by position; a missing `P[i]` counts as reps 0.
    - Each set has its own base weight: `base[i] = R[i].weight_kg ?? P[i].weight_kg`. Every later rule works per set.
    - Weighted, with any base null → `skip/no_weight`.
 8. **All at the top:** for every `i`, `P[i].reps >= end`. For weighted templates, `P[i].weight_kg` must also be at least `base[i]` (at most, for assisted), within ±0.01. Reps-only templates skip the weight check.
@@ -208,7 +208,11 @@ RoutinePlan = { routineId, workoutId, plans: Plan[] }   // one Plan per routine 
    - `jump == 0` → `at_top`: no targets. The UI suggests adding load or raising the range.
 9. **Otherwise** → `progress`.
    - Weights stay at base. The reps for each set are `clamp(P[i].reps, start, end)`.
-   - Then the set with the lowest raw (unclamped) `P[i].reps` (the first on a tie) gets `clamp(P[i].reps + 1, start, end)`.
+   - **A set done below the range** (`P[i]` present, `P[i].reps < start`) builds up from what was done, not from `start`:
+     - Up to `BELOW_CLOSE` (2) reps short: weight `base[i]`, reps `P[i].reps + 1`.
+     - Further short (weighted, not assisted, `jump != 0`): weight `dropFor(P[i].weight_kg, P[i].reps, start, |jump|)`, reps `start`. `dropFor` takes the Epley one-rep max `w × (1 + reps/30)`, the weight that predicts `start` reps from it, rounded down to a multiple of `|jump|`; if no lighter step above 0 fits, the set keeps `P[i].reps + 1` at `base[i]`. The summary adds `, set N <before> → <after> <unit>` per set that drops.
+     - When any set is below the range, that is the progression: no other set gets a rep.
+   - Otherwise the set with the lowest raw (unclamped) `P[i].reps` (the first on a tie) gets `clamp(P[i].reps + 1, start, end)`.
 
 **`deloadSets`:**
 - Weight `i` is `base[i] × 0.9`, rounded down to a multiple of `|jump|`. For assisted, it is `base × 1.1` rounded up.

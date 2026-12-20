@@ -316,7 +316,7 @@ const withT2 = (r: any, o: any = {}) => setup({
 }, { routine: r });
 
 Deno.test('setup writes starting targets from the last session', async () => {
-  const w = (id: string, day: number) => ({ hevy_user_id: 'u1', id, routine_id: 'R1', start_time: `2026-12-${day}T10:00:00Z`, data: { id, start_time: `2026-12-${day}T10:00:00Z`, exercises: [{ exercise_template_id: 'T1', sets: [{ index: 0, type: 'normal', weight_kg: 80, reps: 7 }] }] } });
+  const w = (id: string, day: number) => ({ hevy_user_id: 'u1', id, routine_id: 'R1', start_time: `2026-12-${day}T10:00:00Z`, data: { id, routine_id: 'R1', start_time: `2026-12-${day}T10:00:00Z`, exercises: [{ exercise_template_id: 'T1', sets: [{ index: 0, type: 'normal', weight_kg: 80, reps: 7 }] }] } });
   const { call, calls, tables } = await setup({ workouts: [w('w3', 12), w('w4', 13)] });
   assertEquals((await call('POST', '/routines/R1/setup', { enabled: true, ranges: { 0: { start: 6, end: 10 } } })).status, 200);
   const g = calls[0].groups[0];
@@ -326,7 +326,7 @@ Deno.test('setup writes starting targets from the last session', async () => {
 });
 
 Deno.test('setup opens a stall card for an exercise stalled 3+ sessions, and still writes its targets', async () => {
-  const w = (id: string, day: number) => ({ hevy_user_id: 'u1', id, routine_id: 'R1', start_time: `2026-12-${day}T10:00:00Z`, data: { id, start_time: `2026-12-${day}T10:00:00Z`, exercises: [{ exercise_template_id: 'T1', sets: [{ index: 0, type: 'normal', weight_kg: 80, reps: 7 }] }] } });
+  const w = (id: string, day: number) => ({ hevy_user_id: 'u1', id, routine_id: 'R1', start_time: `2026-12-${day}T10:00:00Z`, data: { id, routine_id: 'R1', start_time: `2026-12-${day}T10:00:00Z`, exercises: [{ exercise_template_id: 'T1', sets: [{ index: 0, type: 'normal', weight_kg: 80, reps: 7 }] }] } });
   const { call, calls, tables } = await setup({ workouts: [w('w3', 11), w('w4', 12), w('w5', 13), w('w6', 14)] });
   assertEquals((await call('POST', '/routines/R1/setup', { enabled: true, ranges: { 0: { start: 6, end: 10 } } })).status, 200);
   const stalls = (tables.prompts ?? []).filter((p: any) => p.kind === 'stall');
