@@ -12,7 +12,7 @@ export type Day = 'heavy' | 'light';
 export type Sets = { weight_kg: number | null; reps: number | null }[];
 export type Block = {
   lift: string; templateId: string; focus: Focus; heavyRoutineId: string; max: number; maxStart: number; week: number; misses: number;
-  goalKg: number | null; goalDate: string | null; layout: { max?: number; routines?: Record<string, Sets> }; enabled: boolean;
+  goalKg: number | null; goalDate: string | null; layout: { max?: number; routines?: Record<string, Sets>; maxes?: Record<string, number> }; enabled: boolean;
   lastHeavyStart?: string | null; // newest heavy session counted
 };
 type Write = typeof writeRoutine;
@@ -98,11 +98,13 @@ export async function writeWeek(d: Db, h: Hevy, uid: string, write: Write, b: Bl
 // Puts a routine's saved layout back, scaled to the current max, as one undoable change.
 export async function handBackRoutine(d: Db, h: Hevy, uid: string, write: Write, b: Block, title: string, routineId: string) {
   const saved = b.layout.routines?.[routineId];
-  if (!saved || !b.layout.max) return;
+  // The max this routine's layout was saved at: its own when added later (`maxes`), else the block's start.
+  const base = b.layout.maxes?.[routineId] ?? b.layout.max;
+  if (!saved || !base) return;
   await write(d, h, uid, routineId, (routine) => {
     const idx = (routine.exercises ?? []).findIndex((e: any) => e.exercise_template_id === b.templateId);
     if (idx < 0) return [];
-    const sets = handBack(saved, b.max, b.layout.max!);
+    const sets = handBack(saved, b.max, base);
     const changes = changesFromSets(routine, routine.exercises[idx].index ?? idx, b.templateId, sets);
     return changes.length ? [{ kind: KIND, summary: `${title} handed back: ${describe(sets)}`, changes: asChanges(changes) }] : [];
   });

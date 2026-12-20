@@ -424,7 +424,7 @@ Deno.test('compounds: first setup saves the layout, writes week 1, and State sho
   assertEquals(calls[0].groups[0].summary, 'Bench Press (Barbell) block wk 1: 1×5 @ 92.5 + 4×8 @ 80 kg');
   const row = tables.compounds[0];
   assertEquals([row.focus, row.heavy_routine_id, row.week, row.max_kg, row.enabled], ['very', 'R1', 1, 116.67, true]);
-  assertEquals(row.layout, { max: 116.67, routines: { R1: [{ weight_kg: 90, reps: 8 }], R2: [{ weight_kg: 60, reps: 10 }] } });
+  assertEquals(row.layout, { max: 116.67, routines: { R1: [{ weight_kg: 90, reps: 8 }], R2: [{ weight_kg: 60, reps: 10 }] }, maxes: { R1: 116.67, R2: 116.67 } });
   const c = (await r.json()).compounds[0];
   assertEquals([c.lift, c.title, c.week, c.lightRoutineIds, c.thisWeek.light.length, c.projection.reached], ['bench', 'Bench Press (Barbell)', 1, ['R2'], 3, false]);
   assertEquals(c.thisWeek.heavy[0], { weight_kg: 92.5, reps: 5 });
@@ -455,6 +455,19 @@ Deno.test('compounds: turning off hands each layout back scaled to the current m
   assertEquals(tables.compounds[0].enabled, false);
   assertEquals((await r.json()).compounds, []);
   assertEquals((await call('DELETE', '/compounds/bench')).status, 404);
+});
+
+Deno.test('compounds: a routine added after the max went up is handed back at its own sets, scaled once', async () => {
+  const row = { hevy_user_id: 'u1', lift: 'bench', template_id: 'T1', focus: 'slightly', heavy_routine_id: 'R1', max_kg: 120, max_start_kg: 100, week: 2, misses: 0, goal_kg: null, goal_date: null, enabled: true,
+    layout: { max: 100, routines: { R1: [{ weight_kg: 80, reps: 8 }] } } };
+  const { call, calls, tables } = await compounds({ row });
+  assertEquals((await call('PUT', '/compounds/bench', { templateId: 'T1', focus: 'very', heavyRoutineId: 'R1' })).status, 200);
+  assertEquals(tables.compounds[0].layout.maxes.R2, 120); // R2 saved as 60 x 10 at a 120 kg max
+  calls.length = 0;
+  assertEquals((await call('DELETE', '/compounds/bench')).status, 200);
+  const r2 = calls.find((c) => c.rid === 'R2');
+  assertEquals(sets(r2.groups[0]).at(-1), ['normal', 60, 10]); // not 72 (scaled again from the block's 100 kg start)
+  assertEquals(sets(calls.find((c) => c.rid === 'R1').groups[0]).at(-1), ['normal', 95, 8]); // R1 still scales from 100
 });
 
 Deno.test('compounds: bad input is a 400, no history is no_history, switching exercise needs turn-off', async () => {

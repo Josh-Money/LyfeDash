@@ -307,7 +307,7 @@ export function handBack(layout, max, maxAtSave)               // [{ weight_kg, 
 
 **Block** (one per user and lift): `{ lift, templateId, focus: 'very' | 'slightly' | 'inline', heavyRoutineId, max, maxStart, week: 1..4, misses: 0 | 1, goalKg, goalDate, layout, enabled }`.
 - `max` is the estimated one-rep max the week is built from. `maxStart` is its value at the start of the block.
-- `layout` is `{ max, routines: { [routineId]: [{ weight_kg, reps }] } }`: the lift's working sets in each routine the block writes, saved before the block first wrote there, with the `max` at that time.
+- `layout` is `{ max, routines: { [routineId]: [{ weight_kg, reps }] }, maxes: { [routineId]: number } }`: the lift's working sets in each routine the block writes, saved before the block first wrote there. `maxes` holds the block's max when each routine was saved (a routine added later, e.g. a light day after a focus change, has its own); hand-back scales from it, falling back to `max` for older rows.
 
 **Set-up values:**
 - A lift is a barbell exercise picked from the user's routines. One exercise per lift. `compoundCandidates` offers the barbell templates whose title contains the lift name; the exact `BARBELL` title is `prefill`.

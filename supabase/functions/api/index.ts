@@ -263,14 +263,16 @@ export function makeHandler(deps: Deps) {
     // Routines still holding block sets (saved in the layout) that the block no longer writes: hand them back.
     const dropped = Object.keys(b.layout.routines ?? {}).filter((id) => !after.includes(id));
     // Layout comes from the stored routines (before any write), so a failed write can be retried without saving block sets as the layout.
-    const lay = { ...b.layout, routines: { ...b.layout.routines } };
-    for (const id of after) if (!lay.routines![id]) lay.routines![id] = workingOf(routines.find((r) => r.id === id)?.data, b.templateId);
+    // Each routine added remembers the max it was saved at, so handing it back scales it once (not from the block's start max).
+    const lay = { ...b.layout, routines: { ...b.layout.routines }, maxes: { ...b.layout.maxes } };
+    for (const id of after) if (!lay.routines![id]) { lay.routines![id] = workingOf(routines.find((r) => r.id === id)?.data, b.templateId); lay.maxes![id] = b.max; }
     const saved = { ...b, layout: lay };
     ok(await d.from('compounds').upsert({ ...blockToRow(uid, saved, now()), ...(cur ? {} : { started_at: now().toISOString() }) }, { onConflict: 'hevy_user_id,lift' }));
     // Always run the writes: a retry after a failure picks up where it stopped, and a no-op change makes no PUT.
     for (const id of dropped) {
       await handBackRoutine(d, deps.hevy(uid), uid, deps.writeRoutine, saved, title, id);
       delete lay.routines![id];
+      delete lay.maxes![id];
       ok(await d.from('compounds').update({ layout: lay, updated_at: now().toISOString() }).eq('hevy_user_id', uid).eq('lift', lift));
     }
     for (const id of after) await writeWeek(d, deps.hevy(uid), uid, deps.writeRoutine, saved, title, id, id === heavy ? 'heavy' : 'light');
