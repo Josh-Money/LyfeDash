@@ -110,8 +110,8 @@ export function History({ ctx }: { ctx: Ctx }) {
             <div key={w.id} className="relative">
             <details className="rounded-[18px] bg-white/45 dark:bg-white/10">
               <summary className={'flex cursor-pointer flex-wrap items-center gap-2 p-3' + (routine ? ' min-[720px]:pr-32' : '')}>
-                <span className="min-w-0 basis-full min-[720px]:flex-1 min-[720px]:basis-0">
-                  <span className={'block font-semibold' + (routine ? ' pr-10 min-[720px]:pr-0' : '')}>{w.title}</span>
+                <span className={'min-w-0 basis-full min-[720px]:flex-1 min-[720px]:basis-0' + (routine ? ' pr-10 min-[720px]:pr-0' : '')}>
+                  <span className="block font-semibold">{w.title}</span>
                   <span className="muted block"><span className="font-num">{fmt.date(w.start)} · {fmt.min(w.minutes)} · {fmt.int(w.volume)} kg</span></span>
                 </span>
                 {plan && <span className="chip shrink-0 dark:bg-white/10 dark:font-medium dark:text-ink/80">Next plan</span>}
