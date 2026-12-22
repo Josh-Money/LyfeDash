@@ -2,6 +2,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Gainling } from '@/gainlings/Gainling';
 import { GAINLINGS } from '@/gainlings/rules';
+import { DaylightDial } from '@/components/ui/daylight-dial';
+import { useDark } from '@/lib/bg';
 import { HevyLogin } from './HevyLogin';
 import { onResize, reduced } from './OnboardingGrowth';
 
@@ -31,10 +33,13 @@ function Squad() {
   );
 }
 
-export function Welcome({ connectUrl, message }: { connectUrl: string; message?: string }) {
+export function Welcome({ connectUrl, message, setTheme }: { connectUrl: string; message?: string; setTheme: (t: 'light' | 'dark') => void }) {
+  const dark = useDark(); // what is showing: Connect opens light even when the saved theme is dark
   return (
     <main data-testid="connect" className="ob">
-      <p className="font-pixel flex items-center gap-2 text-xl leading-none"><Gainling type="back" form="buff" size={44} still />Muscle Mites</p>
+      <div className="font-pixel flex items-center gap-2 text-xl leading-none"><Gainling type="back" form="buff" size={44} still />Muscle Mites
+        <span className="ml-auto"><DaylightDial size={52} scene={false} value={dark ? 'dark' : 'light'} onChange={setTheme} label="Light theme" style={{ overflow: 'visible' }} /></span>
+      </div>
       <div className="flex flex-1 flex-col justify-center py-5">
         <h1 className="ob-hero">Lift heavier.<br />Raise a squad.</h1>
         <p className="ob-lead">Your next target, written into Hevy after every workout. Hit it and your Mites grow with you.</p>

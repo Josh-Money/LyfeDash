@@ -137,6 +137,12 @@ async function signedOut(page, problems) {
   const link = await page.evaluate(() => { const a = document.querySelector('[data-testid=connect-link]'); return a && { t: a.getAttribute('aria-label'), href: a.getAttribute('href') }; });
   if (!link || link.t !== 'Connect Hevy' || !/api\.lyfedash\.test\/oauth\/start/.test(link.href)) problems.push('Connect Hevy link missing or wrong: ' + JSON.stringify(link));
   if (await page.locator('[data-testid=home]').count()) problems.push('home mounts present while signed out');
+  // Connect opens off-white even for a dark system; its dial darkens it and saves the choice.
+  const dark = () => page.evaluate(() => [document.documentElement.classList.contains('dark'), localStorage.getItem('ld.theme')].join());
+  if ((await dark()) !== 'false,') problems.push('Connect did not open light: ' + await dark());
+  await page.locator('[data-testid=connect] [aria-label="Light theme"]').focus(); await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.documentElement.classList.contains('dark'), null, { timeout: 5000 }).catch(() => {}); // it switches partway through its turn
+  if ((await dark()) !== 'true,dark') problems.push('the dial did not switch Connect to dark: ' + await dark());
   const privacy = page.locator('[data-testid=connect] a', { hasText: 'Privacy policy' });
   if (!(await privacy.count())) return problems.push('no Privacy policy link under the connect button');
   await privacy.click();
@@ -244,7 +250,7 @@ const API = 'http://api.lyfedash.test';
 const withApi = (state, extra) => { const log = []; return { apiBase: API, session: true, api: fakeApi(state, log), ...extra, ctx: { s: state, log } }; };
 try {
   for (const [width, height] of [[320, 700], ...sizes]) await run('demo', { width, height, path: '/?demo' }, demo);
-  for (const [width, height] of sizes) await run('signed-out', { width, height, apiBase: API }, signedOut);
+  for (const [width, height] of sizes) await run('signed-out', { width, height, dark: true, apiBase: API }, signedOut);
   for (const [width, height] of sizes) {
     const o = withApi(firstRunState());
     await run('onboarding', { width, height, dark: true, ...o }, (p, pr) => onboarding(p, pr, o.ctx));

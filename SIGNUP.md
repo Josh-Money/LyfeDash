@@ -19,7 +19,7 @@ A guided flow takes over the screen until it is done. Steps, in order:
 
 Then Home.
 
-**Look (2026-12-22):** full screen on plain off-white in light colours, whatever background and theme the app is set to (`SignupBackdrop`). The app's own choice comes back afterwards. A four-part stepper runs across the top. A lime bar at the bottom holds Back and the way on, and is the floor the Mites stand on. No pills. There is no background picker here; it is in Settings. `npm run dev:signup` opens every screen on made-up data.
+**Look (2026-12-22):** full screen on plain off-white in light colours, whatever background and theme the app is set to (`SignupBackdrop`). The app's own choice comes back afterwards. Connect has the Daylight Dial: it opens light, and turning the dial darkens that screen and saves the app's theme; the later screens stay off-white. A four-part stepper runs across the top. A lime bar at the bottom holds Back and the way on, and is the floor the Mites stand on. No pills. There is no background picker here; it is in Settings. `npm run dev:signup` opens every screen on made-up data.
 
 ### 1. Connect
 

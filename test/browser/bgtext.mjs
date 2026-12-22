@@ -207,6 +207,9 @@ try {
     x = await open({ w, h, theme, apiBase: API });
     await x.page.goto(ORIGIN + '/');
     await wait(x.page, '[data-testid=connect]'); await scanAll(x, 'welcome');
+    await x.page.locator('[data-testid=connect] [aria-label="Light theme"]').focus(); await x.page.keyboard.press('Enter');
+    await x.page.waitForFunction(() => document.documentElement.classList.contains('dark')).catch(() => failures.push('the dial did not darken Connect'));
+    await scanAll(x, 'welcome, dial dark');
     await x.page.evaluate(() => { location.hash = '#/privacy'; });
     await wait(x.page, '[data-testid=privacy]'); await scanAll(x, 'privacy');
     await x.c.close();

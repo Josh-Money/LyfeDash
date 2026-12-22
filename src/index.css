@@ -161,7 +161,7 @@ dialog.evo { background: #14102b; color: #fff; border-color: rgba(255,255,255,.1
 .dark .hdr-counter:hover, .dark .hdr-counter:focus-visible, .dark .hdr-counter[aria-expanded="true"] { background: rgba(255,255,255,.1); }
 .hdr-counter:active { transform: translateY(1px); }
 
-/* Sign-up (Onboarding*.tsx): full screen, always light on off-white (SignupBackdrop), so no dark rules. No pills: big pixel type, square controls, and a lime
+/* Sign-up (Onboarding*.tsx): full screen on off-white (SignupBackdrop), always light except where Connect's dial darkens it. No pills: big pixel type, square controls, and a lime
    bottom bar that doubles as the floor. */
 .ob { --ob-x: clamp(1rem, 5vw, 5rem); position: relative; display: flex; min-height: 100dvh; flex-direction: column; padding: max(1rem, env(safe-area-inset-top)) var(--ob-x) 0; overflow: clip; color: var(--color-ink); }
 .ob-screen { display: flex; flex: 1; flex-direction: column; width: 100%; max-width: 76rem; margin: 0 auto; padding-top: clamp(.75rem, 5vh - 1rem, 3rem); }
@@ -175,7 +175,7 @@ dialog.evo { background: #14102b; color: #fff; border-color: rgba(255,255,255,.1
 .ob-steps .ob-done i { background: var(--color-ink); }
 .ob-steps [aria-current] { opacity: 1; font-weight: 700; }
 .ob-steps [aria-current] i { background: linear-gradient(#b8f06a, #b8f06a) no-repeat var(--color-ink); background-size: calc(100% - 4px) calc(100% - 4px); background-position: center; animation: ob-fill .5s steps(8, end); }
-.ob-foot { position: sticky; bottom: 0; z-index: 10; display: flex; align-items: center; gap: .75rem; margin: 0 calc(50% - 50vw); background: #b8f06a; box-shadow: inset 0 6px 0 #7fc42e; padding: 1.125rem max(var(--ob-x), calc(50vw - 38rem)) calc(.875rem + env(safe-area-inset-bottom)); }
+.ob-foot { position: sticky; bottom: 0; z-index: 10; display: flex; align-items: center; gap: .75rem; margin: 0 calc(50% - 50vw); background: #b8f06a; color: #14102b; box-shadow: inset 0 6px 0 #7fc42e; padding: 1.125rem max(var(--ob-x), calc(50vw - 38rem)) calc(.875rem + env(safe-area-inset-bottom)); }
 .ob-foot > .ml-auto { min-width: 0; flex: 0 1 auto; }
 .ob-foot > .ml-auto:only-child { flex: 1; justify-content: flex-end; }
 .ob-btn { min-height: 3.25rem; padding-inline: 1.5rem; font-size: 1.125rem; white-space: nowrap; }
