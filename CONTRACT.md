@@ -49,6 +49,7 @@ From `https://developers.hevy.com/openapi.json`, `/authentication` and `/rate-li
   - `pinned_notes` replaces all notes, and `[]` deletes them. `notes` is ignored when `pinned_notes` is sent.
   - The body has no `index`, `title` (of an exercise) or `id`.
   - **Unverified:** GET has no routine-level `notes`, but PUT accepts it. Whether leaving it out wipes routine notes is not known.
+  - **Links** (not documented by Hevy): `https://hevy.com/routine/<routine id>` opens the routine in the phone app (user checked, 2026-12-22). Hevy's website looks that path up by a short id the API does not return, so on a computer use `https://hevy.com/edit-routine/<routine id>` (signed in).
   - Single routines can come wrapped as `{ routine: R }` or `{ routine: [R] }`; `unwrap` in `routine_write.ts` accepts every form.
 - **Workout:** `{ id, title, routine_id | null, description, start_time, end_time, updated_at, created_at, exercises: [{ index, title, notes, exercise_template_id, superset_id, sets: [{ index, type, weight_kg, reps, distance_meters, duration_seconds, rpe, custom_metric }] }] }`.
 - **Events:** `GET /v1/workouts/events?since=<ISO>&page&pageSize`. Returns `{ page, page_count, events: [{type:'updated', workout} | {type:'deleted', id, deleted_at}] }`.

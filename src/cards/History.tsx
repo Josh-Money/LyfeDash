@@ -3,10 +3,11 @@ import { redo, undo } from '@/lib/data';
 import { fmt } from '@/lib/fmt';
 import { Gainling } from '@/gainlings/Gainling';
 import { GAINLINGS, gainlingsFor } from '@/gainlings/rules';
+import { HevyMark } from '@/components/HevyMark';
 import { Icon } from '@/components/Icons';
 import { weightText } from './next.logic';
 import { Summary } from './Changes';
-import { actionFor, changeFor, listed, planFor, strayEdits, planOwners, rangesOf, type PlanSet } from './history.logic';
+import { actionFor, changeFor, hevyRoutineUrl, listed, planFor, strayEdits, planOwners, rangesOf, type PlanSet } from './history.logic';
 import { errText, type Ctx } from './ctx';
 import type { Change } from '@/lib/types';
 
@@ -100,14 +101,16 @@ export function History({ ctx }: { ctx: Ctx }) {
         {recent.map((w) => {
           const rt = owners.get(w.id), rw = raw.get(w.id);
           const plan = rt && rw ? planFor(listed(rw.exercises), rt) : null;
-          const ranges = rangesOf(rw?.routine_id ? routineById.get(rw.routine_id) : undefined);
+          const routine = rw?.routine_id ? routineById.get(rw.routine_id) : undefined;
+          const ranges = rangesOf(routine);
           const pbs = w.exercises.filter((x) => x.pb).length;
           const hit = new Set(w.exercises.flatMap((x) => gainlingsFor(state.templates?.[x.templateId])));
           const worked = GAINLINGS.filter((g) => hit.has(g.id));
           return (
-            <details key={w.id} className="rounded-[18px] bg-white/45 dark:bg-white/10">
-              <summary className="flex cursor-pointer items-center justify-between gap-2 p-3">
-                <span className="min-w-0">
+            <div key={w.id} className="relative">
+            <details className="rounded-[18px] bg-white/45 dark:bg-white/10">
+              <summary className={'flex cursor-pointer flex-wrap items-center gap-2 p-3' + (routine ? ' min-[720px]:pr-32' : '')}>
+                <span className={'min-w-0 basis-full min-[720px]:flex-1 min-[720px]:basis-0' + (routine ? ' pr-10 min-[720px]:pr-0' : '')}>
                   <span className="block font-semibold">{w.title}</span>
                   <span className="muted block"><span className="font-num">{fmt.date(w.start)} · {fmt.min(w.minutes)} · {fmt.int(w.volume)} kg</span></span>
                 </span>
@@ -137,6 +140,12 @@ export function History({ ctx }: { ctx: Ctx }) {
                 ))}
               </div>
             </details>
+            {/* Beside the summary, not in it: a link inside a summary is hidden from some screen readers. */}
+            {routine && <a href={hevyRoutineUrl(routine.id, matchMedia('(pointer: coarse)').matches)} target="_blank" rel="noopener noreferrer" aria-label={'Open ' + routine.title + ' in Hevy'} title={'Open ' + routine.title + ' in Hevy'} data-testid="open-hevy"
+              className="absolute top-1 right-1 inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-[14px] text-sm font-semibold text-ink transition-colors hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-ink min-[720px]:top-3 min-[720px]:right-2 min-[720px]:px-2 dark:hover:bg-white/10">
+              <span className="hidden min-[720px]:inline">Open in</span><HevyMark className="h-5 w-auto" />
+            </a>}
+            </div>
           );
         })}
       </div>
