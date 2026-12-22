@@ -29,7 +29,7 @@ for (const p of text) {
   must(!/"exercise_template_id"\s*:\s*"[0-9A-F]{8}"/.test(readFileSync(p, 'utf8')), `raw Hevy workout data appears to be embedded in ${rel(p)}`);
 }
 
-// Hosts: the font CDN (and the live API when LD_API_BASE is set) are the only places the site may call; the rest are URLs in library comments. hevy.com is the Train popup's link out to Hevy (a link the user taps, never fetched).
+// Hosts: the font CDN (and the live API when LD_API_BASE is set) are the only places the site may call; the rest are URLs in library comments. hevy.com is the Lifts page's link out to Hevy (a link the user taps, never fetched).
 const allowed = new Set(['fonts.googleapis.com', 'fonts.gstatic.com', 'www.w3.org', 'reactjs.org', 'react.dev', 'tailwindcss.com', 'developers.hevy.com', 'hevy.com']);
 // developers.hevy.com: Hevy's official "Works with Hevy" badges, loaded as images.
 if (process.env.LD_API_BASE) allowed.add(new URL(process.env.LD_API_BASE).host);

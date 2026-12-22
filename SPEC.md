@@ -104,12 +104,11 @@ A separate rule for squat, bench and deadlift (barbell exercises picked from the
 - **Mood:** **recovering** for 48 hours after its muscle was trained, **weak** after 7 days without training (the neglect signal, with a jokey line), otherwise ready.
 - **Gains** are the currency, earned from workouts, PBs, goal weeks and milestones. They buy accessories and Mite backgrounds.
 - **Weekly goal:** 2–7 sessions, Monday to Sunday.
-- **Detail view (tap a Mite):** level, XP, sets this week compared with last week, and top lifts for its muscle group.
 
 ## Pages
 - **Home:** this week's session count, then one big door each to Squad, Lifts, Compounds and PBs.
 - **Squad:** the six Mites with level and mood, the weekly goal, milestones, shop and wardrobe.
-- **Lifts:** recent sessions, set by set, with next time's targets beside the newest one and an undo for each routine write.
+- **Lifts:** recent sessions, set by set, with next time's targets beside the newest one and an undo for each routine write. A button on each session opens its routine in Hevy.
 - **Compounds:** the training blocks above.
 - **PBs:** best lifts per Mite. The headline is the heaviest weight, or most reps for bodyweight moves; e1RM (Epley) and best-set volume are secondary. Warm-ups are excluded.
 - **Settings:** sync, background, animation, routines and rep ranges, account.

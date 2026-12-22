@@ -4,6 +4,13 @@ import type { Change, HevyExercise, HevySet, HevyWorkout, Routine } from '@/lib/
 export type Delta = -1 | 0 | 1;
 export interface PlanSet { type: string; weight_kg: number | null; reps: number | null; dw: Delta; dr: Delta }
 
+/**
+ * Where "Open in Hevy" goes. Phones and tablets: the link the Hevy app opens. Computers: Hevy's website, which only finds a
+ * routine by its API id on the edit page. Demo ids aren't real, so they open the routine list.
+ */
+export const hevyRoutineUrl = (id: string, touch: boolean) =>
+  'https://hevy.com/' + (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? (touch ? 'routine/' : 'edit-routine/') + id : 'routines');
+
 const working = (s: HevySet) => !!s && s.type !== 'warmup';
 /** Exercises with at least one working set: the ones the Lifts page lists (same rule as the model). */
 export const listed = <E extends Pick<HevyExercise, 'sets'>>(ex: E[] | undefined) => (ex || []).filter((e) => (e.sets || []).some(working));

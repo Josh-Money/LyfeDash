@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { actionFor, changeFor, listed, planFor, planOwners, rangesOf } from '../src/cards/history.logic.ts';
+import { actionFor, changeFor, hevyRoutineUrl, listed, planFor, planOwners, rangesOf } from '../src/cards/history.logic.ts';
 
 const set = (w, r, type = 'normal') => ({ type, weight_kg: w, reps: r });
 const ex = (t, sets) => ({ exercise_template_id: t, title: t, sets });
@@ -82,4 +82,11 @@ test('changeFor with a plan also picks edits made outside a session to that rout
   assert.equal(changeFor(list, 'w1', 'bench', plan).id, 'loose');
   assert.equal(changeFor(list, 'w1', 'bench').id, 'session');
   assert.equal(changeFor([list[2]], 'w1', 'bench', plan), undefined);
+});
+
+test('hevyRoutineUrl: the app link on touch, the edit page on a computer, the routine list for a demo id', () => {
+  const id = 'b459cba5-cd6d-463c-abd6-54f8eafcadcb';
+  assert.equal(hevyRoutineUrl(id, true), 'https://hevy.com/routine/' + id);
+  assert.equal(hevyRoutineUrl(id, false), 'https://hevy.com/edit-routine/' + id);
+  assert.equal(hevyRoutineUrl('demo-r-push', true), 'https://hevy.com/routines');
 });
