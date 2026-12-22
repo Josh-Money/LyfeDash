@@ -49,14 +49,14 @@ function GainsInfo({ g, onClose }: { g: NonNullable<Props['gains']>; onClose: ()
 export function Header({ message, demo, demoBadge = demo, connectUrl, gains, streak, theme, setTheme, bell, menu, homeButton, settings }: Props) {
   const [pop, setPop] = useState<'gains' | null>(null);
   const close = useCallback(() => setPop(null), []);
-  // Small phones have no room for the Home button and the streak, which Home shows anyway.
-  const streakFit = !homeButton ? '' : demo ? ' max-[480px]:hidden' : ' max-[340px]:hidden';
+  // Small phones have no room for the Home button and everything else: the streak, and in the demo's tightest case the Hevy button, wait on Home.
+  const streakFit = !homeButton ? '' : demo ? ' max-[480px]:hidden' : ' max-[359px]:hidden';
   return (
     <header className="mx-auto w-full max-w-6xl px-3 py-3 min-[401px]:px-4">
       <div className="flex items-center gap-1 min-[401px]:gap-3">
         {menu ?? <Gainling type="back" form="buff" size={44} className={demo ? "max-[400px]:hidden" : undefined} />}
         <h1 className="sr-only">Muscle Mites</h1>
-        {demo && <><span className="max-[400px]:hidden"><HevyLogin href={connectUrl} size="sm" testId="demo-login" /></span><span className="flex min-w-0 shrink min-[401px]:hidden"><HevyLogin href={connectUrl} size="xs" fit /></span></>}
+        {demo && <><span className="max-[401px]:hidden"><HevyLogin href={connectUrl} size="sm" testId="demo-login" /></span><span className={'flex min-w-0 shrink min-[401px]:hidden' + (homeButton ? ' max-[340px]:hidden' : '')}><HevyLogin href={connectUrl} size="xs" fit /></span></>}
         <div className="relative ml-auto flex items-center gap-0.5 min-[401px]:gap-2">
           {streak != null && (
             <span data-testid="streak-pill" data-bg-text role="img" className={'flex h-[38px] items-center gap-1 px-1.5' + streakFit} aria-label={streak.weeks === 1 ? 'Streak: 1 week' : 'Streak: ' + streak.weeks + ' weeks in a row'} title="Weekly goal streak">
