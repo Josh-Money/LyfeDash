@@ -28,8 +28,8 @@ const browser = await chromium.launch({ ...(process.env.LD_BROWSER_CHANNEL ? { c
 const failures = [];
 const sizes = [[360, 800], [1280, 900]];
 
-async function run(name, { width, height, path = '/', apiBase, session, api, reduce = false }, check) {
-  const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: reduce ? 'reduce' : 'no-preference' });
+async function run(name, { width, height, path = '/', apiBase, session, api, reduce = false, dark = false }, check) {
+  const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: dark ? 'dark' : 'light', reducedMotion: reduce ? 'reduce' : 'no-preference' });
   const page = await ctx.newPage();
   const problems = [];
   page.on('pageerror', (e) => problems.push('page error: ' + e.message));
@@ -137,6 +137,12 @@ async function signedOut(page, problems) {
   const link = await page.evaluate(() => { const a = document.querySelector('[data-testid=connect-link]'); return a && { t: a.getAttribute('aria-label'), href: a.getAttribute('href') }; });
   if (!link || link.t !== 'Connect Hevy' || !/api\.lyfedash\.test\/oauth\/start/.test(link.href)) problems.push('Connect Hevy link missing or wrong: ' + JSON.stringify(link));
   if (await page.locator('[data-testid=home]').count()) problems.push('home mounts present while signed out');
+  // Connect opens off-white even for a dark system; its dial darkens it and saves the choice.
+  const dark = () => page.evaluate(() => [document.documentElement.classList.contains('dark'), localStorage.getItem('ld.theme')].join());
+  if ((await dark()) !== 'false,') problems.push('Connect did not open light: ' + await dark());
+  await page.locator('[data-testid=connect] [aria-label="Light theme"]').focus(); await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.documentElement.classList.contains('dark'), null, { timeout: 5000 }).catch(() => {}); // it switches partway through its turn
+  if ((await dark()) !== 'true,dark') problems.push('the dial did not switch Connect to dark: ' + await dark());
   const privacy = page.locator('[data-testid=connect] a', { hasText: 'Privacy policy' });
   if (!(await privacy.count())) return problems.push('no Privacy policy link under the connect button');
   await privacy.click();
@@ -177,20 +183,19 @@ async function onboarding(page, problems, { s, log }) {
   if (await page.locator('[data-testid^=nav-]').count()) problems.push('bottom nav shown during onboarding');
   s.sync = { ...s.sync, firstSyncAt: '2026-12-01T00:00:00Z', running: false, progress: null };
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
-  await page.waitForSelector('[data-testid=world-step]', { timeout: 5000 }).catch(() => problems.push('Skip did not open the world step'));
-  await page.getByRole('radio', { name: 'Lilac' }).click();
-  if ((await page.locator('[data-testid=backdrop]').getAttribute('data-bg')) !== 'lilac') problems.push('picking Lilac did not change the backdrop');
+  await page.waitForSelector('[data-testid=goal-n]', { timeout: 5000 }).catch(() => problems.push('Skip did not open the goal'));
+  // Sign-up is always off-white and light, whatever the app is set to (this run asks for dark).
+  const look = await page.evaluate(() => [document.querySelector('[data-testid=backdrop]').dataset.bg, document.documentElement.classList.contains('dark')]);
+  if (look[0] !== 'offwhite' || look[1]) problems.push('sign-up is not plain off-white: ' + look);
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.waitForSelector('[data-step=grow]', { timeout: 5000 }).catch(() => problems.push('Back on the goal step did not open step 1'));
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await page.waitForSelector('[data-testid=world-step]', { timeout: 5000 }).catch(() => problems.push('Continue after Back did not reopen the world step'));
-  await page.getByRole('button', { name: 'Next' }).click();
-  await page.waitForSelector('[data-testid=goal-n]', { timeout: 5000 }).catch(() => problems.push('world Next did not show the goal'));
+  await page.waitForSelector('[data-testid=goal-n]', { timeout: 5000 }).catch(() => problems.push('Continue after Back did not reopen the goal'));
   if ((await page.locator('[data-testid=goal-n]').innerText()) !== '4') problems.push('goal not pre-filled with the suggested 4');
   await page.getByRole('button', { name: 'Raise weekly goal' }).click();
   await page.getByRole('button', { name: 'Next' }).click();
-  await page.waitForSelector('[data-step=routines]', { timeout: 5000 }).catch(() => problems.push('goal Next did not open routines'));
-  await page.getByRole('button', { name: 'Got it' }).click();
+  await page.waitForSelector('[data-screen=explain]', { timeout: 5000 }).catch(() => problems.push('goal Next did not open the overload screen'));
+  await page.getByRole('button', { name: 'Choose routines' }).click();
   const g = log.find((c) => c.key === 'PUT /api/goal');
   if (!g || g.body.goal !== 5 || g.body.immediate !== true) problems.push('goal not saved as immediate 5: ' + JSON.stringify(g));
   if (!/1 of 2/.test(await text(page))) problems.push('routine progress "1 of 2" missing');
@@ -199,19 +204,32 @@ async function onboarding(page, problems, { s, log }) {
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.waitForFunction(() => /1 of 2/.test(document.body.innerText), null, { timeout: 3000 }).catch(() => problems.push('Back did not return to 1 of 2'));
   await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await page.waitForSelector('[data-step=goal]', { timeout: 5000 }).catch(() => problems.push('Back from the first routine did not open the goal step'));
+  await page.waitForSelector('[data-screen=explain]', { timeout: 5000 }).catch(() => problems.push('Back from the first routine did not open the overload screen'));
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.waitForSelector('[data-step=goal]', { timeout: 5000 }).catch(() => problems.push('Back from the overload screen did not open the goal step'));
   if ((await page.locator('[data-testid=goal-n]').innerText()) !== '5') problems.push('goal step forgot the chosen 5');
   await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Choose routines' }).click();
   await page.waitForFunction(() => /1 of 2/.test(document.body.innerText), null, { timeout: 5000 }).catch(() => problems.push('Next after Back did not reopen routines at 1 of 2'));
   await page.getByRole('button', { name: 'Not this one' }).click();
   await page.waitForFunction(() => /2 of 2/.test(document.body.innerText), null, { timeout: 3000 }).catch(() => problems.push('Not this one did not move to 2 of 2 (second pass)'));
+  // Drag the top of the first rep range along; what it shows is what gets saved.
+  const range = page.locator('.ob-range').first(), shown = page.locator('[data-testid=reps]').first(), was = +(await shown.innerText()).split('–')[1];
+  await range.scrollIntoViewIfNeeded();
+  const b = await range.boundingBox(), px = (n) => b.x + 24 + (n - 1) / 19 * (b.width - 48) + 12, y = b.y + b.height / 2;
+  await page.mouse.move(px(was), y); await page.mouse.down(); await page.mouse.move(px(was + 2), y, { steps: 6 }); await page.mouse.up();
+  const top = +(await shown.innerText()).split('–')[1];
+  if (top <= was) problems.push('dragging the handle did not raise the rep range');
+  await page.getByRole('slider', { name: /^Lowest reps/ }).first().press('ArrowRight');
   await page.getByRole('button', { name: 'Turn on' }).click();
   await page.waitForSelector('[data-testid=home]', { timeout: 5000 }).catch(() => problems.push('flow did not end on Home'));
   if (!log.some((c) => c.key === 'POST /api/onboarding' && c.body.done)) problems.push('finish was not sent');
   // Signed in: the header has a Settings shortcut and no Hevy connect badge (demo shows the badge instead).
   if (!(await page.locator('[data-testid=header-settings]').count())) problems.push('no Settings button in the signed-in header');
   if (await page.locator('[data-testid=demo-login]').count()) problems.push('Hevy badge shown in the signed-in header');
-  if (log.filter((c) => /\/setup$/.test(c.key)).length !== 1) problems.push('only the routine turned on should be written');
+  const setups = log.filter((c) => /\/setup$/.test(c.key));
+  if (setups.length !== 1) problems.push('only the routine turned on should be written');
+  else if (Object.values(setups[0].body.ranges)[0]?.end !== top) problems.push('the raised rep range was not saved: ' + JSON.stringify(setups[0].body));
 }
 
 async function onboardingFailed(page, problems) {
@@ -225,17 +243,17 @@ async function onboardingFailed(page, problems) {
 async function onboardingReduced(page, problems) {
   await page.waitForSelector('[data-testid=parade-end]', { timeout: 10000 }).catch(() => problems.push('reduced motion: parade should show at once'));
   const t = await text(page);
-  if (!/Your turn\./.test(t) || !/Dedication truly paid off/.test(t)) problems.push('reduced motion: parade lines missing');
+  if (!/Your turn/.test(t) || !/Dedication truly paid off/.test(t)) problems.push('reduced motion: parade lines missing');
 }
 
 const API = 'http://api.lyfedash.test';
 const withApi = (state, extra) => { const log = []; return { apiBase: API, session: true, api: fakeApi(state, log), ...extra, ctx: { s: state, log } }; };
 try {
   for (const [width, height] of [[320, 700], ...sizes]) await run('demo', { width, height, path: '/?demo' }, demo);
-  for (const [width, height] of sizes) await run('signed-out', { width, height, apiBase: API }, signedOut);
+  for (const [width, height] of sizes) await run('signed-out', { width, height, dark: true, apiBase: API }, signedOut);
   for (const [width, height] of sizes) {
     const o = withApi(firstRunState());
-    await run('onboarding', { width, height, ...o }, (p, pr) => onboarding(p, pr, o.ctx));
+    await run('onboarding', { width, height, dark: true, ...o }, (p, pr) => onboarding(p, pr, o.ctx));
   }
   const failed = withApi(firstRunState({ running: false, progress: null }));
   await run('onboarding-failed', { width: 360, height: 800, ...failed }, onboardingFailed);

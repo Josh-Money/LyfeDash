@@ -207,23 +207,24 @@ try {
     x = await open({ w, h, theme, apiBase: API });
     await x.page.goto(ORIGIN + '/');
     await wait(x.page, '[data-testid=connect]'); await scanAll(x, 'welcome');
+    await x.page.locator('[data-testid=connect] [aria-label="Light theme"]').focus(); await x.page.keyboard.press('Enter');
+    await x.page.waitForFunction(() => document.documentElement.classList.contains('dark')).catch(() => failures.push('the dial did not darken Connect'));
+    await scanAll(x, 'welcome, dial dark');
     await x.page.evaluate(() => { location.hash = '#/privacy'; });
     await wait(x.page, '[data-testid=privacy]'); await scanAll(x, 'privacy');
     await x.c.close();
 
-    // Sign-up steps (the flow behind ?preview is the same Onboarding component): reading history, pick your world, goal, routines.
+    // Sign-up steps (the flow behind ?preview is the same Onboarding component): reading history, goal, overload, routines.
     const s = firstRunState();
     x = await open({ w, h, theme, apiBase: API, api: fakeApi(s), session: true, reduce: true });
     await x.page.goto(ORIGIN + '/');
     await wait(x.page, '[data-testid=parade-end]'); await scanAll(x, 'signup: how they grow');
     s.sync = { ...s.sync, firstSyncAt: '2026-12-01T00:00:00Z', running: false, progress: null };
     await x.page.getByRole('button', { name: 'Skip', exact: true }).click();
-    await wait(x.page, '[data-testid=world-step]'); await scanAll(x, 'signup: pick your world');
-    await x.page.getByRole('button', { name: 'Next' }).click();
     await wait(x.page, '[data-testid=goal-n]'); await scanAll(x, 'signup: goal');
     await x.page.getByRole('button', { name: 'Next' }).click();
-    await wait(x.page, '[data-step=routines]'); await scanAll(x, 'signup: explainer');
-    await x.page.getByRole('button', { name: 'Got it' }).click();
+    await wait(x.page, '[data-screen=explain]'); await scanAll(x, 'signup: overload');
+    await x.page.getByRole('button', { name: 'Choose routines' }).click();
     await x.page.waitForFunction(() => /1 of 2/.test(document.body.innerText), null, { timeout: 5000 }).catch(() => failures.push('routine step did not open'));
     await scanAll(x, 'signup: routine');
     await x.c.close();

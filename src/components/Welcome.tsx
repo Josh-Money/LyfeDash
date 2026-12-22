@@ -1,24 +1,53 @@
+// The Connect screen, sign-up's first: full screen on off-white, with the whole squad on the lime floor.
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Gainling } from '@/gainlings/Gainling';
-import { HevyLogin } from './HevyLogin';
 import { GAINLINGS } from '@/gainlings/rules';
-import { useMin } from '@/lib/useMin';
+import { DaylightDial } from '@/components/ui/daylight-dial';
+import { useDark } from '@/lib/bg';
+import { HevyLogin } from './HevyLogin';
+import { onResize, reduced } from './OnboardingGrowth';
 
-export function Welcome({ connectUrl, message }: { connectUrl: string; message?: string }) {
-  const wide = useMin(720);
+const N = GAINLINGS.length;
+
+// One wave, left to right: each Mite goes from scrawny to swole. On phones the row is wider than the screen, so the squad then walks past
+// in a loop (drawn twice, so there is never a gap). A tap stops it. Reduced motion: all six stand still, small enough to fit.
+function Squad() {
+  const [still] = useState(reduced), [up, setUp] = useState(still ? N : 0), [paused, setPaused] = useState(false);
+  useSyncExternalStore(onResize, () => innerWidth + 'x' + innerHeight); // re-render on resize
+  useEffect(() => {
+    if (up >= N) return;
+    const t = setTimeout(() => setUp(up + 1), up ? 260 : 1100);
+    return () => clearTimeout(t);
+  }, [up]);
+  const wide = innerWidth >= 900, walk = !wide && !still;
+  const size = Math.round(wide ? Math.min(innerWidth / 6.4, innerHeight * 0.36) : still ? innerWidth / 6.2 : Math.min(innerWidth / 2.2, innerHeight * 0.25));
   return (
-    <main data-testid="connect" className="mx-auto flex max-w-2xl flex-col items-center gap-5 px-4 py-10 text-center">
-      <h2 data-bg-text className="font-pixel text-4xl font-normal leading-tight sm:text-5xl">Lift heavier. Raise a squad.</h2>
-      <p data-bg-text className="font-pixel text-xl sm:text-2xl">Gamified progressive overloader</p>
-      <div className="glass flex w-full justify-center gap-1 rounded-[30px] px-2 pt-3 sm:gap-3" aria-hidden="true">
-        {GAINLINGS.map((g, i) => <span key={g.id} className="hop" style={{ animationDelay: i * 0.15 + 's' }}><Gainling type={g.id} form="buff" size={wide ? 80 : 48} /></span>)}
+    <div className="ob-squad" aria-hidden="true" onClick={() => setPaused(!paused)}>
+      <div className={walk ? 'ob-walk' : ''} style={{ marginBottom: -size * 2 / 64, animationPlayState: up < N || paused ? 'paused' : 'running' }}>{/* the sprites' two empty rows under the feet */}
+        {(walk ? [...GAINLINGS, ...GAINLINGS] : GAINLINGS).map((g, n) => {
+          const grown = n % N < up;
+          return <span key={n + (grown ? 'g' : 's')} className={grown && !still ? 'evo-pop' : ''}><Gainling type={g.id} form={grown ? 'swole' : 'scrawny'} size={size} stripes={0} /></span>;
+        })}
       </div>
-      <HevyLogin href={connectUrl} size="xl" testId="connect-link" />
-      <div className="glass grid max-w-md justify-items-center gap-3 rounded-[24px] px-5 py-4">
-        <p className="text-sm">By connecting you agree to our <a href="#/privacy" className="underline">Privacy policy</a>.</p>
-        <a href="?demo" className="font-semibold underline">Look around first</a>
-        <p className="text-sm">We read your workouts and update your routines. Nothing else. Disconnect any time in Settings.</p>
+    </div>
+  );
+}
+
+export function Welcome({ connectUrl, message, setTheme }: { connectUrl: string; message?: string; setTheme: (t: 'light' | 'dark') => void }) {
+  const dark = useDark(); // what is showing: Connect opens light even when the saved theme is dark
+  return (
+    <main data-testid="connect" className="ob">
+      <div className="font-pixel flex items-center gap-2 text-xl leading-none"><Gainling type="back" form="buff" size={44} still />Muscle Mites
+        <span className="ml-auto"><DaylightDial size={52} scene={false} value={dark ? 'dark' : 'light'} onChange={setTheme} label="Light theme" style={{ overflow: 'visible' }} /></span>
       </div>
-      {message && <p data-bg-text role="alert" className="err">{message}</p>}
+      <div className="flex flex-1 flex-col justify-center py-5">
+        <h1 className="ob-hero">Lift heavier.<br />Raise a squad.</h1>
+        <p className="ob-lead">Your next target, written into Hevy after every workout. Hit it and your Mites grow with you.</p>
+        <div className="mt-6 flex flex-wrap items-center gap-x-7 gap-y-2"><HevyLogin href={connectUrl} size="xl" testId="connect-link" /><a href="?demo" className="ob-link">Look around first</a></div>
+        {message && <p role="alert" className="ob-err mt-3 self-start">{message}</p>}
+      </div>
+      <Squad />
+      <footer className="ob-foot text-[.8125rem] leading-snug"><p className="max-w-3xl">We read your workouts and update your routines. Nothing else. By connecting you agree to our <a href="#/privacy" className="underline">Privacy policy</a>.</p></footer>
     </main>
   );
 }

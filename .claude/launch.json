@@ -12,6 +12,12 @@
       "runtimeExecutable": "npx",
       "runtimeArgs": ["vite", "--port", "5173", "--strictPort"],
       "port": 5173
+    },
+    {
+      "name": "signup",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["vite", "--mode", "signup", "--port", "5174", "--strictPort"],
+      "port": 5174
     }
   ]
 }

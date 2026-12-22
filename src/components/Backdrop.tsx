@@ -1,5 +1,5 @@
 // The fixed app background (RESTYLE.md): a CSS sky plus one crisp pixel-art SVG, regenerated for the viewport at a fixed cell size.
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { artFor, CELL, DITHER, THUMB } from '@/components/bgArt';
 import { useBackground, useDark, type BgId } from '@/lib/bg';
 
@@ -62,6 +62,18 @@ function useKeepOut() {
     return () => { cancelAnimationFrame(t); mo.disconnect(); removeEventListener('hashchange', on); removeEventListener('resize', on); };
   }, []);
   return keep;
+}
+
+/** Sign-up's backdrop: always opens plain off-white in light colours, whatever background and theme the app is set to (both come back
+ *  after). Only Connect's dial can darken it, to the off-white background's own night colour. */
+export function SignupBackdrop() {
+  useLayoutEffect(() => {
+    const c = document.documentElement.classList, was = c.contains('dark');
+    c.remove('dark');
+    return () => { const saved = localStorage.getItem('ld.theme'); c.toggle('dark', saved ? saved === 'dark' : was); }; // the dial may have changed it
+  }, []);
+  const dark = useDark();
+  return <div aria-hidden="true" data-testid="backdrop" data-bg="offwhite" className="pointer-events-none fixed inset-0 -z-10"><BgArt id="offwhite" dark={dark} cols={1} rows={1} /></div>;
 }
 
 export function Backdrop() {

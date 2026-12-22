@@ -19,8 +19,20 @@ const devSeed = (): Plugin => ({
   },
 });
 
+// `npm run dev:signup` (--mode signup): the root address opens the sign-up workbench instead of the app.
+const signupPage = (): Plugin => ({
+  name: 'ld-signup-page',
+  apply: (_config, env) => env.command === 'serve' && env.mode === 'signup',
+  configureServer(server) {
+    server.middlewares.use((req, _res, next) => {
+      if (req.url === '/' || req.url?.startsWith('/?')) req.url = '/dev/signup.html';
+      next();
+    });
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), devSeed()],
+  plugins: [react(), tailwindcss(), devSeed(), signupPage()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // Empty API base = demo mode (reads seed.json).
   define: { __API_BASE__: JSON.stringify(process.env.LD_API_BASE || '') },

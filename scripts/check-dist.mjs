@@ -37,14 +37,15 @@ const hosts = new Set();
 for (const p of text) for (const m of readFileSync(p, 'utf8').matchAll(/https?:\/\/([a-z0-9.-]+)/gi)) hosts.add(m[1].toLowerCase());
 for (const h of hosts) must(allowed.has(h), `unexpected external host in dist: ${h}`);
 
-// Size budget: total JS + CSS under 510 KB raw (React and ReactDOM are ~190 KB of it; ~135 KB gzipped today).
+// Size budget: total JS + CSS under 525 KB raw (React and ReactDOM are ~190 KB of it; ~135 KB gzipped today).
 // 450 -> 475 with the goal/evolution pop-ups and XP explainer (+~10 KB raw, ~3 KB gzipped).
 // 475 -> 485 with the side menu and Home's three doors (+~10 KB raw).
 // 485 -> 500 with the Compounds page and setup form (+~11 KB raw).
 // 500 -> 510 with page titles + icons and the Compounds door on Home (+~4 KB raw).
+// 510 -> 525 with the full-screen animated sign-up (+~12 KB raw).
 const assets = all.filter((p) => /\.(js|css)$/.test(p));
 const kb = assets.reduce((n, p) => n + statSync(p).size, 0) / 1024;
-must(kb < 510, `JS + CSS is ${kb.toFixed(0)} KB; budget is 510 KB`);
+must(kb < 525, `JS + CSS is ${kb.toFixed(0)} KB; budget is 525 KB`);
 
 if (problems.length) {
   console.error(problems.map((p) => '✗ ' + p).join('\n'));

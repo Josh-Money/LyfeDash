@@ -11,18 +11,21 @@ Agreed 2026-12-17 (grilling session). Builds on the Hevy Labs decisions; replace
 
 A guided flow takes over the screen until it is done. Steps, in order:
 
-1. **Connect** — the current welcome screen.
-2. **How they grow** — evolution parade while the first sync runs.
-3. **Pick your world** — choose the app background (see RESTYLE.md). Client-only like the explainer: it shows once, on the weekly-goal step before the goal itself, and is not a saved step. Back goes to How they grow; Next shows the goal. The choice is stored in `localStorage` `ld.bg` and is also in Settings.
-4. **Weekly goal** — how many sessions a week.
+1. **Connect** — the welcome screen.
+2. **Growth** — one Mite evolves while the first sync runs.
+3. **Goal** — how many sessions a week.
+4. **Overload** — how the next target gets into Hevy. Client-only: it opens the server's `routines` step.
 5. **Routines** — switch routines on, one at a time.
 
 Then Home.
 
+**Look (2026-12-22):** full screen on plain off-white in light colours, whatever background and theme the app is set to (`SignupBackdrop`). The app's own choice comes back afterwards. Connect has the Daylight Dial: it opens light, and turning the dial darkens that screen and saves the app's theme; the later screens stay off-white. A four-part stepper runs across the top. A lime bar at the bottom holds Back and the way on, and is the floor the Mites stand on. No pills. There is no background picker here; it is in Settings. `npm run dev:signup` opens every screen on made-up data.
+
 ### 1. Connect
 
-- Keep the current welcome screen and Hevy badge.
-- Under the button: "By connecting you agree to our Privacy policy." The link goes to `/privacy`. No checkbox.
+- "Lift heavier. Raise a squad." with the Hevy badge as the connect button and "Look around first" (the demo) beside it.
+- All six Mites stand on the lime bar and grow from scrawny to swole one by one. On phones they are one row wider than the screen that walks past; a tap stops it.
+- In the lime bar: "By connecting you agree to our Privacy policy." The link goes to `/privacy`. No checkbox.
 - Add a short plain-English `/privacy` page covering:
   - what is stored: workouts, routines, tokens;
   - why it is stored;
@@ -30,34 +33,40 @@ Then Home.
   - how to delete it: Settings, then Delete account.
 - No terms page for now.
 
-### 2. How they grow
+### 2. Growth
 
 No XP replay: everyone starts at level 1 (see Progression). History is still read for PBs, starting targets and rep ranges.
 
-- **While the first sync runs:** a live counter: "Reading your history… 240 of 812 workouts".
+- **While the first sync runs:** a live counter in the bottom bar: "Reading your history… 240 of 812 workouts".
   - The total comes from Hevy's workout count.
-  - The sync writes `done`/`total` progress into the `sync` state as it pages. This is a server change.
-- **The parade:** above the counter, one Gainling evolves scrawny, toned, buff, swole, then Legend as a silhouette with "?".
-  - Each form shows one line of the rule, ending with "Legend after about a year of steady training."
-  - It ends with all six at level 1: "Your turn."
-  - A "Skip" link is there from the first second.
+  - The sync writes `done`/`total` progress into the `sync` state as it pages.
+- **The scene:** one Mite fills the lower half of the screen and evolves scrawny, toned, buff, swole, then Legend as a silhouette in gold rays.
+  - Each form shows its level, about when it arrives (Layer 1 below) and one line.
+  - It ends with all six at level 1 dropping in: "Your turn".
+  - Tapping the scene moves it on. "Skip" is there from the first second.
+  - Reduced motion shows the ending at once, with the lines as a list.
 - **After 90 s still syncing:** show "This is taking a while. Keep going and we'll finish in the background." The button jumps ahead. Later steps do not need the history.
 - **Sync failed:** show "Couldn't read your Hevy history" with **Try again**. After two failures, also show "Continue anyway". The cron sync retries later.
 
-### 3. Weekly goal
+### 3. Goal
 
-- Prompt: "How many sessions a week?" with the existing −/+ control (2–7).
+- Prompt: "How many sessions a week?" with large −/+ buttons (2–7) and a week of seven blocks that fill to match.
 - Pre-fill: the average sessions per week over the last 8 weeks, rounded and clamped to 2–7. With no history, pre-fill 3.
 - The goal set here applies at once, not from next Monday. Later changes on the Squad page keep the Monday rule.
 
-### 4. Routines
+### 4. Overload
 
-- **Explainer first:** the step opens with one full screen: "We coach your Hevy routines. After every workout we nudge weights and reps up (progressive overload) and write them back to your routines in Hevy, so next session is already set." A tiny example shows Bench Press 60 kg x 8 -> 62.5 kg x 8. **Got it** goes on to the routines. It shows once per flow and is client-only: it is not a separate saved step.
+- "Never guess your next weight." Three bench sessions play out: the sets lifted, then the next targets with a one-line reason, while a Mite climbs a step for each. The last step is the weight going up.
+- The numbers are what the engine really writes; `test/onboarding.test.mjs` runs it on them.
+- It plays once, then offers "Play again". **Choose routines** goes on at any time. Back goes to the goal.
+
+### 5. Routines
+
 - **Which routines:** only routines done in the last 60 days, newest first. The rest sit behind "Show N older routines".
 - **No history:** show all routines, with every range at 8–12.
 - **No routines:** skip this step. Home shows "Make a routine in Hevy to get targets."
 - **Layout:** one routine per screen, with "2 of 4" progress.
-  - Each screen lists the exercises with suggested ranges, which can be edited.
+  - Each screen lists the exercises with suggested ranges. Each range is a bar with a handle at each end, from 1 to 20 reps (1 to 50 when the suggestion is already above 20).
   - Two buttons: **Turn on** and **Not this one**.
 - **Skip the rest:** always visible. It ends the flow.
 - Routines that were not answered stay as `range_setup` prompts and show on Home in the Next card, as today.

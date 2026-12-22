@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "vite --port 5173 --strictPort",
+    "dev:signup": "vite --mode signup --port 5174 --strictPort",
     "check:syntax": "node scripts/check-syntax.mjs",
     "test": "node --import tsx --test test/*.test.mjs",
     "test:backend": "deno test --no-lock --allow-read --allow-env --config supabase/functions/deno.json supabase/functions/",
