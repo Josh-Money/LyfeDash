@@ -231,7 +231,7 @@ async function onboardingReduced(page, problems) {
 const API = 'http://api.lyfedash.test';
 const withApi = (state, extra) => { const log = []; return { apiBase: API, session: true, api: fakeApi(state, log), ...extra, ctx: { s: state, log } }; };
 try {
-  for (const [width, height] of sizes) await run('demo', { width, height, path: '/?demo' }, demo);
+  for (const [width, height] of [[320, 700], ...sizes]) await run('demo', { width, height, path: '/?demo' }, demo);
   for (const [width, height] of sizes) await run('signed-out', { width, height, apiBase: API }, signedOut);
   for (const [width, height] of sizes) {
     const o = withApi(firstRunState());

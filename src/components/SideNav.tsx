@@ -26,7 +26,7 @@ export function MenuButton({ open, docked, onClick }: { open: boolean; docked: b
 /** The header's shortcut Home, for when the sidebar (which has its own Home link) is hidden. */
 export function HomeButton({ docked }: { docked: boolean }) {
   return (
-    <a href="#/home" data-testid="header-home" aria-label="Home" className={'hdr-counter !h-11 w-11 shrink-0 justify-center !px-0 text-ink ' + (docked ? 'min-[1100px]:!hidden' : '')}>
+    <a href="#/home" data-testid="header-home" aria-label="Home" className={'hdr-counter !h-11 w-11 max-[340px]:w-9 shrink-0 justify-center !px-0 text-ink ' + (docked ? 'min-[1100px]:!hidden' : '')}>
       <Icon name="home" size={24} />
     </a>
   );
