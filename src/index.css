@@ -9,7 +9,7 @@
   font-display: swap;
 }
 
-/* Pixel design tokens (MIGRATION.md). Light is the default; `.dark` on <html> switches the set. */
+/* Pixel design tokens (RESTYLE.md). Light is the default; `.dark` on <html> switches the set. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {

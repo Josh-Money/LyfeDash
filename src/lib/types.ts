@@ -1,4 +1,4 @@
-// Shapes from CONTRACT.md ("Front end", "Gainlings", "Wave 4 seams") and the demo seed.
+// Shapes from CONTRACT.md ("Edge functions", "Front end", "Gainlings") and the demo seed.
 export type GainlingId = 'chest' | 'back' | 'shoulders' | 'arms' | 'legs' | 'core';
 export type Form = 'scrawny' | 'toned' | 'buff' | 'swole';
 export type Mood = 'tired' | 'ok' | 'weak'; // tired = recovering (trained in the last 48h), weak = neglected (nothing for 7 days)

@@ -4,7 +4,7 @@
     {
       "name": "app",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "5100", "--bind", "127.0.0.1", "--directory", "C:/Users/joshu/LyfeDash/dist"],
+      "runtimeArgs": ["-m", "http.server", "5100", "--bind", "127.0.0.1", "--directory", "dist"],
       "port": 5100
     },
     {

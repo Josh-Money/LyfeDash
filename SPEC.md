@@ -1,15 +1,15 @@
 # LyfeDash: Hevy Labs Entry Spec
 
-Agreed 2026-12-15 in a grilling session. This replaces the 2026-12-01 dashboard spec, which is in git history. The title is not decided yet: "Pixl Gains" was rejected and "Plus One" proposed. The working name stays LyfeDash.
+What the product does and why. The title is **Muscle Mites**; LyfeDash is the working name used in the code, repo and hosting. How the parts fit together is in `CONTRACT.md`, the first-run flow in `SIGNUP.md`, the look in `RESTYLE.md`.
 
 ## Pitch
-A Hevy add-on that writes your next target into your Hevy routines. Hitting targets levels up six pixel creatures, the Gainlings ("the Swole Six").
+A Hevy add-on that writes your next target into your Hevy routines. Hitting targets levels up six pixel creatures, the Mites.
 - **Competition:** Hevy Labs, **Utility** category. Submissions close 2027-01-16.
-- **Core:** the progressive-overload engine. The Gainlings are its scoreboard.
-- **What's different:** apps that suggest your next set and apps that give XP per muscle already exist (NextSet, GymLevels). This entry is different because it works *inside Hevy*: it writes targets into the user's existing routines and replays their real Hevy history.
+- **Core:** the progressive-overload engine. The Mites are its scoreboard.
+- **What's different:** apps that suggest your next set and apps that give XP per muscle already exist (NextSet, GymLevels). This entry is different because it works *inside Hevy*: it writes targets into the user's existing routines.
 
 ## Platform
-- **Front end:** the static `dist/` from `node build.mjs`, hosted on Cloudflare Pages. Its origin is `LD_APP_ORIGIN`. Not a claude.ai artifact.
+- **Front end:** the static `dist/` from `npm run build`, hosted on Cloudflare Pages. Its origin is `LD_APP_ORIGIN`. Not a claude.ai artifact.
 - **Back end:** Supabase.
   - **Edge functions:** OAuth code exchange and token refresh, the `workout.created` webhook, and routine writes.
   - **Postgres:** per-user tokens, XP, Gains, cosmetics and other Gainling state, rep-range confirmations, the change log for undo, and pending prompts.
@@ -29,10 +29,10 @@ A Hevy add-on that writes your next target into your Hevy routines. Hitting targ
   - `PUT /v1/routines/{routineId}`: 20 per 5 min per account.
   - Scheduled syncs run at a random minute, not on the hour.
 - **Incremental sync:** use `GET /v1/workouts/events` after the first full fetch.
-- **The existing artifact is frozen** as the owner's private version. `dist/seed.json` is demo data. It backs the screenshots and a demo mode (`?demo`), so visitors can look around before connecting Hevy.
+- **Demo mode** (`?demo`) runs on `dist/seed.json`, which is synthetic, so visitors can look around before connecting Hevy.
 
 ## Overload engine
-- **Rule:** double progression within the exercise's rep range (Hevy routine set `rep_range` `{start, end}`).
+- **Rule:** double progression within the exercise's rep range (stored in LyfeDash per routine, see "Rep-range setup").
   - All working sets reached `end` at the current weight → next target: add weight, reps at `start`.
   - Otherwise → next target: same weight, +1 rep on the lowest set.
   - A set done below the range builds up from what was done: up to 2 reps short, same weight and +1 rep; further short, a lighter weight where the bottom of the range is in reach (Epley estimate).
@@ -60,25 +60,25 @@ A separate rule for squat, bench and deadlift (barbell exercises picked from the
 - **Heavy day:** picked from the routine where the lift was heaviest in the last 4 weeks; the user can swap it.
 - **Misses:** a first missed top set repeats the week. A second miss in the block re-estimates the max from the best set and starts a new block. A finished block adds a safe step to the max (bench +2.5 kg, squat and deadlift +5 kg).
 - **Goal (optional weight, optional date):** tracked, never forced. The page shows blocks needed and whether the user is on track or behind. When a finished block reaches it, the lift is handed back to your own layout and Compounds turns off for it.
-- **Turning it off:** the lift's old sets come back (weights scaled to the current max) as one change with Undo, and the normal rule resumes.
+- **Turning it off:** the lift's old sets come back (weights scaled to the current max), and the normal rule resumes. The block's own writes have no Undo: turning it off is the way back.
 - **Compound exercises skip the normal rule** in the routines the block writes. Other routines keep it.
 - **Placement:** its own Compounds page in the side menu. The user sets it up only if they open it; it is not part of sign-up.
 
 ## Rep-range setup
-- It happens **after** the history replay, never before the user has seen something.
-- There is one card per routine. Every exercise's range is suggested as 8–12 (decided 2026-12-17; it was inferred from history before). A single **"Looks right"** confirms the whole routine; tapping a row edits just that exercise.
-  - Confirmed ranges are written back into the routine's `rep_range`.
+- It happens during sign-up, after the user has met their Mites and set a weekly goal (`SIGNUP.md`).
+- There is one card per routine. Every exercise's range is suggested as 8–12 (decided 2026-12-17). A single **"Looks right"** confirms the whole routine; tapping a row edits just that exercise.
+  - Ranges are stored in LyfeDash, and Hevy gets fixed target reps. Hevy hides the reps when a set has a range, so the user would not see the target.
+  - The first targets come from the user's last session, not the bottom of the range.
   - A routine that is skipped stays off.
-- Exercises that already have a `rep_range` in Hevy are never asked about.
-- **New exercise added to a routine:** on the next visit, a card in the Next session section asks for only that exercise's range. It never blocks the page.
+- Exercises that already have a `rep_range` in Hevy are never asked about. A range the user later sets in the Hevy app wins over the stored one.
+- **New exercise added to a routine:** on the next visit, a pop-up asks for only that exercise's range. It can be dismissed and reopened from the bell.
   - It is detected by comparing the routine with the last version LyfeDash saw.
-  - With no history the suggestion is 8–12.
   - Until it is answered, that exercise gets no target.
 
-## Gainlings (the Swole Six)
+## The Mites
 - **The six** are all owned from the start:
 
-  | Gainling | Muscle group |
+  | Mite | Muscle group |
   |---|---|
   | Chesty | Chest |
   | Wingman | Back |
@@ -87,7 +87,7 @@ A separate rule for squat, bench and deadlift (barbell exercises picked from the
   | Quadzilla | Legs |
   | Abby | Abs |
 
-- **Naming:** the UI never says "minion". The code may keep `minion` internally.
+- **Naming:** the UI says "Mites". The code and database say `gainling`. The UI never says "minion" or "Gainling".
 - **Mapping Hevy muscle groups:**
   - Arms = biceps, triceps, forearms.
   - Back = lats, upper back, lower back, traps.
@@ -99,30 +99,22 @@ A separate rule for squat, bench and deadlift (barbell exercises picked from the
   - A target hit (+1 rep or added weight compared with the last session on that exercise) earns 1.0 for the exercise's `primary_muscle_group` and 0.5 for each of its `secondary_muscle_groups`.
   - A new all-time PB gives a bonus to that exercise's group.
   - Hitting the weekly session goal gives a bonus to all six.
-  - **XP is never lost.** Deloads, stalls and missed weeks don't remove it.
-- **Mood:** a Gainling is **tired** when its muscle group wasn't trained this week. That is the neglect signal.
-- **Kept from the current build:** Gains (the currency), cosmetics, the legend shelf and the weekly goal setting (2–7 sessions, Monday to Sunday).
-- **First connection:** the full history is replayed, so all six level up on screen in about 15 s.
-- **Detail view (tap a Gainling):** level, XP, sets this week compared with last week, and top lifts for its muscle group.
+  - **XP is never lost** to deloads, stalls or missed weeks. Deleting a workout in Hevy takes back what it earned.
+- **Everyone starts at level 1.** Only workouts from sign-up onwards earn XP; older ones are what new ones are compared against.
+- **Mood:** **recovering** for 48 hours after its muscle was trained, **weak** after 7 days without training (the neglect signal, with a jokey line), otherwise ready.
+- **Gains** are the currency, earned from workouts, PBs, goal weeks and milestones. They buy accessories and Mite backgrounds.
+- **Weekly goal:** 2–7 sessions, Monday to Sunday.
+- **Detail view (tap a Mite):** level, XP, sets this week compared with last week, and top lifts for its muscle group.
 
-## Home screen (top to bottom)
-1. **Swole Six**: all six with level and mood, and a single stats line underneath (streak, sessions this week, volume).
-2. **Next session**: the routine expected next, with its targets. Stall and new-exercise prompts appear here as cards.
-3. **Recent changes**: the log of routine writes, each with an undo.
-4. **PB board**:
-   - The headline is the heaviest weight. Bodyweight moves use most reps instead.
-   - Secondary figures are e1RM (Epley) and best set volume.
-   - Warm-ups are excluded.
-   - Dumbbell exercises show weight per hand (÷2).
-   - The board must be generic for any user. The hardcoded `PB_FIXED` / `PB_ALLOW` picks go.
-5. **Recent sessions**.
+## Pages
+- **Home:** this week's session count, then one big door each to Squad, Lifts, Compounds and PBs.
+- **Squad:** the six Mites with level and mood, the weekly goal, milestones, shop and wardrobe.
+- **Lifts:** recent sessions, set by set, with next time's targets beside the newest one and an undo for each routine write.
+- **Compounds:** the training blocks above.
+- **PBs:** best lifts per Mite. The headline is the heaviest weight, or most reps for bodyweight moves; e1RM (Epley) and best-set volume are secondary. Warm-ups are excluded.
+- **Settings:** sync, background, animation, routines and rep ranges, account.
 
-**Cut:** the 3D figure and exercise animations (already removed), the goals card, the calendar heatmap, the headline numbers card (the Swole Six stats line replaces it), and the sets-per-muscle card (folded into the Gainling detail view).
-
-## Visual style
-- Dark, high contrast, near-black background. Electric lime is the accent.
-- The Gainlings are pixel sprites (`src/minion/sprites.js`), one colour each.
-- Phone-first, scaling up to 2–3 columns on desktop. Respect `prefers-reduced-motion`.
+Prompts (stall, new exercise, routine setup) pop up over Home and stay in the header bell. Dumbbell weights always show per hand (÷2).
 
 ## Submission (by 2027-01-16)
 - Live link, public repo, three screenshots, and the intake form at developers.hevy.com/labs.

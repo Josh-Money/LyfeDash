@@ -1,4 +1,4 @@
-// Compounds (DUMP.md): shared by api/index.ts and pipeline.ts. Loads blocks, builds the week's routine changes,
+// Compounds (CONTRACT.md "Compounds"): shared by api/index.ts and pipeline.ts. Loads blocks, builds the week's routine changes,
 // writes them through writeRoutine, hands layouts back, and builds the State view.
 import { type Db, ok } from './db.ts';
 import type { Hevy } from './store.ts';
