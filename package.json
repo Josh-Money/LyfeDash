@@ -9,13 +9,14 @@
     "dev": "vite --port 5173 --strictPort",
     "check:syntax": "node scripts/check-syntax.mjs",
     "test": "node --import tsx --test test/*.test.mjs",
+    "test:backend": "deno test --no-lock --allow-read --allow-env --config supabase/functions/deno.json supabase/functions/",
     "build": "vite build && node scripts/seed.mjs",
     "check:dist": "node scripts/check-dist.mjs",
     "deploy:backend": "node scripts/deploy-backend.mjs",
     "deploy:web": "node scripts/deploy-web.mjs",
     "smoke": "node test/browser/smoke.mjs",
     "test:bgtext": "node test/browser/bgtext.mjs",
-    "ci": "npm run check:syntax && npm test && npm run build && npm run check:dist && npm run smoke"
+    "ci": "npm run check:syntax && npm test && npm run test:backend && npm run build && npm run check:dist && npm run smoke"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

@@ -1,5 +1,5 @@
 /* LyfeDash data layer: API client for the Supabase backend, plus demo mode (seed.json).
- * Contract: CONTRACT.md "Front end" and "Wave 4 seams".
+ * Contract: CONTRACT.md "Front end" and "Edge functions".
  */
 import { apiBase } from './config';
 import type { ActError, State, Status } from './types';

@@ -41,6 +41,18 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  backend:
+    name: Back-end tests (Deno)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Edge function tests
+        run: npm run test:backend
+
   smoke:
     name: Browser smoke test (phone, tablet, desktop)
     needs: checks
