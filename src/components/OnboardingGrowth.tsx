@@ -1,4 +1,4 @@
-// Sign-up, screen 1: one Mite evolves up to a Legend in silhouette, standing on the bottom bar, then all six drop in.
+// Sign-up, screen 1: one Mite evolves up to a Legend in silhouette, centre stage, then all six drop in on the bottom bar.
 import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { Gainling } from '@/gainlings/Gainling';
 import { GAINLINGS } from '@/gainlings/rules';
@@ -52,12 +52,13 @@ export function Growth() {
       onClick={() => { if (swap || legend) { setAt(at + 1); setSwap(0); } else setSwap(1); }}>
       <div key={at} className="ob-slam" aria-live="polite">
         <h1 tabIndex={-1} className="ob-title">{g.name}</h1>
-        <p className="ob-lead">{g.line}</p>
-        <p className="font-pixel mt-3 text-xl">Level <span className="font-num">{g.level}</span><span className="mx-3 inline-block h-3 w-3 bg-current" aria-hidden="true" />{g.when}</p>
+        <p className="ob-lead ob-line">{g.line}</p>
+        <p className="font-pixel mt-3 text-xl">Level <span className="font-num">{g.level}</span></p>
       </div>
-      <div key={'m' + at} aria-hidden="true" className={'relative mt-auto grid place-items-end justify-items-center ' + (at ? 'ob-quake' : '')} style={{ height: stage, width: stage }}>
+      <div key={'m' + at} aria-hidden="true" className={'relative my-auto grid shrink-0 place-items-center ' + (at ? 'ob-quake' : '')} style={{ height: stage, width: stage }}>
         {legend && <div className="ob-rays" />}
-        <div className="relative grid place-items-center" style={{ marginBottom: -stage * SCALE[shown] * 2 / 64 }}>{/* the sprites' two empty rows under the feet */}
+        <div className="relative grid place-items-center">
+          <div className="ob-shadow" />
           {at > 0 && !swap && <><div className="evo-burst !size-full" />{bits.map((b, i) => <i key={i} className="ob-bit" style={b} />)}</>}
           <div className={'relative ' + (swap ? 'ob-flicker' : legend ? 'ob-legend' : at ? 'evo-pop' : '')}><Gainling type="chest" form={GROWTH[shown].form} size={Math.round(stage * SCALE[shown])} stripes={0} /></div>
         </div>

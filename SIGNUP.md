@@ -40,8 +40,8 @@ No XP replay: everyone starts at level 1 (see Progression). History is still rea
 - **While the first sync runs:** a live counter in the bottom bar: "Reading your history… 240 of 812 workouts".
   - The total comes from Hevy's workout count.
   - The sync writes `done`/`total` progress into the `sync` state as it pages.
-- **The scene:** one Mite fills the lower half of the screen and evolves scrawny, toned, buff, swole, then Legend as a silhouette in gold rays.
-  - Each form shows its level, about when it arrives (Layer 1 below) and one line.
+- **The scene:** one Mite stands centred between the text and the bottom bar and evolves scrawny, toned, buff, swole, then Legend as a silhouette in gold rays.
+  - Each form shows one line and its level, not when it arrives (Layer 1 below has the timing).
   - It ends with all six at level 1 dropping in: "Your turn".
   - Tapping the scene moves it on. "Skip" is there from the first second.
   - Reduced motion shows the ending at once, with the lines as a list.

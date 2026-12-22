@@ -1,13 +1,13 @@
 // Pure data and helpers for the sign-up screens (tests use them).
 import type { RangeRow } from '@/lib/types';
 
-/** The growth scene: when each form arrives (SIGNUP.md "Layer 1") and its line. */
+/** The growth scene: the level each form arrives at (SIGNUP.md "Layer 1") and its line. */
 export const GROWTH = [
-  { form: 'scrawny', name: 'Scrawny', level: 1, when: 'Day one', line: 'Everyone starts here.' },
-  { form: 'toned', name: 'Toned', level: 4, when: 'About week 3', line: 'Noobie gains are starting to take effect.' },
-  { form: 'buff', name: 'Buff', level: 6, when: 'About week 9', line: 'Certified gym goer.' },
-  { form: 'swole', name: 'Swole', level: 9, when: 'About week 24', line: 'Hitting PBs you never thought you would.' },
-  { form: 'legend', name: 'Legend', level: 12, when: 'About a year', line: 'Dedication truly paid off.' },
+  { form: 'scrawny', name: 'Scrawny', level: 1, line: 'Everyone starts here.' },
+  { form: 'toned', name: 'Toned', level: 4, line: 'Noobie gains are starting to take effect.' },
+  { form: 'buff', name: 'Buff', level: 6, line: 'Certified gym goer.' },
+  { form: 'swole', name: 'Swole', level: 9, line: 'Hitting PBs you never thought you would.' },
+  { form: 'legend', name: 'Legend', level: 12, line: 'Dedication truly paid off.' },
 ] as const;
 
 /** The explainer's bench press, 8 to 10 reps: what was lifted, and what the engine sets next (a test runs the real engine on it). */
