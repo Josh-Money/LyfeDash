@@ -12,7 +12,7 @@ import { Squad } from '@/cards/Squad';
 import type { Ctx } from '@/cards/ctx';
 import { Backdrop } from '@/components/Backdrop';
 import { Header } from '@/components/Header';
-import { MenuButton, SideNav, useDocked } from '@/components/SideNav';
+import { HomeButton, MenuButton, SideNav, useDocked } from '@/components/SideNav';
 import { Onboarding } from '@/components/Onboarding';
 import { Preloader, usePreloaded } from '@/components/Preloader';
 import { Privacy } from '@/components/Privacy';
@@ -85,6 +85,7 @@ export default function App() {
   if (ctx && !L.demo && !signedOut && route.page === 'preview') return <div id="top"><Backdrop /><SignupPreview ctx={ctx} /></div>;
 
   const nav = !!ctx && route.page !== 'privacy' && !signedOut;
+  const offHome = route.page !== 'home' && route.page !== 'preview';
   return (
     <div id="top" className={nav && !collapsed ? 'min-[1100px]:pl-64' : undefined}>
       <Backdrop />
@@ -92,7 +93,7 @@ export default function App() {
       {ctx && live && logged.length > 0 && route.page !== 'privacy' && <Logged ctx={ctx} workouts={logged} onClose={closeLogged} />}
       {ctx && live && logged.length === 0 && queue.length > 0 && route.page !== 'privacy' && <Celebrate ctx={ctx} item={queue[0]} onClose={nextCelebration} />}
       {ctx && prompting && route.page !== 'privacy' && <PromptStack ctx={ctx} inbox={inbox} />}
-      <Header settings={nav} menu={nav ? <MenuButton open={menu} docked={!collapsed} onClick={() => (wide && collapsed ? collapse(false) : setMenu(true))} /> : undefined} bell={ctx && prompting ? <PromptBell ctx={ctx} inbox={inbox} /> : undefined} message={message} demo={L.demo} demoBadge={L.demo && route.page === 'home'} connectUrl={L.connectUrl} gains={state?.gainlings?.gains} streak={state?.gainlings ? { weeks: state.gainlings.streak } : undefined} theme={theme} setTheme={setTheme} />
+      <Header settings={nav} menu={nav ? <><MenuButton open={menu} docked={!collapsed} onClick={() => (wide && collapsed ? collapse(false) : setMenu(true))} />{offHome && <HomeButton docked={!collapsed} />}</> : undefined} homeButton={nav && offHome} bell={ctx && prompting ? <PromptBell ctx={ctx} inbox={inbox} /> : undefined} message={message} demo={L.demo} demoBadge={L.demo && route.page === 'home'} connectUrl={L.connectUrl} gains={state?.gainlings?.gains} streak={state?.gainlings ? { weeks: state.gainlings.streak } : undefined} theme={theme} setTheme={setTheme} />
       {route.page === 'privacy' ? <Privacy /> : signedOut ? <Welcome connectUrl={L.connectUrl} message={status.message} /> : (
         <>
           <main data-testid="home" data-page={route.page} className="mx-auto grid max-w-6xl grid-cols-1 gap-4 px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] min-[720px]:grid-cols-2">
