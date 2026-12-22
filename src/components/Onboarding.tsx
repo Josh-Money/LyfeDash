@@ -1,51 +1,35 @@
-// The guided first-run flow (SIGNUP.md): how they grow -> pick your world (client-only) -> weekly goal -> routines (opens with a one-screen overload explainer). Full screen, no nav.
-import { useEffect, useState, type ReactNode } from 'react';
-import { Setup } from '@/cards/Next';
+// The guided first-run flow (SIGNUP.md): growth -> weekly goal -> how overload works -> routines. Full screen, no nav.
+// The server saves three steps (grow, goal, routines); the overload screen opens the routines step and is client-only.
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { errText, type Ctx } from '@/cards/ctx';
-import { BackgroundPicker } from '@/components/BackgroundPicker';
-import { Glyph } from '@/components/Icons';
-import { Gainling } from '@/gainlings/Gainling';
-import { GAINLINGS, GOAL_MAX, GOAL_MIN } from '@/gainlings/rules';
+import { Glyph, Icon } from '@/components/Icons';
+import { GOAL_MAX, GOAL_MIN } from '@/gainlings/rules';
 import { finishOnboarding, onboardingStep, setGoal, setupRoutine, syncNow } from '@/lib/data';
 import type { Prompt, State } from '@/lib/types';
+import { Growth } from './OnboardingGrowth';
+import { Overload } from './OnboardingOverload';
+import { rangesOf, repTop, setEnd, type Range } from './onboarding.logic';
 
-// Text-only step links: pixel font with an arrow, an underline on hover/focus. No pill or box.
-const NAV = 'font-pixel inline-flex min-h-11 items-center gap-2 px-1 text-xl underline-offset-4 decoration-2 hover:underline focus-visible:underline disabled:opacity-50';
-const SLOW_MS = 90000, STEP_MS = 2400, DAY = 86400000;
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const SLOW_MS = 90000, DAY = 86400000;
 const clamp = (n: number) => Math.max(GOAL_MIN, Math.min(GOAL_MAX, Math.round(n) || 3));
+const SCREENS = [['grow', 'Growth'], ['goal', 'Goal'], ['explain', 'Overload'], ['routines', 'Routines']] as const;
 
-// One line of the rule per form; the last two are the Legend teaser and the finish.
-const PARADE = [
-  { form: 'scrawny', name: 'Scrawny', line: 'Everyone starts at level 1. Progressively overload to earn XP.' },
-  { form: 'toned', name: 'Toned', line: 'Noobie gains are starting to take effect.' },
-  { form: 'buff', name: 'Buff', line: 'Certified gym goer.' },
-  { form: 'swole', name: 'Swole', line: 'Hitting PBs you never thought you would.' },
-  { form: 'legend', name: '?', line: 'Dedication truly paid off…' },
-] as const;
-
-function Parade({ done }: { done: boolean }) {
-  const [at, setAt] = useState(() => (reduced() ? PARADE.length : 0));
-  useEffect(() => {
-    if (reduced() || at >= PARADE.length) return;
-    const t = setTimeout(() => setAt(at + 1), STEP_MS);
-    return () => clearTimeout(t);
-  }, [at]);
-  const mini = (f: string, silhouette?: boolean) => <span className={silhouette ? 'brightness-0 dark:invert' : ''}><Gainling type="chest" form={f} size={96} still /></span>;
-  if (at >= PARADE.length) return (
-    <div data-testid="parade-end" className="text-center">
-      <div className="flex flex-wrap justify-center gap-1" aria-hidden="true">{GAINLINGS.map((g) => <Gainling key={g.id} type={g.id} form="scrawny" size={56} still stripes={0} />)}</div>
-      <p className="font-pixel mt-2 text-2xl">Your turn.</p>
-      {reduced() && <ul className="mt-3 grid gap-2 text-left">{PARADE.map((s) => <li key={s.form}><b>{s.name}.</b> {s.line}</li>)}</ul>}
-    </div>
-  );
-  const s = PARADE[at];
+/** Where the user is: one block per screen across the full width. */
+function Stepper({ at }: { at: number }) {
   return (
-    <div className="flex flex-col items-center text-center" aria-live="polite">
-      <div className="relative">{mini(s.form, s.form === 'legend')}{s.form === 'legend' && <b className="font-pixel absolute inset-0 grid place-items-center text-4xl font-normal text-ink">?</b>}</div>
-      <p className="font-pixel text-2xl">{s.name}</p>
-      <p className="max-w-xs">{s.line}</p>
-    </div>
+    <ol className="ob-steps" aria-label="Sign-up progress">
+      {SCREENS.map(([id, label], i) => <li key={id} aria-current={i === at ? 'step' : undefined} className={i < at ? 'ob-done' : ''}><i aria-hidden="true" />{label}</li>)}
+    </ol>
+  );
+}
+
+/** The bottom bar, and the floor the Mites stand on: Back on the left, the way on at the right. */
+function Foot({ back, busy, children }: { back?: () => void; busy?: boolean; children: ReactNode }) {
+  return (
+    <footer className="ob-foot">
+      {back && <button type="button" className="ob-link" disabled={busy} onClick={back}><Glyph name="left" size={14} />Back</button>}
+      <div className="ml-auto flex items-center gap-3">{children}</div>
+    </footer>
   );
 }
 
@@ -63,45 +47,23 @@ function Grow({ ctx }: { ctx: Ctx }) {
     if (!limited) setTries((t) => t + 1);
     if (!r.ok) setMsg(limited ? 'Wait a minute and try again.' : errText(r));
   }
-  const counter = synced || !p || p.total === 0 ? 'Reading your history…' : p.total ? <>Reading your history… <span className="font-num">{p.done}</span> of <span className="font-num">{p.total}</span> workouts</> : <><span className="font-num">{p.done}</span> workouts read</>;
+  const counter = !p || p.total === 0 ? 'Reading your history…' : p.total ? <>Reading your history… <span className="font-num">{p.done}</span> of <span className="font-num">{p.total}</span> workouts</> : <><span className="font-num">{p.done}</span> workouts read</>;
   return (
     <>
-      <Parade done={synced} />
-      <div className="mt-4 text-center" role="status">
-        {failed ? (
-          <>
-            <p className="err">Couldn't read your Hevy history</p>
-            <div className="mt-2 flex flex-wrap justify-center gap-2">
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={retry}>Try again</button>
-              {tries >= 1 && <button type="button" className="btn" onClick={go}>Continue anyway</button>}
-            </div>
-            {msg && <p role="alert" className="err mt-1">{msg}</p>}
-          </>
-        ) : synced ? <p className="muted">Workout history uploaded</p> : (
-          <>
-            <p className="muted" data-testid="sync-counter">{counter}</p>
-            {slow && <p className="mt-1">This is taking a while. Keep going and we'll finish in the background.</p>}
-          </>
-        )}
-      </div>
-      <div className="mt-4 flex flex-col items-center gap-2">
-        {synced || (slow && !failed) ? <button type="button" className="btn btn-primary" onClick={go}>Continue</button> : <button type="button" className="underline" onClick={go}>Skip</button>}
-      </div>
+      <Growth />
+      <Foot>
+        <div role="status" className="mr-auto min-w-0 text-sm">
+          {failed ? <p className="ob-err">{msg || "Couldn't read your Hevy history"}</p>
+            : synced ? <p>Your history is in</p>
+            : <><p data-testid="sync-counter">{counter}</p>{slow && <p>This is taking a while. Keep going and we'll finish in the background.</p>}</>}
+        </div>
+        {failed && tries >= 1 && <button type="button" className="ob-link" onClick={go}>Continue anyway</button>}
+        {failed ? <button type="button" className="btn btn-primary ob-btn" disabled={busy} onClick={retry}>Try again</button>
+          : synced || slow ? <button type="button" className="btn btn-primary ob-btn" onClick={go}>Continue</button> : null}
+        {!synced && !(slow && !failed) && !(failed && tries >= 1) && <button type="button" className="ob-link" onClick={go}>Skip</button>}
+      </Foot>
+      {!failed && !synced && !!p?.total && <div aria-hidden="true" className="ob-read" style={{ width: Math.min(100, p.done / p.total * 100) + '%' }} />}
     </>
-  );
-}
-
-// "Pick your world": client-only like the explainer, shown once between How they grow and the weekly goal (no saved step).
-function World({ ctx, onDone }: { ctx: Ctx; onDone: () => void }) {
-  return (
-    <div data-testid="world-step">
-      <p className="mb-3 text-center text-lg">Pick a backdrop for the app. You can change it any time in Settings.</p>
-      <BackgroundPicker />
-      <div className="mt-6 text-center"><button type="button" className="btn btn-primary" onClick={onDone}>Next</button></div>
-      <nav className="mt-3 flex items-center" aria-label="World step">
-        <button type="button" className={NAV + ' text-ink'} onClick={() => ctx.act(onboardingStep('grow'))}><Glyph name="left" size={14} />Back</button>
-      </nav>
-    </div>
   );
 }
 
@@ -116,17 +78,22 @@ function Goal({ ctx }: { ctx: Ctx }) {
   }
   return (
     <>
-      <p className="mb-3 text-center text-lg">How many sessions a week?</p>
-      <div className="flex items-center justify-center gap-4" role="group" aria-label="Weekly goal">
-        <button type="button" className="btn size-12 !rounded-full !px-0 text-2xl" aria-label="Lower weekly goal" disabled={busy || n <= GOAL_MIN} onClick={() => setN(n - 1)}>−</button>
-        <b data-testid="goal-n" className="font-num w-16 text-center text-5xl font-normal">{n}</b>
-        <button type="button" className="btn size-12 !rounded-full !px-0 text-2xl" aria-label="Raise weekly goal" disabled={busy || n >= GOAL_MAX} onClick={() => setN(n + 1)}>+</button>
+      <div className="flex flex-1 flex-col items-center pb-5 text-center">
+        <h1 tabIndex={-1} className="ob-title">How many sessions a week?</h1>
+        <p className="ob-lead">Hit your goal and all six Mites earn XP. Pick a number you can keep.</p>
+        <div className="my-auto flex items-center justify-center gap-5 py-6 sm:gap-12" role="group" aria-label="Weekly goal">
+          <button type="button" className="ob-square" aria-label="Lower weekly goal" disabled={busy || n <= GOAL_MIN} onClick={() => setN(n - 1)}>−</button>
+          <b key={n} data-testid="goal-n" className="ob-slam ob-number" aria-live="polite">{n}</b>
+          <button type="button" className="ob-square" aria-label="Raise weekly goal" disabled={busy || n >= GOAL_MAX} onClick={() => setN(n + 1)}>+</button>
+        </div>
+        <div className="ob-week" aria-hidden="true">
+          {Array.from({ length: 7 }, (_, i) => <span key={i} className={i < n ? 'ob-day-on' : ''}>{i < n && <Icon name="lifts" size={32} />}</span>)}
+        </div>
+        {err && <p role="alert" className="ob-err mt-3">{err}</p>}
       </div>
-      {err && <p role="alert" className="err mt-2 text-center">{err}</p>}
-      <div className="mt-6 text-center"><button type="button" className="btn btn-primary" disabled={busy} onClick={next}>Next</button></div>
-      <nav className="mt-3 flex items-center" aria-label="Weekly goal step">
-        <button type="button" className={NAV + ' text-ink'} disabled={busy} onClick={() => { flow.goal = n; ctx.act(onboardingStep('grow')); }}><Glyph name="left" size={14} />Back</button>
-      </nav>
+      <Foot busy={busy} back={() => { flow.goal = n; ctx.act(onboardingStep('grow')); }}>
+        <button type="button" className="btn btn-primary ob-btn" disabled={busy} onClick={next}>Next</button>
+      </Foot>
     </>
   );
 }
@@ -141,33 +108,31 @@ function pick(st: State) {
   return { recent: out(fresh), older: out(mine.filter((r) => !fresh.includes(r))) };
 }
 
-// Where the user is in the routines step. Module scope, so going Back to the goal step and on again keeps it.
-const flow: { goal: number | null; world: boolean; lists: ReturnType<typeof pick> | null; i: number; more: boolean; on: Record<string, boolean>; seen: boolean } =
-  { goal: null, world: false, lists: null, i: 0, more: false, on: {}, seen: false };
-export const resetFlow = () => Object.assign(flow, { goal: null, world: false, lists: null, i: 0, more: false, on: {}, seen: false });
+// Where the user is in the flow. Module scope, so going Back and on again keeps it.
+const flow: { goal: number | null; lists: ReturnType<typeof pick> | null; i: number; more: boolean; on: Record<string, boolean>; seen: boolean } =
+  { goal: null, lists: null, i: 0, more: false, on: {}, seen: false };
+export const resetFlow = (at: Partial<typeof flow> = {}) => Object.assign(flow, { goal: null, lists: null, i: 0, more: false, on: {}, seen: false }, at);
 
-// What LyfeDash does for them, shown once before the routines are offered.
-function Explain({ ctx, onDone }: { ctx: Ctx; onDone: () => void }) {
-  const row = (w: string, hi?: boolean) => <b className={'font-num rounded-full px-3 py-1.5 text-base font-normal ' + (hi ? 'bg-lime text-onlime shadow-[inset_0_-3px_0_#7fc42e]' : 'glass')}>{w}</b>;
+/** A rep range as a bar with a handle at each end: drag one, tap the bar, or use the arrow keys. */
+function RepRange({ r, label, busy, set }: { r: Range; label: string; busy: boolean; set: (r: Range) => void }) {
+  const [top] = useState(() => repTop(r)), at = (n: number) => (n - 1) / (top - 1);
+  const end = (k: keyof Range, word: string) => (
+    <input type="range" className={'ob-end ob-' + k} min={1} max={top} value={r[k]} disabled={busy} aria-label={`${word} reps for ${label}`} onChange={(e) => set(setEnd(r, k, +e.target.value))} />
+  );
+  // A tap on the bar itself (not a handle) brings the nearer end there.
+  const tap = (e: MouseEvent<HTMLDivElement>) => {
+    if (busy || e.target !== e.currentTarget) return;
+    const b = e.currentTarget.getBoundingClientRect(), n = Math.round(1 + Math.max(0, Math.min(1, (e.clientX - b.left - 24) / (b.width - 48))) * (top - 1));
+    set(setEnd(r, Math.abs(n - r.start) < Math.abs(n - r.end) ? 'start' : 'end', n));
+  };
   return (
-    <>
-      <p className="text-center text-lg">After every workout you log in Hevy, we analyse and progressively overload for you. Written straight into your routines.</p>
-      <div className="my-4 flex flex-col items-center gap-1" role="img" aria-label="Bench Press goes from 60 kilos for 8 reps to 62.5 kilos for 8 reps">
-        <p className="font-pixel text-lg">Bench Press</p>
-        <div className="flex flex-wrap items-center justify-center gap-2" aria-hidden="true">
-          {row('60 kg x 8')}<span className="font-pixel text-2xl text-ink">&rarr;</span>{row('62.5 kg x 8', true)}<span className="font-pixel text-2xl">&uarr;</span>
-        </div>
-      </div>
-      <nav className="mt-3 flex items-center justify-between" aria-label="Explainer step">
-        <button type="button" className={NAV + ' text-ink'} onClick={() => ctx.act(onboardingStep('goal'))}><Glyph name="left" size={14} />Back</button>
-        <button type="button" className="btn btn-primary" onClick={onDone}>Got it</button>
-      </nav>
-    </>
+    <div className="ob-range" style={{ '--a': at(r.start), '--b': at(r.end), '--n': top - 1 } as CSSProperties} onClick={tap}>
+      <i aria-hidden="true" />{end('start', 'Lowest')}{end('end', 'Highest')}
+    </div>
   );
 }
 
-function Routines({ ctx }: { ctx: Ctx }) {
-  const [seen, setSeen] = useState(flow.seen);
+function Routines({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
   const synced = !!ctx.state.sync?.firstSyncAt;
   // The list is fixed once the history is read, so "2 of 4" stays stable while State updates (turned-on routines stay in it).
   const [lists, setLists] = useState(() => flow.lists ?? (synced ? pick(ctx.state) : null));
@@ -175,61 +140,87 @@ function Routines({ ctx }: { ctx: Ctx }) {
   useEffect(() => { flow.lists = lists; }, [lists]);
   const { recent, older } = lists ?? { recent: [], older: [] };
   const [more, setMore] = useState(flow.more), [i, setI] = useState(flow.i), [busy, setBusy] = useState(false), [err, setErr] = useState('');
-  useEffect(() => { flow.i = i; flow.more = more; }, [i, more]);
-  const list = more ? [...recent, ...older] : recent, cur = list[i];
+  const [edits, setEdits] = useState<Record<string, Record<number, Range>>>({});
+  useEffect(() => { flow.i = i; flow.more = more; scrollTo(0, 0); }, [i, more]);
+  const list = more ? [...recent, ...older] : recent, cur = list[i], rows = cur?.p.payload.rows ?? [], id = cur?.p.routine_id;
+  const ranges = rangesOf(rows, edits[id] ?? {});
   const finish = () => ctx.act(finishOnboarding());
   const next = () => (i + 1 >= list.length ? finish() : setI(i + 1));
-  const back = () => (i > 0 ? setI(i - 1) : ctx.act(onboardingStep('goal')));
-  // "Not this one" on a routine turned on earlier in the flow turns it back off; otherwise it just moves on.
-  async function no() {
-    const id = cur.p.routine_id;
-    if (flow.on[id]) {
+  async function save(on: boolean) {
+    // "Not this one" only writes when the routine was turned on earlier in the flow; otherwise it just moves on.
+    if (on || flow.on[id]) {
       setBusy(true); setErr('');
-      const r = await ctx.act(setupRoutine(id, { enabled: false, ranges: {} }), { quiet: true });
+      const r = await ctx.act(setupRoutine(id, { enabled: on, ranges: on ? ranges : {} }), { quiet: true });
       setBusy(false);
       if (!r.ok) return setErr(errText(r));
-      flow.on[id] = false;
+      flow.on[id] = on;
     }
     next();
   }
-  const yes = () => { flow.on[cur.p.routine_id] = true; next(); };
   useEffect(() => { if (lists && !lists.recent.length && !lists.older.length) finish(); }, [lists]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!seen) return <Explain ctx={ctx} onDone={() => { flow.seen = true; setSeen(true); }} />;
   return (
     <>
-      {!synced ? <p className="muted text-center">Still reading your history. Your routines will be on Home when it is done.</p> : cur ? (
-        <>
-          <p className="muted mb-2 text-center" data-testid="routine-progress"><span className="font-num">{i + 1}</span> of <span className="font-num">{list.length}</span></p>
-          {flow.on[cur.p.routine_id] && <p className="mb-2 text-center" data-testid="routine-on">You turned this on. Turn on again to save new ranges, or Not this one to turn it off.</p>}
-          <Setup key={cur.p.id} p={cur.p} ctx={ctx} onNo={busy ? () => {} : no} onDone={yes} />
-          {err && <p role="alert" className="err text-center">{err}</p>}
-        </>
-      ) : <p className="muted text-center">No routines done in the last 60 days.</p>}
-      {synced && !more && older.length > 0 && <div className="mt-2 text-center"><button type="button" className="btn" onClick={() => setMore(true)}>Show <span className="font-num">{older.length}</span> older routine{older.length === 1 ? '' : 's'}</button></div>}
-      <nav className="mt-3 flex items-center justify-between" aria-label="Routines step">
-        <button type="button" className={NAV + ' text-ink'} disabled={busy} onClick={back}><Glyph name="left" size={14} />Back</button>
-        <button type="button" className={NAV + ' text-muted'} disabled={busy} onClick={finish}>Skip the rest<Glyph name="right" size={14} /></button>
-      </nav>
+      <div key={i} className="flex flex-1 flex-col pb-5">
+        {!synced ? <h1 tabIndex={-1} className="ob-title my-auto text-center">Still reading your history. Your routines will be on Home when it is done.</h1> : cur ? (
+          <>
+            <p data-testid="routine-progress">Routine <span className="font-num">{i + 1}</span> of <span className="font-num">{list.length}</span></p>
+            <h1 tabIndex={-1} className="ob-title">{cur.title}</h1>
+            <p className="ob-lead">{rows.length ? 'Drag the handles to set your reps. Hit the top number on every set and we add weight.' : 'Ranges already set. Turn it on and we take it from there.'}</p>
+            {flow.on[id] && <p data-testid="routine-on" className="mt-2 font-semibold">This one is on. Turn on again to save new ranges.</p>}
+            {rows.length > 0 && (
+              <ul className="ob-rows">
+                {rows.map((r) => {
+                  const v = ranges[r.exerciseIndex], set = (x: Range) => setEdits({ ...edits, [id]: { ...edits[id], [r.exerciseIndex]: x } });
+                  return (
+                    <li key={r.exerciseIndex} className="ob-row">
+                      <p className="flex items-baseline justify-between gap-3"><span className="font-semibold">{r.title}</span><span className="shrink-0 text-sm"><b data-testid="reps" className="font-num text-2xl font-medium">{v.start}–{v.end}</b> reps</span></p>
+                      <RepRange r={v} label={r.title} busy={busy} set={set} />
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </>
+        ) : <h1 tabIndex={-1} className="ob-title my-auto text-center">No routines done in the last 60 days</h1>}
+        {synced && !more && older.length > 0 && <button type="button" className="ob-link mt-3 self-start" onClick={() => setMore(true)}>Show <span className="font-num">{older.length}</span> older routine{older.length === 1 ? '' : 's'}</button>}
+        {synced && cur && i + 1 < list.length && <button type="button" className="ob-link mt-1 self-start" disabled={busy} onClick={finish}>Skip the rest</button>}
+      </div>
+      <Foot busy={busy} back={() => (i > 0 ? setI(i - 1) : onBack())}>
+        {err && <p role="alert" className="ob-err">{err}</p>}
+        {synced && cur ? (
+          <>
+            <button type="button" className="ob-link" disabled={busy} onClick={() => save(false)}>Not this one</button>
+            <button type="button" className="btn btn-primary ob-btn" disabled={busy} onClick={() => save(true)}>Turn on</button>
+          </>
+        ) : <button type="button" className="btn btn-primary ob-btn" onClick={finish}>Go to Home</button>}
+      </Foot>
     </>
   );
 }
 
-const STEPS: Record<string, { n: number; title: string; body: (ctx: Ctx) => ReactNode }> = {
-  grow: { n: 1, title: 'Growth cycle', body: (ctx) => <Grow ctx={ctx} /> },
-  goal: { n: 2, title: 'Weekly goal', body: (ctx) => <Goal ctx={ctx} /> },
-  routines: { n: 3, title: 'Your routines', body: (ctx) => <Routines ctx={ctx} /> },
-};
-
 export function Onboarding({ ctx, preview }: { ctx: Ctx; preview?: boolean }) {
-  const s = STEPS[ctx.state.onboarding?.step || 'grow'] || STEPS.grow;
-  const [world, setWorld] = useState(flow.world);
-  const pick = s === STEPS.goal && !world;
+  const step = ctx.state.onboarding?.step || 'grow', [seen, setSeen] = useState(flow.seen);
+  const show = (s: boolean) => { flow.seen = s; setSeen(s); };
+  const screen = step === 'routines' ? (seen ? 'routines' : 'explain') : step === 'goal' ? 'goal' : 'grow';
+  const ref = useRef<HTMLElement>(null), first = useRef(true);
+  // A new screen starts at the top with its heading focused, so a screen reader hears where it is.
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    scrollTo(0, 0);
+    ref.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+  }, [screen]);
   return (
-    <main data-testid="onboarding" data-step={ctx.state.onboarding?.step} className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-3 px-4 py-8">
-      {preview && <p className="glass-pill self-center px-3 py-1 text-center text-sm">Preview: nothing is saved. <a className="underline" href="#/settings">Leave preview</a></p>}
-      <p className="chip chip-lime self-center">Step <span className="font-num">{s.n}</span> of <span className="font-num">3</span></p>
-      <h1 data-bg-text className="font-pixel text-center text-3xl font-normal leading-tight">{pick ? 'Pick your world' : s.title}</h1>
-      <section className="card" aria-label={pick ? 'Pick your world' : s.title}>{pick ? <World ctx={ctx} onDone={() => { flow.world = true; setWorld(true); }} /> : s.body(ctx)}</section>
+    <main ref={ref} data-testid="onboarding" data-step={step} data-screen={screen} className="ob">
+      <Stepper at={SCREENS.findIndex(([id]) => id === screen)} />
+      {preview && <p className="text-sm">Preview: nothing is saved. <a className="underline" href="#/settings">Leave preview</a></p>}
+      <section key={screen} className="ob-screen">
+        {screen === 'grow' ? <Grow ctx={ctx} /> : screen === 'goal' ? <Goal ctx={ctx} /> : screen === 'routines' ? <Routines ctx={ctx} onBack={() => show(false)} /> : (
+          <>
+            <Overload />
+            <Foot back={() => ctx.act(onboardingStep('goal'))}><button type="button" className="btn btn-primary ob-btn" onClick={() => show(true)}>Choose routines</button></Foot>
+          </>
+        )}
+      </section>
     </main>
   );
 }

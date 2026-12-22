@@ -10,7 +10,7 @@ import { PageTitle } from '@/components/PageTitle';
 import { Pbs } from '@/cards/Pbs';
 import { Squad } from '@/cards/Squad';
 import type { Ctx } from '@/cards/ctx';
-import { Backdrop } from '@/components/Backdrop';
+import { Backdrop, SignupBackdrop } from '@/components/Backdrop';
 import { Header } from '@/components/Header';
 import { HomeButton, MenuButton, SideNav, useDocked } from '@/components/SideNav';
 import { Onboarding } from '@/components/Onboarding';
@@ -45,6 +45,8 @@ export default function App() {
   const ctx: Ctx | null = state && model ? { state, model, act: L.act } : null;
   const message = L.flash || (!signedOut && status.message) || (status.state === 'syncing' ? 'Syncing…' : '');
   const [dress, setDress] = useState<GainlingId>('chest');
+  // No session yet, even on the way back from Hevy (data.start stores it after this first render): boot in sign-up's look.
+  const [newcomer] = useState(() => !localStorage.getItem('ld.session') && !/[?&]demo/.test(location.search));
   const [menu, setMenu] = useState(false);
   const closeMenu = useCallback(() => setMenu(false), []);
   // Wide screens: the sidebar is docked until collapsed; the choice is kept on this device.
@@ -78,22 +80,23 @@ export default function App() {
   const prompting = ready && !signedOut && state?.onboarding?.done !== false && !!state?.sync?.firstSyncAt;
   const inbox = useInbox(ctx, prompting && route.page === 'home' && logged.length === 0 && queue.length === 0);
 
-  if (!ready) return <><Backdrop /><Preloader /></>;
+  if (!ready) return <>{newcomer ? <SignupBackdrop /> : <Backdrop />}<Preloader /></>;
 
   // The guided flow takes over the screen until the server says it is done (never in demo).
-  if (ctx && !L.demo && !signedOut && state?.onboarding?.done === false && route.page !== 'privacy') return <div id="top"><Backdrop /><Onboarding ctx={ctx} /></div>;
-  if (ctx && !L.demo && !signedOut && route.page === 'preview') return <div id="top"><Backdrop /><SignupPreview ctx={ctx} /></div>;
+  if (ctx && !L.demo && !signedOut && state?.onboarding?.done === false && route.page !== 'privacy') return <div id="top"><SignupBackdrop /><Onboarding ctx={ctx} /></div>;
+  if (ctx && !L.demo && !signedOut && route.page === 'preview') return <div id="top"><SignupBackdrop /><SignupPreview ctx={ctx} /></div>;
 
+  const connecting = signedOut && route.page !== 'privacy'; // the Connect screen: sign-up's look, with its own header
   const nav = !!ctx && route.page !== 'privacy' && !signedOut;
   const offHome = route.page !== 'home' && route.page !== 'preview';
   return (
     <div id="top" className={nav && !collapsed ? 'min-[1100px]:pl-64' : undefined}>
-      <Backdrop />
+      {connecting ? <SignupBackdrop /> : <Backdrop />}
       {nav && <SideNav page={route.page} open={menu} collapsed={collapsed} onClose={closeMenu} onCollapse={closeNav} />}
       {ctx && live && logged.length > 0 && route.page !== 'privacy' && <Logged ctx={ctx} workouts={logged} onClose={closeLogged} />}
       {ctx && live && logged.length === 0 && queue.length > 0 && route.page !== 'privacy' && <Celebrate ctx={ctx} item={queue[0]} onClose={nextCelebration} />}
       {ctx && prompting && route.page !== 'privacy' && <PromptStack ctx={ctx} inbox={inbox} />}
-      <Header settings={nav} menu={nav ? <><MenuButton open={menu} docked={!collapsed} onClick={() => (wide && collapsed ? collapse(false) : setMenu(true))} />{offHome && <HomeButton docked={!collapsed} />}</> : undefined} homeButton={nav && offHome} bell={ctx && prompting ? <PromptBell ctx={ctx} inbox={inbox} /> : undefined} message={message} demo={L.demo} demoBadge={L.demo && route.page === 'home'} connectUrl={L.connectUrl} gains={state?.gainlings?.gains} streak={state?.gainlings ? { weeks: state.gainlings.streak } : undefined} theme={theme} setTheme={setTheme} />
+      {!connecting && <Header settings={nav} menu={nav ? <><MenuButton open={menu} docked={!collapsed} onClick={() => (wide && collapsed ? collapse(false) : setMenu(true))} />{offHome && <HomeButton docked={!collapsed} />}</> : undefined} homeButton={nav && offHome} bell={ctx && prompting ? <PromptBell ctx={ctx} inbox={inbox} /> : undefined} message={message} demo={L.demo} demoBadge={L.demo && route.page === 'home'} connectUrl={L.connectUrl} gains={state?.gainlings?.gains} streak={state?.gainlings ? { weeks: state.gainlings.streak } : undefined} theme={theme} setTheme={setTheme} />}
       {route.page === 'privacy' ? <Privacy /> : signedOut ? <Welcome connectUrl={L.connectUrl} message={status.message} /> : (
         <>
           <main data-testid="home" data-page={route.page} className="mx-auto grid max-w-6xl grid-cols-1 gap-4 px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] min-[720px]:grid-cols-2">

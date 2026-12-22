@@ -36,7 +36,7 @@ The background sits fixed behind every page (Home, Squad, Lifts, PBs, Settings).
 - Light or dark follows the theme (the Daylight Dial).
 - **Where the user chooses:**
   - **Settings:** an "App background" section with a thumbnail per option. The current choice is marked.
-  - **Sign-up:** a picker screen in the guided flow. It is client-only, like the overload explainer, because the server's step list is fixed.
+  - **Sign-up:** none. Sign-up is always plain off-white in light colours (`SIGNUP.md`).
 - **Storage:** `localStorage` key `ld.bg`. Default `hills`.
 
 ## Components

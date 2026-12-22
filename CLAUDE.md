@@ -13,6 +13,7 @@ React 19, TypeScript and Tailwind v4 on Vite; Supabase edge functions (Deno) and
 | `src/gainlings/` | sprites and display helpers |
 | `supabase/functions/_shared/engine/*.mjs` | the rules: overload, rep ranges, Compounds, XP. Pure and dependency-free |
 | `supabase/functions/` | the `api`, `oauth`, `webhook` and `sync` functions, their shared code and their `*.test.ts` |
+| `dev/` | the sign-up workbench, a local-only page |
 | `test/` | Node tests, browser tests, made-up Hevy fixtures |
 
 ## Docs
@@ -32,6 +33,8 @@ If a doc and the code disagree, trust the code and its tests, and fix the doc in
 | `npm run build`, then `npm run check:dist` | the built page: seed, hosts, size budget |
 | `npm run smoke` | the built page in a browser. Without Playwright's Chromium, set `LD_BROWSER_CHANNEL=msedge` |
 | `npm run ci` | all of the above |
+
+`npm run dev:signup` opens every sign-up screen at http://localhost:5174 on made-up data.
 
 `npm run deploy:backend` and `npm run deploy:web` change the live app, so run them only when the user asks.
 
