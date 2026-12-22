@@ -105,6 +105,23 @@ async function demo(page, problems) {
     if (!ok) problems.push(`nav ${nav}: card-${card} missing or empty`);
     if (await page.locator('.card-error').count()) problems.push(`nav ${nav}: card error shown`);
   }
+  // The header's Home button: only off Home, and only while the sidebar is hidden.
+  const homeBtn = page.locator('[data-testid=header-home]');
+  if (await homeBtn.count()) problems.push('Home button shown on Home');
+  await go(page, 'lifts');
+  if (page.viewportSize().width >= 1100) {
+    if (await homeBtn.isVisible()) problems.push('Home button shown beside the docked sidebar');
+    await page.click('[data-testid=collapse]');
+    await page.waitForTimeout(250);
+  }
+  if (!(await homeBtn.isVisible())) return problems.push('no Home button off Home with the sidebar hidden');
+  const overlap = await page.evaluate(() => {
+    const r = [...document.querySelectorAll('header a, header button, [data-testid=streak-pill]')].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+    return r.some((x, i) => i > 0 && x.left < r[i - 1].right - 1);
+  });
+  if (overlap) problems.push('header buttons overlap off Home');
+  await homeBtn.click();
+  await page.waitForSelector('[data-testid=card-home]', { timeout: 3000 }).catch(() => problems.push('Home button did not open Home'));
 }
 
 // Opens the side menu when it is not docked (phones), then picks a page; the menu closes after.

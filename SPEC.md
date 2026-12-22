@@ -113,7 +113,7 @@ A separate rule for squat, bench and deadlift (barbell exercises picked from the
 - **PBs:** best lifts per Mite. The headline is the heaviest weight, or most reps for bodyweight moves; e1RM (Epley) and best-set volume are secondary. Warm-ups are excluded.
 - **Settings:** sync, background, animation, routines and rep ranges, account.
 
-Prompts (stall, new exercise, routine setup) pop up over Home and stay in the header bell. Dumbbell weights always show per hand (÷2).
+Prompts (stall, new exercise, routine setup) pop up over Home and stay in the header bell. Off Home, the header shows a Home button whenever the sidebar is hidden. Dumbbell weights always show per hand (÷2).
 
 ## Submission (by 2027-01-16)
 - Live link, public repo, three screenshots, and the intake form at developers.hevy.com/labs.

@@ -23,6 +23,15 @@ export function MenuButton({ open, docked, onClick }: { open: boolean; docked: b
   );
 }
 
+/** The header's shortcut Home, for when the sidebar (which has its own Home link) is hidden. */
+export function HomeButton({ docked }: { docked: boolean }) {
+  return (
+    <a href="#/home" data-testid="header-home" aria-label="Home" className={'hdr-counter !h-11 w-11 shrink-0 justify-center !px-0 text-ink ' + (docked ? 'min-[1100px]:!hidden' : '')}>
+      <Icon name="home" size={24} />
+    </a>
+  );
+}
+
 const ITEM = 'flex items-center gap-3 rounded-2xl px-3 py-2.5 font-pixel text-[1.4rem] leading-none transition-colors focus-visible:outline-2 focus-visible:outline-[#7fc42e]';
 const ON = 'bg-[#14102b] text-white dark:bg-white dark:text-[#14102b]';
 const OFF = 'hover:bg-ink/5';

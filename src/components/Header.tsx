@@ -5,7 +5,7 @@ import { Icon } from './Icons';
 import { Gainling, PixelIcon } from '@/gainlings/Gainling';
 import { HevyLogin } from './HevyLogin';
 
-interface Props { message: string; demo: boolean; demoBadge?: boolean; connectUrl: string; gains?: { balance: number; earned: number; spent: number }; streak?: { weeks: number }; theme: 'light' | 'dark'; setTheme: (t: 'light' | 'dark') => void; bell?: React.ReactNode; menu?: React.ReactNode; settings?: boolean }
+interface Props { message: string; demo: boolean; demoBadge?: boolean; connectUrl: string; gains?: { balance: number; earned: number; spent: number }; streak?: { weeks: number }; theme: 'light' | 'dark'; setTheme: (t: 'light' | 'dark') => void; bell?: React.ReactNode; menu?: React.ReactNode; homeButton?: boolean; settings?: boolean }
 
 // How Gains are earned: the backend's rule (supabase/functions/_shared/engine/xp.mjs: WORKOUT_GAINS, PB_GAINS, GOAL_GAINS, milestone rewards).
 const EARN = [['Log a session', 5], ['Set a PB', 10], ['Hit your weekly goal', 15]] as const;
@@ -44,11 +44,13 @@ function GainsInfo({ g, onClose }: { g: NonNullable<Props['gains']>; onClose: ()
   );
 }
 
-// Row 1: menu button (the logo before sign-in), wordmark, theme dial, Gains pill. Settings lives in the nav.
+// Row 1: menu button and, off Home, a Home button (the logo before sign-in), wordmark, theme dial, Gains pill. Settings lives in the nav.
 // Row 2: demo badge (centred) and status line, only when there is something to show. In demo the Hevy button sits by the title.
-export function Header({ message, demo, demoBadge = demo, connectUrl, gains, streak, theme, setTheme, bell, menu, settings }: Props) {
+export function Header({ message, demo, demoBadge = demo, connectUrl, gains, streak, theme, setTheme, bell, menu, homeButton, settings }: Props) {
   const [pop, setPop] = useState<'gains' | null>(null);
   const close = useCallback(() => setPop(null), []);
+  // Small phones have no room for the Home button and the streak, which Home shows anyway.
+  const streakFit = !homeButton ? '' : demo ? ' max-[480px]:hidden' : ' max-[340px]:hidden';
   return (
     <header className="mx-auto w-full max-w-6xl px-3 py-3 min-[401px]:px-4">
       <div className="flex items-center gap-1 min-[401px]:gap-3">
@@ -57,7 +59,7 @@ export function Header({ message, demo, demoBadge = demo, connectUrl, gains, str
         {demo && <><span className="max-[400px]:hidden"><HevyLogin href={connectUrl} size="sm" testId="demo-login" /></span><span className="flex min-w-0 shrink min-[401px]:hidden"><HevyLogin href={connectUrl} size="xs" fit /></span></>}
         <div className="relative ml-auto flex items-center gap-0.5 min-[401px]:gap-2">
           {streak != null && (
-            <span data-testid="streak-pill" data-bg-text role="img" className="flex h-[38px] items-center gap-1 px-1.5" aria-label={streak.weeks === 1 ? 'Streak: 1 week' : 'Streak: ' + streak.weeks + ' weeks in a row'} title="Weekly goal streak">
+            <span data-testid="streak-pill" data-bg-text role="img" className={'flex h-[38px] items-center gap-1 px-1.5' + streakFit} aria-label={streak.weeks === 1 ? 'Streak: 1 week' : 'Streak: ' + streak.weeks + ' weeks in a row'} title="Weekly goal streak">
               <StreakFlame streak={streak.weeks} /><span className="font-num text-base">{streak.weeks}</span>
             </span>
           )}
