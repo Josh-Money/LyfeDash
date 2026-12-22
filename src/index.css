@@ -197,6 +197,9 @@ dialog.evo { background: #14102b; color: #fff; border-color: rgba(255,255,255,.1
 .ob-squad > .ob-walk { width: max-content; animation: ob-walk 22s linear infinite; }
 
 /* Growth */
+.ob-line { font-family: var(--font-pixel); font-synthesis: none; font-size: clamp(1.25rem, 2.6vw, 1.625rem); line-height: 1.25; }
+/* Under the feet: the sprites leave two empty rows of 64 there. */
+.ob-shadow { position: absolute; bottom: 0; left: 22%; right: 22%; height: 6.25%; background: linear-gradient(rgb(20 16 43 / .16) 0 0) 50% 0 / 100% 50% no-repeat, linear-gradient(rgb(20 16 43 / .16) 0 0) 50% 100% / 82% 50% no-repeat; }
 .ob-flicker { filter: brightness(0); }
 .ob .evo-burst { background: radial-gradient(circle, #ffd23f 0%, rgb(255 210 63 / .5) 40%, transparent 70%); }
 .ob-legend { filter: brightness(0) drop-shadow(0 0 2px #ffd23f) drop-shadow(0 0 18px #ffd23f); animation: evo-pop .5s ease-out both; }
