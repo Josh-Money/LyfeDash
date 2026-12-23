@@ -55,6 +55,9 @@ async function run(name, { width, height, path = '/', apiBase, session, api, red
   if (problems.length) failures.push(`${name} ${width}`);
 }
 
+// In Settings when signed in, never in the demo.
+const ACCOUNT_ONLY = ['Preview sign-up', 'Log out', 'Delete my data'];
+
 async function demo(page, problems) {
   // Home: open prompts pop up as a stack (the demo has 3, one a stall with Deload pre-selected).
   await page.waitForSelector('[data-testid=prompt-stack]', { timeout: 10000 }).catch(() => {});
@@ -104,6 +107,7 @@ async function demo(page, problems) {
     const ok = await page.waitForFunction((c) => document.querySelector(`[data-testid=card-${c}]`)?.textContent.trim(), card, { timeout: 3000 }).then(() => true, () => false);
     if (!ok) problems.push(`nav ${nav}: card-${card} missing or empty`);
     if (await page.locator('.card-error').count()) problems.push(`nav ${nav}: card error shown`);
+    if (nav === 'settings') for (const t of ACCOUNT_ONLY) if (await page.getByText(t, { exact: true }).count()) problems.push(`${t} shown in the demo`);
   }
   // The header's Home button: only off Home, and only while the sidebar is hidden.
   const homeBtn = page.locator('[data-testid=header-home]');
@@ -227,6 +231,8 @@ async function onboarding(page, problems, { s, log }) {
   // Signed in: the header has a Settings shortcut and no Hevy connect badge (demo shows the badge instead).
   if (!(await page.locator('[data-testid=header-settings]').count())) problems.push('no Settings button in the signed-in header');
   if (await page.locator('[data-testid=demo-login]').count()) problems.push('Hevy badge shown in the signed-in header');
+  await page.evaluate(() => { location.hash = '#/settings'; }); // by address: Home's pop-ups cover the header here
+  for (const t of ACCOUNT_ONLY) await page.getByText(t, { exact: true }).waitFor({ timeout: 3000 }).catch(() => problems.push(`${t} missing from signed-in Settings`));
   const setups = log.filter((c) => /\/setup$/.test(c.key));
   if (setups.length !== 1) problems.push('only the routine turned on should be written');
   else if (Object.values(setups[0].body.ranges)[0]?.end !== top) problems.push('the raised rep range was not saved: ' + JSON.stringify(setups[0].body));

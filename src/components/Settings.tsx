@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BackgroundPicker } from '@/components/BackgroundPicker';
-import { deleteAccount, logout, setJump, setupRoutine, syncNow } from '@/lib/data';
+import { data, deleteAccount, logout, setJump, setupRoutine, syncNow } from '@/lib/data';
 import { isDumbbell, validRange } from '@/cards/next.logic';
 import { RangeInputs } from '@/cards/Next';
 import { errText, type Ctx } from '@/cards/ctx';
@@ -166,8 +166,10 @@ export function Settings({ ctx }: { ctx: Ctx }) {
         </Dialog>
       )}
 
-      {/* shortcut: temporary, remove with SignupPreview.tsx */}
       </div>
+      {/* The demo has no account, so neither of these sections. */}
+      {!data.demo && <>
+      {/* shortcut: temporary, remove with SignupPreview.tsx */}
       <div className="mt-4 border-t border-ink/10 pt-4">
       <h3 className="mb-1">Sign-up preview</h3>
       <p className="muted mb-1">Walk through the new-user flow with your account. Nothing is saved.</p>
@@ -190,8 +192,9 @@ export function Settings({ ctx }: { ctx: Ctx }) {
           </div>
         </div>
       )}
-      <p role="status" className="err mt-3 min-h-5 !font-normal">{msg}</p>
       </div>
+      </>}
+      <p role="status" className="err mt-3 min-h-5 !font-normal">{msg}</p>
     </section>
   );
 }
