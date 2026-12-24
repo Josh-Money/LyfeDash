@@ -508,7 +508,7 @@ React, TypeScript and Tailwind, built by Vite. One static page with hash routes;
 - `workouts` are raw Hevy workouts (see "Hevy API facts"). `templates` is `{ [id]: { title, primary, secondary, equipment, type } }`, mapped from raw templates by `data.ts`.
 - Workouts arrive unordered and may contain duplicates (same id; keep the newest `updated_at`). All dates are in the viewer's local time zone. Weeks start on Monday.
 - Warm-up sets are excluded from everything. Volume = sum(weight_kg × reps), using the raw combined weight (dumbbell volume counts both hands). Bodyweight sets add 0 volume.
-- Dumbbell exercises store the COMBINED weight of both dumbbells. Display weights are per hand.
+- Dumbbell exercises store the COMBINED weight of both dumbbells. Display weights are per hand. `isDumbbell` follows the engine's rule: the template's equipment, or "(Dumbbell)" in its title.
 
 ```js
 Model = {

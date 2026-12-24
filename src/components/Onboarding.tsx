@@ -108,10 +108,11 @@ function pick(st: State) {
   return { recent: out(fresh), older: out(mine.filter((r) => !fresh.includes(r))) };
 }
 
-// Where the user is in the flow. Module scope, so going Back and on again keeps it.
-const flow: { goal: number | null; lists: ReturnType<typeof pick> | null; i: number; more: boolean; on: Record<string, boolean>; seen: boolean } =
-  { goal: null, lists: null, i: 0, more: false, on: {}, seen: false };
-export const resetFlow = (at: Partial<typeof flow> = {}) => Object.assign(flow, { goal: null, lists: null, i: 0, more: false, on: {}, seen: false }, at);
+// Where the user is in the flow, and the rep ranges they changed (by routine, then exercise index). Module scope, so going Back and on again keeps it.
+type Flow = { goal: number | null; lists: ReturnType<typeof pick> | null; i: number; more: boolean; on: Record<string, boolean>; edits: Record<string, Record<number, Range>>; seen: boolean };
+const empty = (): Flow => ({ goal: null, lists: null, i: 0, more: false, on: {}, edits: {}, seen: false });
+const flow = empty();
+export const resetFlow = (at: Partial<Flow> = {}) => Object.assign(flow, empty(), at);
 
 /** A rep range as a bar with a handle at each end: drag one, tap the bar, or use the arrow keys. */
 function RepRange({ r, label, busy, set }: { r: Range; label: string; busy: boolean; set: (r: Range) => void }) {
@@ -140,7 +141,8 @@ function Routines({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
   useEffect(() => { flow.lists = lists; }, [lists]);
   const { recent, older } = lists ?? { recent: [], older: [] };
   const [more, setMore] = useState(flow.more), [i, setI] = useState(flow.i), [busy, setBusy] = useState(false), [err, setErr] = useState('');
-  const [edits, setEdits] = useState<Record<string, Record<number, Range>>>({});
+  const [edits, setEdits] = useState(flow.edits);
+  useEffect(() => { flow.edits = edits; }, [edits]);
   useEffect(() => { flow.i = i; flow.more = more; scrollTo(0, 0); }, [i, more]);
   const list = more ? [...recent, ...older] : recent, cur = list[i], rows = cur?.p.payload.rows ?? [], id = cur?.p.routine_id;
   const ranges = rangesOf(rows, edits[id] ?? {});

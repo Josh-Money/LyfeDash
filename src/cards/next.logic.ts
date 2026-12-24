@@ -1,12 +1,11 @@
 // Pure helpers for the Next session card (tests use them).
 import type { Fmt } from '@/lib/fmt';
+import { isDumbbell } from '@/lib/model';
 import type { HevySet, Prompt, Routine } from '@/lib/types';
 
 const DAY = 86400000;
 type Tpl = { equipment?: string; title?: string } | null | undefined;
 type TargetSet = Pick<HevySet, 'weight_kg' | 'reps' | 'rep_range'>;
-
-export const isDumbbell = (t: Tpl) => !!t && (t.equipment === 'dumbbell' || /\(Dumbbell\)/.test(t.title || ''));
 
 // Enabled routine performed least recently among those done in the last 28 days; else the enabled one updated most recently.
 export function nextRoutine<R extends Pick<Routine, 'enabled' | 'lastPerformed'> & { data?: { updated_at?: string } }>(routines: R[] | null | undefined, now: number): R | null {

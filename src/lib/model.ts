@@ -1,7 +1,8 @@
 /* LyfeDash model: raw Hevy workouts + templates -> Model (see CONTRACT.md). Pure: no DOM, no network. */
 import type { HevySet, HevyWorkout, HevyTemplate, ModelTemplate, ModelWorkout, ModelExerciseEntry, ExerciseStat, Model } from './types';
 
-export const isDumbbell = (title?: string | null) => /\(Dumbbell\)/.test(title || '');
+// Mirrors the engine's isDumbbell (common.mjs). Everything that shows a weight uses this one, so the units agree.
+export const isDumbbell = (t: { equipment?: string; title?: string } | null | undefined) => !!t && (t.equipment === 'dumbbell' || /\(Dumbbell\)/.test(t.title || ''));
 export const isAssisted = (title?: string | null) => /\(Assisted\)/.test(title || ''); // weight_kg is assist, not load
 export const epley = (w: number, r: number) => w * (1 + r / 30);
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -43,7 +44,7 @@ export function build(rawWorkouts: Partial<HevyWorkout>[] | null | undefined, te
     let volume = 0, nsets = 0;
     const exercises: ModelExerciseEntry[] = [];
     (w.exercises || []).forEach((e) => {
-      const ph = isDumbbell(e.title), assisted = isAssisted(e.title);
+      const ph = isDumbbell(tpls[e.exercise_template_id] || { title: e.title }), assisted = isAssisted(e.title);
       const sets = (e.sets || []).filter(isWorking).map((s) => {
         const raw = !assisted && (s.weight_kg as number) > 0 ? (s.weight_kg as number) : null;
         volume += (raw || 0) * (s.reps || 0);
@@ -68,7 +69,7 @@ export function build(rawWorkouts: Partial<HevyWorkout>[] | null | undefined, te
       if (!e.templateId) return;
       let st = stats[e.templateId];
       if (!st) {
-        st = stats[e.templateId] = { templateId: e.templateId, title: e.title, perHand: isDumbbell(e.title), hasWeight: false, perSession: [], lastDate: null, sessionIds: {} };
+        st = stats[e.templateId] = { templateId: e.templateId, title: e.title, perHand: isDumbbell(tpls[e.templateId] || { title: e.title }), hasWeight: false, perSession: [], lastDate: null, sessionIds: {} };
         order.push(st);
       }
       st.title = e.title; // latest title wins

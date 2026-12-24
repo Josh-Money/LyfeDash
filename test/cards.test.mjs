@@ -39,7 +39,6 @@ test('dumbbell weights show per hand (combined / 2)', () => {
   const db = { equipment: 'dumbbell', title: 'Curl' };
   assert.equal(next.weightText(40, db, fmt), '20 kg/hand');
   assert.equal(next.weightText(40, { equipment: 'barbell', title: 'Bench' }, fmt), '40 kg');
-  assert.ok(next.isDumbbell({ equipment: 'other', title: 'Press (Dumbbell)' }));
   const rg = { start: 10, end: 14 };
   assert.equal(next.setText({ weight_kg: 40, reps: 13, rep_range: rg }, db, fmt), '20 kg/hand × 13');
   assert.equal(next.rangeText({ weight_kg: 40, reps: 13, rep_range: rg }), '10–14');

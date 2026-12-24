@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import * as M from '../src/lib/model.ts';
+import { weightText } from '../src/cards/next.logic.ts';
+import { isDumbbell as engineIsDumbbell } from '../supabase/functions/_shared/engine/common.mjs';
 
 // ---------- fixture helpers (synthetic data only) ----------
 // Local-time date: L(2026, 12, 4, 18) = Fri 4 Dec 2026 18:00 local.
@@ -33,8 +35,13 @@ const build = (ws, now = NOW) => M.build(ws, TEMPLATES, { now });
 const exOf = (m, id) => m.exercises.find(e => e.templateId === id);
 
 test('isDumbbell and epley', () => {
-  assert.equal(M.isDumbbell('Incline Press (Dumbbell)'), true);
-  assert.equal(M.isDumbbell('Bench Press (Barbell)'), false);
+  for (const [t, want] of [
+    [{ equipment: 'other', title: 'Incline Press (Dumbbell)' }, true], [{ equipment: 'dumbbell', title: 'My Curl' }, true],
+    [{ equipment: 'barbell', title: 'Bench Press (Barbell)' }, false], [{ title: 'My Curl' }, false], [null, false],
+  ]) {
+    assert.equal(M.isDumbbell(t), want);
+    assert.equal(engineIsDumbbell(t), want); // mirrors common.mjs
+  }
   assert.ok(Math.abs(M.epley(100, 3) - 110) < 1e-9);
 });
 
@@ -65,6 +72,15 @@ test('dumbbell weights are halved for display, volume stays combined', () => {
   assert.equal(e.bestSetVolume.value, 200); // 20 * 10 per hand
   assert.equal(e.bestSetVolume.weight, 20);
   assert.equal(e.e1rm.value, 26.7); // 20/hand x10 (26.67) beats 22/hand x6 (26.4)
+});
+
+test('a dumbbell exercise without "(Dumbbell)" in its title is per hand too, like its next target', () => {
+  const tpl = { title: 'My Curl', primary: 'biceps', secondary: [], equipment: 'dumbbell' };
+  const m = M.build([W(L(2026, 12, 1), [ex(['My Curl', 'mycurl'], [[40, 10]])])], { mycurl: tpl }, { now: NOW });
+  const e = exOf(m, 'mycurl'), f = { kg: (n) => n + ' kg', perHand: (n) => n + ' kg/hand' };
+  assert.equal(e.perHand, true);
+  assert.equal(m.workouts[0].exercises[0].sets[0].weight, 20);
+  assert.equal(f.perHand(e.best.value), weightText(40, tpl, f));
 });
 
 test('bodyweight exercise: reps PB, no e1rm / set volume, zero volume', () => {
