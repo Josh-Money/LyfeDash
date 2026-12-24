@@ -203,6 +203,11 @@ async function onboarding(page, problems, { s, log }) {
   const g = log.find((c) => c.key === 'PUT /api/goal');
   if (!g || g.body.goal !== 5 || g.body.immediate !== true) problems.push('goal not saved as immediate 5: ' + JSON.stringify(g));
   if (!/1 of 2/.test(await text(page))) problems.push('routine progress "1 of 2" missing');
+  // A changed rep range must survive leaving the routines screen and coming back.
+  const reps1 = page.locator('[data-testid=reps]').first(), before = await reps1.innerText();
+  await page.getByRole('slider', { name: /^Highest reps/ }).first().press('ArrowRight');
+  const edited = await reps1.innerText();
+  if (edited === before) problems.push('the arrow key did not change the rep range');
   await page.getByRole('button', { name: 'Not this one' }).click();
   await page.waitForFunction(() => /2 of 2/.test(document.body.innerText), null, { timeout: 3000 }).catch(() => problems.push('Not this one did not move to 2 of 2'));
   await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -215,6 +220,7 @@ async function onboarding(page, problems, { s, log }) {
   await page.getByRole('button', { name: 'Next' }).click();
   await page.getByRole('button', { name: 'Choose routines' }).click();
   await page.waitForFunction(() => /1 of 2/.test(document.body.innerText), null, { timeout: 5000 }).catch(() => problems.push('Next after Back did not reopen routines at 1 of 2'));
+  if ((await reps1.innerText()) !== edited) problems.push(`the changed rep range was lost on Back: ${await reps1.innerText()}, expected ${edited}`);
   await page.getByRole('button', { name: 'Not this one' }).click();
   await page.waitForFunction(() => /2 of 2/.test(document.body.innerText), null, { timeout: 3000 }).catch(() => problems.push('Not this one did not move to 2 of 2 (second pass)'));
   // Drag the top of the first rep range along; what it shows is what gets saved.

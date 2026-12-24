@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { BackgroundPicker } from '@/components/BackgroundPicker';
 import { data, deleteAccount, logout, setJump, setupRoutine, syncNow } from '@/lib/data';
-import { isDumbbell, validRange } from '@/cards/next.logic';
+import { validRange } from '@/cards/next.logic';
+import { isDumbbell } from '@/lib/model';
 import { RangeInputs } from '@/cards/Next';
 import { errText, type Ctx } from '@/cards/ctx';
 import { Dialog } from './Dialog';
